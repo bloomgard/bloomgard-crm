@@ -27,12 +27,14 @@ export const ACTION_OPTIONS: Array<{ type: ActionType; label: string; needsQuote
   { type: 'notify', label: 'Notify people in the app', needsQuote: false },
   { type: 'assign', label: 'Hand the quote to someone', needsQuote: true },
   { type: 'add_note', label: 'Add a team note to the quote', needsQuote: true },
+  { type: 'set_tag', label: 'Set the colour tag', needsQuote: true },
+  { type: 'send_quote_link', label: 'Email the client a link to the quote', needsQuote: true, clientFacing: true },
   { type: 'slack', label: 'Post to Slack', needsQuote: false },
   { type: 'webhook', label: 'Call your webhook', needsQuote: false },
 ];
 
-export const CLIENT_FACING: ReadonlySet<ActionType> = new Set(['send_email', 'ai_follow_up']);
-export const APPROVABLE: ReadonlySet<ActionType> = new Set(['change_status', 'add_log_entry', 'send_email', 'ai_follow_up']);
+export const CLIENT_FACING: ReadonlySet<ActionType> = new Set(['send_email', 'ai_follow_up', 'send_quote_link']);
+export const APPROVABLE: ReadonlySet<ActionType> = new Set(['change_status', 'add_log_entry', 'send_email', 'ai_follow_up', 'send_quote_link']);
 
 export const BASE_FIELDS: Array<{ key: string; label: string; type: 'text' | 'number' }> = [
   { key: 'status', label: 'Stage', type: 'text' },
@@ -41,6 +43,9 @@ export const BASE_FIELDS: Array<{ key: string; label: string; type: 'text' | 'nu
   { key: 'created_by', label: 'Owner (email)', type: 'text' },
   { key: 'days_quiet', label: 'Days quiet', type: 'number' },
   { key: 'qn', label: 'Quote number', type: 'text' },
+  { key: 'tag', label: 'Colour tag', type: 'text' },
+  { key: 'source', label: 'Came from (website, email, manual)', type: 'text' },
+  { key: 'reference', label: 'Reference (e.g. website order no.)', type: 'text' },
 ];
 
 export const OP_OPTIONS: Array<{ op: ConditionOp; label: string; needsValue: boolean; numeric?: boolean }> = [
@@ -115,6 +120,8 @@ export function describeAction(a: WorkflowAction): string {
     case 'ai_follow_up': s = 'draft an AI follow-up to the client'; break;
     case 'assign': s = `hand it to ${p.to || '…'}`; break;
     case 'add_note': s = 'add a team note'; break;
+    case 'set_tag': s = `tag it ${p.color || '…'}`; break;
+    case 'send_quote_link': s = 'email the client a link to the quote'; break;
     case 'slack': s = 'post to Slack'; break;
     case 'webhook': s = 'call your webhook'; break;
     default: s = String(a.type);
@@ -133,6 +140,20 @@ export function describeWorkflow(w: Pick<WorkflowData, 'trigger' | 'conditions' 
 export type WorkflowTemplate = { id: string; name: string; blurb: string; workflow: Omit<WorkflowData, 'enabled'> };
 
 export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
+  {
+    id: 'website-order',
+    name: 'Website orders: tag and confirm',
+    blurb: 'When an order arrives from your website (the Inbound API), tag it blue, email the customer a link to their quote, and tell its owner.',
+    workflow: {
+      trigger: { type: 'quote.created' }, conditions: [{ field: 'source', op: 'eq', value: 'website' }],
+      actions: [
+        { type: 'set_tag', params: { color: 'blue' } },
+        { type: 'send_quote_link', params: { subject: 'Your order {{reference}}: quotation {{qn}}' }, approval: false },
+        { type: 'notify', params: { to: 'owner', title: 'Website order {{qn}} from {{client}}', body: '{{amount}}' } },
+      ],
+      source: 'template',
+    },
+  },
   {
     id: 'chase-quiet',
     name: 'Chase quiet quotes',

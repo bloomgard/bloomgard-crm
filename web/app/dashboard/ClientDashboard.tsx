@@ -22,6 +22,8 @@ import MailView from '@/components/platform/MailView';
 import NotificationBell from '@/components/platform/NotificationBell';
 import { FiltersPopover, ColumnsPopover, FilterChips } from '@/components/platform/QuotesToolbar';
 import FindInQuote from '@/components/platform/FindInQuote';
+import TagPicker, { TagDot } from '@/components/platform/TagPicker';
+import { DEFAULT_TAG, TAGS, TAG_STYLE, tagOf, type Tag } from '@/lib/tags';
 import QuoteNotes from '@/components/platform/QuoteNotes';
 import PluginsView from '@/components/platform/PluginsView';
 import StudioView from '@/components/platform/StudioView';
@@ -1081,8 +1083,9 @@ export default function ClientDashboard() {
     });
   };
 
+  const [formTag, setFormTag] = useState<Tag>(DEFAULT_TAG);
   useEffect(() => {
-    if (currentView === 'new_entry' && !editingId) setDate(todayLocal());
+    if (currentView === 'new_entry' && !editingId) { setDate(todayLocal()); setFormTag(DEFAULT_TAG); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentView, editingId]);
 
@@ -1172,7 +1175,8 @@ export default function ClientDashboard() {
       date,
       status: masterStatusValue,
       custom_metadata: savedData,
-      created_by_email: creator
+      created_by_email: creator,
+      custom_fields: { ...((editingId && records.find((r) => r.id === editingId)?.custom_fields) || {}), color_tag: formTag },
     };
 
     // Attach follow-up date only if it's new
@@ -1460,6 +1464,7 @@ export default function ClientDashboard() {
       { id: 'items', label: 'Line items', group: 'Quote' },
       { id: 'owner', label: 'Created by', group: 'Quote' },
       { id: 'status', label: 'Status', group: 'Quote' },
+      { id: 'tag', label: 'Colour tag', group: 'Quote' },
       { id: 'quiet', label: 'Days quiet', group: 'Quote' },
       { id: 'last_contact', label: 'Last contact', group: 'Quote' },
       { id: 'follow_up', label: 'Follow-up', group: 'Quote' },
@@ -1519,6 +1524,7 @@ export default function ClientDashboard() {
       case 'items': return lineItems(r).length;
       case 'owner': return r.created_by_email || '';
       case 'status': return r.status || 'Inquiry';
+      case 'tag': return tagOf(r);
       case 'quiet': return Math.floor(quietDays(r));
       case 'last_contact': return String(r.last_contact_date || '').slice(0, 10);
       case 'follow_up': return r.follow_up_status || '';
@@ -1552,6 +1558,7 @@ export default function ClientDashboard() {
     if (f.min_amount != null && amountOf(r) < Number(f.min_amount)) return false;
     if (f.max_amount != null && amountOf(r) > Number(f.max_amount)) return false;
     if (f.quiet_days != null && quietDays(r) < Number(f.quiet_days)) return false;
+    if (f.tags?.length && !f.tags.includes(tagOf(r))) return false;
     return true;
   };
   // the status chips count what the other filters leave, so the numbers always add up
@@ -2047,6 +2054,7 @@ Command: ${dashCommand}`;
     setEditingId(rec.id);
     setQn(rec.qn_number);
     setDate(rec.date || todayLocal());
+    setFormTag(tagOf(rec));
     let d = { ...(rec.custom_metadata || {}) };
 
     blueprint.forEach(sec => {
@@ -3518,6 +3526,7 @@ Command: ${dashCommand}`;
                   <div className="absolute left-4 top-1/2 -translate-y-1/2"><svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg></div>
                 </div>
                 <FiltersPopover filters={quoteFilters} onChange={setQuoteFilters} me={user?.email || ''}
+                  tagPicker={<TagPicker label="Colour tags" values={(quoteFilters.tags || []) as Tag[]} size={20} onToggle={(t) => setQuoteFilters((f: any) => { const cur: string[] = f.tags || []; const next = cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]; const n = { ...f }; if (next.length) n.tags = next; else delete n.tags; return n; })} />}
                   owners={[...new Set(visibleRecords.map((r: any) => String(r.created_by_email || '')).filter(Boolean))].sort()} />
                 <ColumnsPopover all={quoteColumnDefs} value={quoteColumns} onChange={setQuoteColumns} onReset={() => setQuoteColumns(DEFAULT_QUOTE_COLUMNS)} />
               </div>
@@ -3596,7 +3605,7 @@ Command: ${dashCommand}`;
                           switch (id) {
                             case 'ref': return (
                               <td key={id} className="px-3 py-2 whitespace-nowrap">
-                                <p className="text-xs font-semibold text-gray-900">{r.qn_number || r.qn || r.id?.slice(0, 8)}</p>
+                                <p className="text-xs font-semibold text-gray-900 flex items-center gap-1.5"><TagDot tag={tagOf(r)} size={9} />{r.qn_number || r.qn || r.id?.slice(0, 8)}</p>
                                 {!quoteColumns.includes('date') && <p className="text-[9px] text-gray-500 mt-0.5">{r.date || r.quote_date}</p>}
                               </td>
                             );
@@ -3609,6 +3618,7 @@ Command: ${dashCommand}`;
                                 <span className={`px-2 py-0.5 rounded text-[9px] font-bold tracking-wide border shadow-sm ${r.status === 'Approved' ? 'bg-green-50 text-green-700 border-green-200' : r.status === 'Lost' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-gray-50 text-gray-700 border-gray-200'}`}>{r.status || "Inquiry"}</span>
                               </td>
                             );
+                            case 'tag': return <td key={id} className={cell}><span className="inline-flex items-center gap-1.5"><TagDot tag={tagOf(r)} />{TAG_STYLE[tagOf(r)].label}</span></td>;
                             case 'quiet': { const d = columnValue(r, 'quiet'); return <td key={id} className={`${cell} tabular-nums ${d >= 7 && !['approved', 'lost'].includes(String(r.status).toLowerCase()) ? 'text-[var(--sindoor)] font-semibold' : ''}`}>{d}d</td>; }
                             case 'docs': return (
                               <td key={id} className="px-3 py-2 whitespace-nowrap w-[1%] text-center">
@@ -3690,7 +3700,7 @@ Command: ${dashCommand}`;
               </div>
             </div>
 
-            <div className="py-6 mb-2 border-b border-gray-200 grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="py-6 mb-2 border-b border-gray-200 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
               <div className="space-y-1.5"><label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Ref ID</label><input readOnly className="w-full bg-gray-50 border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium text-gray-400 outline-none cursor-not-allowed italic" value={qn || "Auto-generated on save"} /></div>
               <div className="space-y-1.5"><label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Date</label><input type="date" className="w-full bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium outline-none focus:border-gray-400" value={date} onChange={e => setDate(e.target.value)} /></div>
               <div className="space-y-1.5">
@@ -3699,6 +3709,10 @@ Command: ${dashCommand}`;
                   <option value="">None (Manual Follow-up)</option>
                   {agents.map(a => <option key={a.id} value={a.id}>{a.name} - Rank {a.importance}</option>)}
                 </select>
+              </div>
+              <div className="space-y-1.5">
+                <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1 block">Colour tag</span>
+                <div className="h-[42px] flex items-center"><TagPicker value={formTag} onChange={setFormTag} /></div>
               </div>
             </div>
 
@@ -3988,6 +4002,16 @@ Command: ${dashCommand}`;
               <div>
                 <h3 className="text-2xl font-bold text-gray-900 break-words pr-4">{getManifestTitle()}</h3>
                 <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest mt-1">Ref ID: {selectedRecord.qn_number || selectedRecord.qn || selectedRecord.id?.slice(0, 8).toUpperCase()}</p>
+                <div className="mt-3" data-find-skip>
+                  <TagPicker value={tagOf(selectedRecord)} size={20} onChange={async (t) => {
+                    const fields = { ...(selectedRecord.custom_fields || {}), color_tag: t };
+                    const id = selectedRecord.id;
+                    setSelectedRecord((r: any) => (r && r.id === id ? { ...r, custom_fields: fields } : r));
+                    setRecords((rs: any[]) => rs.map((r) => (r.id === id ? { ...r, custom_fields: fields } : r)));
+                    const { error } = await supabase.from('quotations').update({ custom_fields: fields }).eq('id', id).eq('tenant_id', tenantId);
+                    if (error) { alert(`Could not change the colour: ${error.message}`); if (tenantId) fetchRecords(tenantId); }
+                  }} />
+                </div>
               </div>
               <div className="flex gap-2">
                 <button onClick={() => loadRecordForEditing(selectedRecord)} className="w-10 h-10 bg-gray-50 border border-gray-200 rounded-lg flex items-center justify-center hover:bg-gray-100 text-gray-600 active:scale-95 transition-transform" title="Edit"><Pen className="w-4 h-4" /></button>

@@ -117,7 +117,15 @@ async function enrichRowsFromMasterData(tenantId: string, rows: any[]) {
  * thread when it came from an email, and quote.created emitted. Server only; the caller has
  * already established which workspace this is.
  */
-export async function createQuoteFromAnalysis(o: { tenantId: string; emailId?: string | null; analysis: any; agentEmail?: string | null; source?: string }) {
+export async function createQuoteFromAnalysis(o: {
+  tenantId: string; emailId?: string | null; analysis: any; agentEmail?: string | null; source?: string;
+  /** colour tag (lib/tags.ts); orange when not given */
+  tag?: string | null;
+  /** one of the workspace's stages; Inquiry when not given (the caller checks it) */
+  status?: string | null;
+  /** the sender's own reference, e.g. a website order number */
+  reference?: string | null;
+}) {
   const { tenantId, emailId, analysis, agentEmail } = o;
   {
     if (!tenantId || !analysis?.lead_gen_quote) throw new Error('Missing tenantId or analysis.lead_gen_quote');
@@ -180,7 +188,11 @@ export async function createQuoteFromAnalysis(o: { tenantId: string; emailId?: s
       source: o.source || 'inbound_email',
       source_summary: analysis.summary || '',
       source_email_id: emailId || null,
+      ...(o.reference ? { reference: String(o.reference).slice(0, 120) } : {}),
     };
+    const { toTag, DEFAULT_TAG } = await import('@/lib/tags');
+    const tag = toTag(o.tag) || DEFAULT_TAG;
+    const status = o.status || 'Inquiry';
 
     const { error: qErr } = await supabase.from('quotations').insert([{
       id: quoteId,
@@ -188,8 +200,9 @@ export async function createQuoteFromAnalysis(o: { tenantId: string; emailId?: s
       client_id: clientId,
       qn_number: qn,
       date: todayIST(),
-      status: 'Inquiry',
+      status,
       custom_metadata: meta,
+      custom_fields: { color_tag: tag },
       created_by_email: agentEmail || 'system@bloomgard.co',
       follow_up_due_date: todayIST(3),
     }]);
@@ -225,14 +238,14 @@ export async function createQuoteFromAnalysis(o: { tenantId: string; emailId?: s
     await supabase.from('status_logs').insert([{
       quotation_id: quoteId,
       old_status: 'Inquiry',
-      new_status: 'Inquiry',
+      new_status: status,
       comments: `Quote auto-created from inbound email${inbound?.sender_email ? ` (${inbound.sender_email})` : ''}.`,
     }]);
 
     // every way a quote is made from outside the form (AI, inbound email, the public API) passes here
     try {
       const { emit } = await import('@/lib/platform/events');
-      await emit({ type: 'quote.created', tenantId, quoteId, actorEmail: agentEmail || null, data: { qn: qn, source: inbound ? 'email' : 'api' } });
+      await emit({ type: 'quote.created', tenantId, quoteId, actorEmail: agentEmail || null, data: { qn: qn, source: inbound ? 'email' : o.source === 'inbound_api' ? 'website' : 'api', tag, status } });
     } catch { /* the quote exists; automations are best effort */ }
 
     // someone may have taken the same number a moment ago: keep numbers unique

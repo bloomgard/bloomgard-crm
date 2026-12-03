@@ -185,7 +185,9 @@ function InboundApi({ p, canManage, onChanged }: { p: Plugin; canManage: boolean
   const curl = `curl -X POST ${origin}/api/public/quotes \\
   -H "Authorization: Bearer ${token || "YOUR_TOKEN"}" \\
   -H "Content-Type: application/json" \\
-  -d '{"client_name":"Acme Exports","client_email":"buyer@acme.com","message":"Need 500 m of poplin","items":[{"item_name":"Cotton Poplin","quantity":500}]}'`;
+  -d '{"client_name":"Acme Exports","client_email":"buyer@acme.com","phone":"+91 98100 00000",
+       "reference":"ORDER-1042","status":"Approved","tag":"blue",
+       "message":"Paid online","items":[{"item_name":"Cotton Poplin","quantity":500,"rate":120,"uom":"MTR"}]}'`;
 
   const rotate = async () => {
     if (on && !window.confirm("Make a new token? The current one stops working straight away.")) return;
@@ -203,7 +205,7 @@ function InboundApi({ p, canManage, onChanged }: { p: Plugin; canManage: boolean
   return (
     <div className={s.inbound}>
       <p className={s.muted}>
-        {on ? <>Token ending <code>••••{p.state?.config?.token_last4}</code>, made {when(p.state?.config?.issued_at)}. New quotes arrive as Inquiry, matched to your catalogue.</>
+        {on ? <>Token ending <code>••••{p.state?.config?.token_last4}</code>, made {when(p.state?.config?.issued_at)}. New quotes arrive as Inquiry (or the stage you send), matched to your catalogue.</>
           : "Off. Make a token to let another system create quotes here."}
       </p>
       {canManage && (
@@ -223,6 +225,21 @@ function InboundApi({ p, canManage, onChanged }: { p: Plugin; canManage: boolean
           <pre className={s.curl}>{curl}</pre>
           <button type="button" className={s.btnGhost} onClick={() => { navigator.clipboard?.writeText(curl); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy example"}</button>
         </div>
+      )}
+      {(on || token) && (
+        <details className={s.fields}>
+          <summary>What you can send</summary>
+          <dl>
+            <dt>client_name</dt><dd>Required. The customer or company.</dd>
+            <dt>client_email, contact_person, phone, address</dt><dd>Their details. The email is where an automation can send their quote link.</dd>
+            <dt>items</dt><dd>A list of <code>{"{ item_code, item_name, quantity, rate, uom }"}</code>. Matched to your catalogue; a <code>rate</code> you send (your website price) is kept.</dd>
+            <dt>reference</dt><dd>Your own number for it, such as the website order number. Automations can use it as <code>{"{{reference}}"}</code>.</dd>
+            <dt>status</dt><dd>One of your stages, e.g. <code>Approved</code> for a paid order. Inquiry if left out.</dd>
+            <dt>tag</dt><dd>Colour tag: orange (default), blue, red, yellow, green, purple, white or black.</dd>
+            <dt>message</dt><dd>Any note; shown on the quote.</dd>
+          </dl>
+          <p>Send it from your website's server (its backend code), never from code that runs in the shopper's browser: anyone could read the token there. Automations see these quotes as coming from <b>website</b> (Automations → condition <i>Came from</i> is <i>website</i>).</p>
+        </details>
       )}
       {err && <p className={s.error} role="alert">{err}</p>}
     </div>

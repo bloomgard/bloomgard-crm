@@ -79,12 +79,13 @@ export type Trigger = {
 };
 
 export type ConditionOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'not_contains' | 'empty' | 'not_empty' | 'in';
-/** field: status | amount | client | created_by | days_quiet | qn | or "Section.field_key" for any form field */
+/** field: status | amount | client | created_by | days_quiet | qn | tag | source | reference | or "Section.field_key" for any form field */
 export type Condition = { field: string; op: ConditionOp; value?: any };
 
 export type ActionType =
   | 'change_status' | 'add_log_entry' | 'create_task' | 'notify' | 'send_email'
-  | 'ai_follow_up' | 'assign' | 'webhook' | 'slack' | 'add_note';
+  | 'ai_follow_up' | 'assign' | 'webhook' | 'slack' | 'add_note'
+  | 'set_tag' | 'send_quote_link';
 
 export type WorkflowAction = {
   type: ActionType;

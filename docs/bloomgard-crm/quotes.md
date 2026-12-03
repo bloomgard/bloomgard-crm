@@ -24,6 +24,15 @@ you save.
   to reorder. **Default** puts the standard set back. Your choice is remembered in this browser.
 - Click a **column heading** to sort by it; click again to reverse.
 
+### Colour tags
+
+Every quote has a colour: **orange** for a new quote, or blue, red, yellow, green, purple, white or
+black. Pick it on the form when you create a quote, or click a colour at the top of an open quote to
+change it. The dot beside each quote number shows it; **Filters → Colour tag** shows only some
+colours, and **Columns** can add a *Colour tag* column. Use them however suits your team (blue for
+website orders, red for urgent, green for repeat buyers). Automations can set them, and Bloomgard AI
+can too ("tag QN-2026-014 and QN-2026-015 red").
+
 ### Views
 
 A **view** is a saved list: the search, filters, columns and sort you have set, kept as a tab

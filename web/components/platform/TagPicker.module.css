@@ -1,0 +1,8 @@
+.dot { display: inline-block; flex: none; border-radius: 50%; vertical-align: middle; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.swatch { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; transition: transform .12s; }
+.swatch:hover { transform: scale(1.12); }
+.swatch:focus-visible { outline: 2px solid var(--neelam); outline-offset: 2px; }
+.on { outline: 2px solid var(--color-gray-900); outline-offset: 2px; }
+.tick { width: 13px; height: 13px; stroke-width: 3; }
+:global(.jaali.dark) .on { outline-color: var(--color-gray-200); }

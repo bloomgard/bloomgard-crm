@@ -1,4 +1,5 @@
 import { db, AgentCtx, buildOverview, visibleQuotes, quoteCard, quoteValue, clientName, temperature, daysSince, metaPlan } from './core';
+import { TAGS, tagOf, toTag } from '@/lib/tags';
 import { sendEmail } from '@/lib/email';
 import { logEmailSent } from '@/utils/usageLogger';
 import { createWorkspaceUser, ROLES } from '@/lib/users';
@@ -19,6 +20,7 @@ export const TOOLS = [
   fn('search_quotes', 'Find quotations by free text (QN number, client, email, item, status) and/or status. Every result carries its computed ₹ value; sort by value to find the biggest or smallest.', {
     query: { type: 'string', description: 'Free text. Omit to list all quotes.' },
     status: { type: 'string', description: 'Exact status, e.g. Inquiry, Draft, Pending, Approved, Rejected, Lost, Lead.' },
+    tag: { type: 'string', enum: ['orange', 'blue', 'red', 'yellow', 'green', 'purple', 'white', 'black'], description: 'Only quotes with this colour tag.' },
     sort: { type: 'string', enum: ['newest', 'oldest', 'value_desc', 'value_asc'], description: 'Default newest.' },
     limit: { type: 'integer', description: 'Max rows, default 10, max 25.' },
   }),
@@ -77,6 +79,10 @@ export const TOOLS = [
   fn('update_quote_status', `Prepare a status change on a quote; this is what writes its ${STATUS_LOG_TITLE}. Put any remark in comment. The user must confirm.`, {
     qn: { type: 'string' }, status: { type: 'string', description: "One of the workspace's own stages (get_overview lists them)." }, comment: { type: 'string' },
   }, ['qn', 'status']),
+  fn('set_quote_tag', 'Prepare a change to the colour tag of one or more quotes (orange is the default for a new quote). The user must confirm.', {
+    qns: { type: 'array', items: { type: 'string' }, description: 'Quote numbers, e.g. ["QN-2026-007"].' },
+    color: { type: 'string', enum: ['orange', 'blue', 'red', 'yellow', 'green', 'purple', 'white', 'black'] },
+  }, ['qns', 'color']),
   fn('update_master_item', 'Prepare a change to one catalogue item (managers/admins only). The user must confirm.', {
     item_code: { type: 'string' }, field: { type: 'string', enum: ['item_name', 'uom', 'item_rate', 'item_code'] }, new_value: { type: 'string' },
   }, ['item_code', 'field', 'new_value']),
@@ -121,7 +127,7 @@ export const TOOLS = [
   }, ['workflow']),
   fn('propose_changes', `Draft changes to the workspace in its sandbox. Nothing goes live: the user sees every change and presses Apply (managers/admins for shared changes), and can roll the whole set back later. Use it to build automations, saved quote views, one-click AI skills, AI settings, quote-form changes and data fixes. Batch related changes into one call with one clear summary.
 Change shapes:
-- {type:"workflow.upsert", id?, name, workflow:{enabled, description, trigger:{type: quote.created|quote.status_changed|quote.quiet|quote.due|log.added|email.received|comment.added|schedule.daily|manual, to?, from?, days?, module?}, conditions:[{field: status|amount|client|created_by|days_quiet|qn|"Section.field_key", op: eq|neq|gt|gte|lt|lte|contains|not_contains|empty|not_empty|in, value}], actions:[{type: change_status{status}|add_log_entry{module, values}|create_task{title, assign_to?: email|"owner", due_in_days?, note?}|notify{to: "managers"|"owner"|email, message}|send_email{to:"client"|email, subject, body}|ai_follow_up{to:"client", instructions?}|assign{to: email}|webhook{message}|slack{message}|add_note{body}, params:{...}, approval?:boolean}]}} — once applied, every step runs on its own; a step with approval:true (change_status, add_log_entry, send_email, ai_follow_up) waits on the OK list instead. Text params may use {{client}} {{contact}} {{qn}} {{amount}} {{status}} {{days_quiet}} {{owner}}.
+- {type:"workflow.upsert", id?, name, workflow:{enabled, description, trigger:{type: quote.created|quote.status_changed|quote.quiet|quote.due|log.added|email.received|comment.added|schedule.daily|manual, to?, from?, days?, module?}, conditions:[{field: status|amount|client|created_by|days_quiet|qn|tag|source (website|email|manual|lead)|reference|"Section.field_key", op: eq|neq|gt|gte|lt|lte|contains|not_contains|empty|not_empty|in, value}], actions:[{type: change_status{status}|add_log_entry{module, values}|create_task{title, assign_to?: email|"owner", due_in_days?, note?}|notify{to: "managers"|"owner"|email, message}|send_email{to:"client"|email, subject, body}|ai_follow_up{to:"client", instructions?}|assign{to: email}|webhook{message}|slack{message}|add_note{body}|set_tag{color: orange|blue|red|yellow|green|purple|white|black}|send_quote_link{subject?, message?} (emails the client a link to view and accept the quote), params:{...}, approval?:boolean}]}} — once applied, every step runs on its own; a step with approval:true (change_status, add_log_entry, send_email, ai_follow_up) waits on the OK list instead. Text params may use {{client}} {{contact}} {{qn}} {{amount}} {{status}} {{days_quiet}} {{owner}} {{tag}} {{reference}}. Quotes from the website (Inbound API) trigger quote.created with source "website".
 - {type:"workflow.delete", id}
 - {type:"view.upsert", id?, name, view:{filters:{statuses?, created_by? (email or "me"), client_contains?, min_amount?, max_amount?, quiet_days?}, sort?:{key: date|amount|quiet, dir: asc|desc}, shared:boolean}} — a saved tab on Quotes.
 - {type:"skill.upsert", id?, name, skill:{prompt, description?, shared:boolean}} — a one-click instruction chip on Home, e.g. "Monday pipeline review".
@@ -165,7 +171,7 @@ Change shapes:
   }, ['qn', 'body']),
 ];
 
-const WRITE_TOOLS = new Set(['send_email', 'create_quote', 'update_quote_status', 'update_master_item', 'add_master_item', 'update_settings', 'add_log_entry', 'change_form', 'add_user', 'create_task', 'add_note', 'share_quote', 'convert_lead', 'update_lead']);
+const WRITE_TOOLS = new Set(['send_email', 'create_quote', 'update_quote_status', 'set_quote_tag', 'update_master_item', 'add_master_item', 'update_settings', 'add_log_entry', 'change_form', 'add_user', 'create_task', 'add_note', 'share_quote', 'convert_lead', 'update_lead']);
 export const isWriteTool = (name: string) => WRITE_TOOLS.has(name);
 
 export const TOOL_LABELS: Record<string, string> = {
@@ -173,7 +179,7 @@ export const TOOL_LABELS: Record<string, string> = {
   query_database: 'Querying database', list_emails: 'Reading inbox', get_email: 'Reading email',
   get_master_data: 'Reading catalogue', get_settings: 'Reading settings', get_followups: 'Scoring follow-ups',
   make_chart: 'Building chart', check_email_domain: 'Checking email domain', export_quotes: 'Preparing export', send_email: 'Drafting email', create_quote: 'Preparing quote',
-  update_quote_status: 'Preparing status change', update_master_item: 'Preparing catalogue change',
+  update_quote_status: 'Preparing status change', set_quote_tag: 'Preparing colour tag', update_master_item: 'Preparing catalogue change',
   add_master_item: 'Preparing catalogue item', update_settings: 'Preparing settings change', add_log_entry: 'Preparing log entry', change_form: 'Preparing form changes', add_user: 'Preparing new user',
   diagnose_workspace: 'Checking workspace health', list_automations: 'Reading automations', dry_run_automation: 'Trying the automation in the sandbox',
   propose_changes: 'Drafting changes in the sandbox', list_changes: 'Reading the sandbox', list_tasks: 'Reading the OK list', list_team: 'Reading the team',
@@ -365,6 +371,7 @@ export async function runTool(name: string, a: any, ctx: AgentCtx): Promise<Tool
       const limit = Math.min(Number(a.limit) || 10, 25);
       const hits = all.filter((q: any) => {
         if (status && String(q.status).toLowerCase() !== status) return false;
+        if (a.tag && tagOf(q) !== String(a.tag).toLowerCase()) return false;
         if (!text) return true;
         const hay = [q.qn_number, q.status, clientName(q), q.clients?.email_id, q.clients?.contact_person, q.created_by_email,
           ...(q.quotation_items || []).flatMap((i: any) => [i.item_code, i.item_name]), JSON.stringify(q.custom_metadata || {}).slice(0, 2000)]
@@ -756,6 +763,21 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         };
         break;
       }
+      case 'set_quote_tag': {
+        const color = toTag(a.color);
+        if (!color) throw new Error(`Pick a colour: ${TAGS.join(', ')}.`);
+        const wanted = (Array.isArray(a.qns) ? a.qns : [a.qns]).map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 50);
+        if (!wanted.length) throw new Error('Which quotes?');
+        const found: any[] = [];
+        for (const qn of wanted) { const q = await findQuote(ctx, qn); if (!q) throw new Error(`No quote "${qn}" that you can access.`); found.push(q); }
+        action = {
+          kind: 'set_quote_tag', title: 'Change colour tag', risk: 'internal',
+          summary: `${found.length === 1 ? found[0].qn_number : `${found.length} quotes`} → ${color}`,
+          details: [...found.slice(0, 8).map((q) => [q.qn_number, `${tagOf(q)} → ${color}`] as [string, string]), ...(found.length > 8 ? [['…', `and ${found.length - 8} more`] as [string, string]] : [])],
+          payload: { qns: found.map((q) => q.qn_number), color },
+        };
+        break;
+      }
       case 'update_master_item': {
         needManager(ctx);
         const { current } = await locateItemField(ctx, a.item_code, a.field);
@@ -991,6 +1013,17 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
       };
       const out = await createQuoteFromAnalysis({ tenantId: ctx.tenantId, emailId: p.source_email_id || null, analysis, agentEmail: ctx.email });
       return { ok: true, message: `Created ${out.qn_number} with ${out.itemCount} item${out.itemCount === 1 ? '' : 's'}.`, refresh: ['quotes'] };
+    }
+    case 'set_quote_tag': {
+      let n = 0;
+      for (const qn of p.qns) {
+        const q = await findQuote(ctx, qn);
+        if (!q) continue;
+        const { data: cur } = await db.from('quotations').select('custom_fields').eq('id', q.id).eq('tenant_id', ctx.tenantId).maybeSingle();
+        await db.from('quotations').update({ custom_fields: { ...(cur?.custom_fields || {}), color_tag: p.color } }).eq('id', q.id).eq('tenant_id', ctx.tenantId);
+        n++;
+      }
+      return { ok: true, message: `${n === 1 ? p.qns[0] : `${n} quotes`} tagged ${p.color}.`, refresh: ['quotes'] };
     }
     case 'update_quote_status': {
       const q = await findQuote(ctx, p.qn);

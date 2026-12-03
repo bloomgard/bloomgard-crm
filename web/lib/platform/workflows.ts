@@ -9,6 +9,7 @@ import { MAX_DEPTH } from './events';
 import { sendPluginMessage } from './plugins';
 import { addComment } from './comments';
 import { ACTION_OPTIONS, APPROVABLE, OP_OPTIONS, TRIGGER_OPTIONS, inr } from './workflowTemplates';
+import { TAGS, tagOf, toTag } from '@/lib/tags';
 import { FAST_MODEL, parseModelJson } from '@/lib/ai/models';
 import type {
   ActionType, Condition, PlatformEvent, Rec, Trigger, WorkflowAction, WorkflowData, WorkflowRunData,
@@ -41,7 +42,7 @@ const isOpen = (q: any) => !CLOSED.has(String(q?.status || '').trim().toLowerCas
 const norm = (s: any) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const safeKey = (k: string) => String(k).replace(/["\\]/g, '');
 
-const BASE = 'id, qn_number, status, created_by_email, last_contact_date, follow_up_due_date, follow_up_status, created_at, date, clients(company_name, email_id, contact_person), quotation_items(quantity, item_rate, item_br)';
+const BASE = 'id, qn_number, status, created_by_email, last_contact_date, follow_up_due_date, follow_up_status, created_at, date, custom_fields, source:custom_metadata->>source, reference:custom_metadata->>reference, clients(company_name, email_id, contact_person), quotation_items(quantity, item_rate, item_br)';
 
 /**
  * Quotes with just the readable parts of their form data (never inline attachments, which can be
@@ -105,7 +106,19 @@ function facts(q: any) {
     created_by: q.created_by_email || '',
     days_quiet: Math.max(0, Math.floor(daysSince(last))),
     qn: q.qn_number || '',
+    tag: tagOf(q),
+    // where the quote came from: website (the Inbound API), email, or the form ("manual")
+    source: sourceLabel(q.source ?? q.custom_metadata?.source),
+    reference: String(q.reference ?? q.custom_metadata?.reference ?? ''),
   };
+}
+
+function sourceLabel(src: any) {
+  const s = String(src || '').toLowerCase();
+  if (s === 'inbound_api' || s === 'api' || s === 'website') return 'website';
+  if (s.includes('email')) return 'email';
+  if (s === 'lead' || s.includes('lead')) return 'lead';
+  return s ? s : 'manual';
 }
 
 function fieldValue(q: any, field: string) {
@@ -169,6 +182,8 @@ function varsFor(q: any, ev: PlatformEvent | null, wfName: string, extra: Vars =
     status: f?.status || '',
     days_quiet: f ? String(f.days_quiet) : '',
     owner: f?.created_by || '',
+    tag: f?.tag || '',
+    reference: f?.reference || '',
     from: String(ev?.data?.from || ev?.data?.sender || ''),
     subject: String(ev?.data?.subject || ''),
     workflow: wfName,
@@ -264,6 +279,13 @@ export function validateWorkflow(w: any, env: ValidationEnv = {}): WorkflowData 
         break;
       }
       case 'add_note': need('body', 'the note'); break;
+      case 'set_tag': {
+        const t = toTag(p.color);
+        if (!t) throw new Error(`${n}: pick a colour (${TAGS.join(', ')}).`);
+        p.color = t;
+        break;
+      }
+      case 'send_quote_link': break;
       case 'slack': case 'webhook': need('text', 'a message'); break;
     }
     const approval = APPROVABLE.has(a.type) ? !!a.approval : false;
@@ -456,6 +478,34 @@ async function runStep(a: WorkflowAction, env: RunEnv): Promise<StepOut> {
         const ctx = await env.ctx();
         await scoped(() => addComment(tenantId, { quote_id: q.id, body, author_id: ctx.userId, author_email: ctx.email, author_name: label, qn } as any));
         return step('done', `Added a team note to ${qn}.`);
+      }
+      case 'set_tag': {
+        const color = toTag(p.color);
+        if (!color) return step('failed', 'No colour chosen.');
+        if (tagOf(q) === color) return step('skipped', `${qn} is already ${color}.`);
+        if (dry) return step('done', `Would tag ${qn} ${color}.`);
+        const { data: cur } = await db.from('quotations').select('custom_fields').eq('id', q.id).eq('tenant_id', tenantId).maybeSingle();
+        const { error } = await db.from('quotations').update({ custom_fields: { ...(cur?.custom_fields || {}), color_tag: color } }).eq('id', q.id).eq('tenant_id', tenantId);
+        if (error) throw new Error(error.message);
+        // later steps in this run see the new colour
+        q.custom_fields = { ...(q.custom_fields || {}), color_tag: color };
+        vars.tag = color;
+        return step('done', `Tagged ${qn} ${color}.`);
+      }
+      case 'send_quote_link': {
+        // the client's own page for this quote: items, total, Accept and Ask for changes
+        const f = facts(q);
+        const to = f?.client_email || '';
+        if (!to) return step('failed', `No client email on ${qn || 'this quote'}, so there is nobody to send it to.`);
+        if (dry) return step(a.approval ? 'queued' : 'done', `Would ${a.approval ? 'prepare' : 'send'} ${to} a link to ${qn}${a.approval ? ' and put it on the OK list' : ''}.`);
+        const ctx = await env.ctx();
+        const { createShareLink } = await import('./share');
+        const { token } = await createShareLink(ctx, q.id);
+        const link = `${process.env.NEXT_PUBLIC_APP_URL || 'https://cma.bloomgard.co'}/q/${token}`;
+        const subject = render(p.subject || 'Your quotation {{qn}}', vars);
+        const intro = render(p.message || 'Dear {{contact}},\n\nThank you for your order. Your quotation {{qn}} for {{amount}} is ready: you can view it, accept it or ask for changes here:', vars);
+        const owner = await resolveMember(tenantId, 'owner', q, w);
+        return await doOrQueue('send_email', { to, subject, body: `${intro}\n\n${link}\n\nRegards`, quote_qn: qn || null }, !!a.approval, `send ${to} the link to ${qn}`, owner);
       }
       case 'slack':
       case 'webhook': {

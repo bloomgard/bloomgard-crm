@@ -9,6 +9,8 @@ import {
 } from "@/lib/platform/workflowTemplates";
 import type { ActionType, Condition, TriggerType, WorkflowAction, WorkflowData } from "@/lib/platform/types";
 import s from "./AutomationsView.module.css";
+import TagPicker from "./TagPicker";
+import { toTag } from "@/lib/tags";
 
 type Props = {
   isManager: boolean;
@@ -52,6 +54,8 @@ const blankAction = (type: ActionType): WorkflowAction => {
     case "ai_follow_up": return { type, params: { to: "client", instructions: "" }, approval: false };
     case "assign": return { type, params: { to: "" } };
     case "add_note": return { type, params: { body: "" } };
+    case "set_tag": return { type, params: { color: "blue" } };
+    case "send_quote_link": return { type, params: { subject: "Your quotation {{qn}}", message: "" }, approval: false };
     case "slack": case "webhook": return { type, params: { text: "" } };
     default: return { type, params: {} };
   }
@@ -554,6 +558,20 @@ function ActionParams({ a, i, meta, onChange }: { a: WorkflowAction; i: number; 
       );
     case "add_note":
       return <div className={s.params}>{text("body", "Note", "Visible to the team only", true)}</div>;
+    case "set_tag":
+      return (
+        <div className={s.params}>
+          <div className={s.param}><span>Colour</span><TagPicker value={toTag(pr.color) || "orange"} onChange={(t) => set("color", t)} label={`Colour for step ${i + 1}`} /></div>
+        </div>
+      );
+    case "send_quote_link":
+      return (
+        <div className={s.params}>
+          {text("subject", "Subject", "Your quotation {{qn}}")}
+          {text("message", "Message above the link", "Dear {{contact}}, thank you for your order. Your quotation {{qn}} for {{amount}} is ready:", true)}
+          <p className={s.hint}>The client gets their own page for the quote: the items and total, with buttons to accept it or ask for changes.</p>
+        </div>
+      );
     case "slack":
     case "webhook":
       return <div className={s.params}>{text("text", "Message", "e.g. {{qn}} for {{client}} is now {{status}}")}</div>;

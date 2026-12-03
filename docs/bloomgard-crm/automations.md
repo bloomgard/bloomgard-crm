@@ -30,16 +30,30 @@ a team note · every morning · only when run by hand.
 
 ## Only if
 
-Conditions on the status, amount, client, owner, days quiet, quote number, or any field of your
-[quote form](/crm/configuration/settings) (for example *Quote Details › Payment Terms*).
+Conditions on the status, amount, client, owner, days quiet, quote number, **colour tag**, where it
+**came from** (website, email or manual), its **reference** (such as a website order number), or any
+field of your [quote form](/crm/configuration/settings) (for example *Quote Details › Payment Terms*).
 
 ## Then
 
 Change the status · add a log entry · create a task · notify people · send an email · draft an AI
-follow-up · hand the quote to someone · post to Slack · call a webhook · add a team note.
+follow-up · hand the quote to someone · post to Slack · call a webhook · add a team note · **set the
+colour tag** · **email the client a link to the quote** (their own page to view the items and total,
+accept, or ask for changes).
 
-Text can use `{{client}}`, `{{contact}}`, `{{qn}}`, `{{amount}}`, `{{status}}`, `{{days_quiet}}`
-and `{{owner}}`.
+Text can use `{{client}}`, `{{contact}}`, `{{qn}}`, `{{amount}}`, `{{status}}`, `{{days_quiet}}`,
+`{{owner}}`, `{{tag}}` and `{{reference}}`.
+
+### Example: orders from your website
+
+The ready-made **Website orders: tag and confirm** does this: *When a quote is created, if it came
+from: website, then set the colour tag to blue, email the client a link to the quote, and notify its
+owner.* Orders arrive through the [Inbound API](/crm/platform/plugins#inbound-api). You can also ask
+Bloomgard AI for it in words: "when an order comes in from the website, tag it blue and send the
+customer their quote link".
+
+There is no invoice document yet: the link shows the quote. Tax invoices with their own numbering
+are planned.
 
 ## The promises
 

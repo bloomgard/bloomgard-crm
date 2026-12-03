@@ -53,3 +53,6 @@
 :global(.jaali.dark) .linkBtn { color: #7f9bff; }
 :global(.jaali.dark) .chip { background: rgba(127,155,255,.1); }
 .colsHead .linkBtn { font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+
+.tagRow { display: grid; gap: 6px; }
+.tagRow > span { font-family: var(--font-mono), monospace; font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--color-gray-500); }

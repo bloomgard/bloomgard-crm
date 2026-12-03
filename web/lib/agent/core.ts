@@ -123,10 +123,10 @@ export async function visibleQuotes(ctx: AgentCtx, limit = 1000, lean = false) {
   const plan = await metaPlan(ctx.tenantId);
   const moneySel = plan.money.map(([sec, f], i) => `m${i}:custom_metadata->"${safeKey(sec)}"->>"${safeKey(f)}"`);
   const select = lean
-    ? ['id, qn_number, status, date, created_at, created_by_email, last_contact_date, clients(company_name), quotation_items(quantity, item_rate)',
+    ? ['id, qn_number, status, date, created_at, created_by_email, last_contact_date, custom_fields, clients(company_name), quotation_items(quantity, item_rate)',
        'cn:custom_metadata->"Client Information"->>client_name', ...moneySel,
        ...plan.logs.map((l, i) => `l${i}:custom_metadata->"${safeKey(l.title)}"`)].join(', ')
-    : ['id, qn_number, status, date, created_at, created_by_email, last_contact_date, follow_up_due_date, client_id, clients(company_name, email_id, contact_person), quotation_items(item_code, item_name, quantity, uom, item_rate)',
+    : ['id, qn_number, status, date, created_at, created_by_email, last_contact_date, follow_up_due_date, client_id, custom_fields, clients(company_name, email_id, contact_person), quotation_items(item_code, item_name, quantity, uom, item_rate)',
        'ac:custom_metadata->agent_conversations', ...plan.sections.map((t, i) => `s${i}:custom_metadata->"${safeKey(t)}"`)].join(', ');
   let query = db.from('quotations').select(select).eq('tenant_id', ctx.tenantId).order('created_at', { ascending: false }).limit(limit);
   if (!ctx.isManager) query = query.eq('created_by_email', ctx.email);
@@ -160,6 +160,7 @@ export function temperature(q: any, incomingQuoteIds: Set<string>): 'hot' | 'war
 }
 
 export const quoteCard = (q: any) => ({
+  tag: String(q?.custom_fields?.color_tag || 'orange'),
   qn: q.qn_number,
   status: q.status,
   client: clientName(q),

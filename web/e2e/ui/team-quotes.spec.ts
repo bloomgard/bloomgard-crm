@@ -121,4 +121,30 @@ test.describe.serial('Team tabs, layout fixes and the Quotes list', () => {
     await expect(page.getByRole('button', { name: 'Download spreadsheet (CSV)' })).toBeVisible();
     await expect(page.getByRole('button', { name: /Choose a backup file/ })).toBeVisible();
   });
+
+  test('colour tags: a new quote starts orange, an open quote can change colour, and Filters finds it', async ({ page }) => {
+    await openApp(page);
+    await go(page, 'Quotes');
+    await page.getByRole('button', { name: '+ New Entry' }).first().click();
+    await expect(page.getByRole('radiogroup', { name: 'Colour tag' }).getByRole('radio', { name: 'Orange' })).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('button', { name: 'Discard' }).click();
+
+    await page.getByLabel('Search quotes').fill(q.qn);
+    await page.getByTestId('quotes-table').locator('tbody tr').first().click();
+    const drawer = page.getByRole('dialog', { name: new RegExp(`Quote ${q.qn}`) });
+    await drawer.getByRole('radio', { name: 'Green' }).click();
+    await expect.poll(async () => (await admin().from('quotations').select('custom_fields').eq('id', q.id).single()).data?.custom_fields?.color_tag, { timeout: 15_000 }).toBe('green');
+    await page.getByRole('button', { name: 'Close quote' }).click();
+
+    await page.getByRole('button', { name: /^Filters/ }).click();
+    await page.getByRole('group', { name: 'Colour tags' }).getByRole('button', { name: 'Green' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('quotes-table')).toContainText(q.qn);
+    await page.getByRole('button', { name: /^Filters/ }).click();
+    await page.getByRole('group', { name: 'Colour tags' }).getByRole('button', { name: 'Green' }).click();
+    await page.getByRole('group', { name: 'Colour tags' }).getByRole('button', { name: 'Black' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('quotes-table')).not.toContainText(q.qn);
+    await page.getByRole('button', { name: 'Clear all' }).click().catch(() => {});
+  });
 });

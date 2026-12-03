@@ -14,6 +14,7 @@ export type QuoteFilters = {
   date_from?: string;
   date_to?: string;
   search?: string;
+  tags?: string[];
 };
 export type ColumnDef = { id: string; label: string; group: string };
 
@@ -41,10 +42,10 @@ function Pop({ label, icon, count, children, wide }: { label: string; icon: Reac
 
 /** How many of the popover's filters are set (statuses and search have their own controls). */
 export const advancedCount = (f: QuoteFilters) =>
-  [f.created_by, f.client_contains, f.date_from || f.date_to, f.min_amount != null || f.max_amount != null, f.quiet_days != null].filter(Boolean).length;
+  [f.created_by, f.client_contains, f.date_from || f.date_to, f.min_amount != null || f.max_amount != null, f.quiet_days != null, f.tags?.length].filter(Boolean).length;
 
-export function FiltersPopover({ filters, onChange, owners, me }: {
-  filters: QuoteFilters; onChange: (f: QuoteFilters) => void; owners: string[]; me: string;
+export function FiltersPopover({ filters, onChange, owners, me, tagPicker }: {
+  filters: QuoteFilters; onChange: (f: QuoteFilters) => void; owners: string[]; me: string; tagPicker?: ReactNode;
 }) {
   const set = (k: keyof QuoteFilters, v: any) => {
     const next: any = { ...filters };
@@ -56,6 +57,7 @@ export function FiltersPopover({ filters, onChange, owners, me }: {
     <Pop label="Filters" icon={<SlidersHorizontal aria-hidden />} count={advancedCount(filters)}>
       {() => (
         <div className={s.form}>
+          {tagPicker && <div className={s.tagRow}><span>Colour tag</span>{tagPicker}</div>}
           <label><span>Owner</span>
             <select value={filters.created_by || ""} onChange={(e) => set("created_by", e.target.value)}>
               <option value="">Anyone</option>
@@ -158,6 +160,7 @@ export function FilterChips({ filters, onChange, ownerLabel, money }: {
   if (filters.date_from || filters.date_to) chips.push([`Date: ${filters.date_from || "…"} → ${filters.date_to || "…"}`, drop("date_from", "date_to")]);
   if (filters.min_amount != null || filters.max_amount != null) chips.push([`Amount: ${filters.min_amount != null ? money(filters.min_amount) : "0"} – ${filters.max_amount != null ? money(filters.max_amount) : "any"}`, drop("min_amount", "max_amount")]);
   if (filters.quiet_days != null) chips.push([`Quiet ${filters.quiet_days}+ days`, drop("quiet_days")]);
+  if (filters.tags?.length) chips.push([`Colour: ${filters.tags.join(", ")}`, drop("tags")]);
   if (!chips.length) return null;
   return (
     <div className={s.chips} aria-label="Filters in use">
