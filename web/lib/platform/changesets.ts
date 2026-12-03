@@ -78,7 +78,7 @@ const fmtRule = (w: WorkflowData) => {
     manual: 'run by hand',
   } as Record<string, string>)[t.type] || t.type;
   const ifs = (w.conditions || []).map((c) => `${c.field} ${c.op}${c.value != null ? ` ${c.value}` : ''}`).join(' and ');
-  const thens = (w.actions || []).map((a) => `${a.type.replace(/_/g, ' ')}${a.approval || ['send_email', 'ai_follow_up'].includes(a.type) ? ' (needs OK)' : ''}`).join(', ');
+  const thens = (w.actions || []).map((a) => `${a.type.replace(/_/g, ' ')}${a.approval ? ' (needs OK)' : ['send_email', 'ai_follow_up'].includes(a.type) ? ' (sends on its own)' : ''}`).join(', ');
   return `When ${when}${ifs ? `, if ${ifs}` : ''} → ${thens}`;
 };
 

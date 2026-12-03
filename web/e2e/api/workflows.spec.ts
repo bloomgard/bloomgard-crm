@@ -34,6 +34,8 @@ test.describe.serial('Automations (workflows)', () => {
       await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'task').contains('metadata', { source_ref: id });
     }
     await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'notification').like('label', `%${tag}%`);
+    await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'outbound_email').like('label', `%${tag}%`);
+    await admin().from('sent_emails').delete().eq('tenant_id', actor.tenantId).like('subject', `%${tag}%`);
     await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'comment').in('metadata->>quote_id', [q.id, quiet.id]);
     await cleanup.run();
   });
@@ -100,29 +102,39 @@ test.describe.serial('Automations (workflows)', () => {
     expect((await other.json()).workflows).toBe(0);
   });
 
-  test('emails never go out on their own: even with approval switched off, the step lands on the OK list', async ({ request }) => {
-    const res = await post(request, '/api/workflows', {
-      name: `E2E ${tag} email`,
-      workflow: {
-        trigger: { type: 'manual' },
-        conditions: [],
-        actions: [{ type: 'send_email', params: { to: 'client', subject: `E2E ${tag} {{qn}}`, body: 'Dear {{contact}}, checking in on {{qn}}.' }, approval: false }],
-      },
-    });
-    expect(res.status(), await res.text()).toBe(200);
-    const wf = (await res.json()).workflow;
-    made.push(wf.id);
-    expect(wf.actions[0].approval).toBe(true);
+  test('an applied automation emails on its own; a step set to ask first waits on the OK list', async ({ request }) => {
+    const make = async (name: string, approval: boolean) => {
+      const res = await post(request, '/api/workflows', {
+        name: `E2E ${tag} ${name}`,
+        workflow: { trigger: { type: 'manual' }, conditions: [], actions: [{ type: 'send_email', params: { to: 'client', subject: `E2E ${tag} ${name} {{qn}}`, body: 'Dear {{contact}}, checking in on {{qn}}.' }, approval }] },
+      });
+      expect(res.status(), await res.text()).toBe(200);
+      const wf = (await res.json()).workflow; made.push(wf.id);
+      expect(wf.actions[0].approval).toBe(approval);
+      return wf;
+    };
 
-    const run = await post(request, `/api/workflows/${wf.id}/run`, { quote_id: q.id });
+    // no OK needed: the automation was the permission, so it sends (to the test address on the quote)
+    const auto = await make('auto', false);
+    const run = await post(request, `/api/workflows/${auto.id}/run`, { quote_id: q.id });
     expect(run.status(), await run.text()).toBe(200);
-    const { data: tasks } = await store('task').contains('metadata', { source_ref: wf.id });
+    expect((await store('task').contains('metadata', { source_ref: auto.id })).data).toHaveLength(0);
+    const { data: sent } = await admin().from('sent_emails').select('id').eq('tenant_id', actor.tenantId).eq('subject', `E2E ${tag} auto ${q.qn}`);
+    expect(sent).toHaveLength(1);
+    // the sent copy says an automation sent it, not a person
+    const { data: copy } = await store('outbound_email').like('label', `E2E ${tag} auto%`);
+    expect(copy![0].metadata).toMatchObject({ source: 'automation', sent_by: null, ai_drafted: true });
+
+    // asks first: lands on the OK list, nothing sent
+    const ask = await make('ask', true);
+    await post(request, `/api/workflows/${ask.id}/run`, { quote_id: q.id });
+    const { data: tasks } = await store('task').contains('metadata', { source_ref: ask.id });
     expect(tasks).toHaveLength(1);
     expect(tasks![0].metadata).toMatchObject({ type: 'approval', status: 'open' });
     expect(tasks![0].metadata.action.kind).toBe('send_email');
-    expect(tasks![0].metadata.action.payload.subject).toBe(`E2E ${tag} ${q.qn}`);
-    const { data: sent } = await admin().from('sent_emails').select('id').eq('tenant_id', actor.tenantId).eq('subject', `E2E ${tag} ${q.qn}`);
-    expect(sent).toHaveLength(0);
+    expect(tasks![0].metadata.action.payload.subject).toBe(`E2E ${tag} ask ${q.qn}`);
+    const { data: none } = await admin().from('sent_emails').select('id').eq('tenant_id', actor.tenantId).eq('subject', `E2E ${tag} ask ${q.qn}`);
+    expect(none).toHaveLength(0);
   });
 
   test('a dry run shows what would happen and changes nothing', async ({ request }) => {

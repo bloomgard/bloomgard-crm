@@ -48,8 +48,8 @@ const blankAction = (type: ActionType): WorkflowAction => {
     case "add_log_entry": return { type, params: { module: "", values: {} }, approval: false };
     case "create_task": return { type, params: { title: "", assign_to: "owner", due_in_days: 1, note: "" } };
     case "notify": return { type, params: { to: "managers", title: "", body: "" } };
-    case "send_email": return { type, params: { to: "client", subject: "", body: "" }, approval: true };
-    case "ai_follow_up": return { type, params: { to: "client", instructions: "" }, approval: true };
+    case "send_email": return { type, params: { to: "client", subject: "", body: "" }, approval: false };
+    case "ai_follow_up": return { type, params: { to: "client", instructions: "" }, approval: false };
     case "assign": return { type, params: { to: "" } };
     case "add_note": return { type, params: { body: "" } };
     case "slack": case "webhook": return { type, params: { text: "" } };
@@ -378,11 +378,12 @@ function Builder(p: {
                 </div>
               </div>
               <ActionParams a={a} i={i} meta={meta} onChange={(next) => p.onPatchAction(i, next)} />
-              {CLIENT_FACING.has(a.type) ? (
-                <p className={s.lock}>Always waits for an OK on the OK list before anything is sent.</p>
-              ) : APPROVABLE.has(a.type) ? (
-                <Switch on={!!a.approval} showLabel label="Wait for an OK on the OK list first" onChange={() => p.onPatchAction(i, { ...a, approval: !a.approval })} />
-              ) : null}
+              {APPROVABLE.has(a.type) && (
+                <>
+                  <Switch on={!!a.approval} showLabel label="Wait for an OK on the OK list first" onChange={() => p.onPatchAction(i, { ...a, approval: !a.approval })} />
+                  {CLIENT_FACING.has(a.type) && !a.approval && <p className={s.lock}>Sends to the client on its own. Turn the switch on to check each email first.</p>}
+                </>
+              )}
             </li>
           ))}
         </ol>

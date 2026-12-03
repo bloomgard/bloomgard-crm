@@ -60,12 +60,12 @@ test.describe.serial('Bloomgard AI agent', () => {
       await admin().from('quotations').update({ custom_metadata: meta }).eq('id', q.id);
     }
 
-    const res = await request.post(`${ENV.baseUrl}/api/agent/execute`, { headers: authed(token), data: { kind: 'update_quote_status', payload: { qn: q.qn, status: 'Pending', comment: 'e2e' } } });
+    const res = await request.post(`${ENV.baseUrl}/api/agent/execute`, { headers: authed(token), data: { kind: 'update_quote_status', payload: { qn: q.qn, status: 'Quotation Given', comment: 'e2e' } } });
     expect(res.status(), await res.text()).toBe(200);
     const { data } = await admin().from('quotations').select('status').eq('id', q.id).single();
-    expect(data!.status).toBe('Pending');
+    expect(data!.status).toBe('Quotation Given');
     const { data: logs } = await admin().from('status_logs').select('old_status, new_status').eq('quotation_id', q.id);
-    expect(logs).toContainEqual({ old_status: 'Inquiry', new_status: 'Pending' });
+    expect(logs).toContainEqual({ old_status: 'Inquiry', new_status: 'Quotation Given' });
 
     // a Master Status field in the form *is* the status: it has to move too, or opening the quote
     // in the form and saving would silently put the old status back
@@ -74,7 +74,7 @@ test.describe.serial('Bloomgard AI agent', () => {
       const section = (after!.custom_metadata as any)?.[mod.title];
       if (!section) continue;
       for (const f of (mod.fields || []).filter((x: any) => x.type === 'master_status')) {
-        expect(section[f.name], `${mod.title}.${f.name}`).toBe('Pending');
+        expect(section[f.name], `${mod.title}.${f.name}`).toBe('Quotation Given');
       }
     }
   });
@@ -84,7 +84,7 @@ test.describe.serial('Bloomgard AI agent', () => {
     expect(bad.status()).toBe(400);
     const none = await request.post(`${ENV.baseUrl}/api/agent/execute`, { headers: authed(token), data: { kind: 'update_quote_status', payload: { qn: 'QN-0000-000', status: 'Lost' } } });
     expect(none.status()).toBe(400);
-    expect((await admin().from('quotations').select('status').eq('id', q.id).single()).data!.status).toBe('Pending');
+    expect((await admin().from('quotations').select('status').eq('id', q.id).single()).data!.status).toBe('Quotation Given');
   });
 
   test('a confirmed catalogue edit changes only that item, and unknown items are refused', async ({ request }) => {
@@ -134,8 +134,8 @@ test.describe.serial('Bloomgard AI agent', () => {
 
   test('chat: reads the workspace with tools and answers from real data', async ({ request }) => {
     test.setTimeout(150_000);
-    const { count } = await admin().from('quotations').select('id', { count: 'exact', head: true }).eq('tenant_id', actor.tenantId).eq('status', 'Pending');
-    const out = await ask(request, token, 'How many quotes are in Pending status right now? Answer with the number.');
+    const { count } = await admin().from('quotations').select('id', { count: 'exact', head: true }).eq('tenant_id', actor.tenantId).eq('status', 'Quotation Given');
+    const out = await ask(request, token, 'How many quotes are in Quotation Given status right now? Answer with the number.');
     expect(out.error).toBeUndefined();
     expect(out.steps.length).toBeGreaterThan(0);
     expect(out.message).toContain(String(count));
@@ -173,12 +173,12 @@ test.describe.serial('Bloomgard AI agent', () => {
 
   test('chat: exports quotes in the format asked for, with the right rows', async ({ request }) => {
     test.setTimeout(150_000);
-    const out = await ask(request, token, 'Export all my Pending quotes as a CSV with quote number, client and value.');
+    const out = await ask(request, token, 'Export all my Quotation Given quotes as a CSV with quote number, client and value.');
     const exp = out.blocks.find((b) => b.type === 'export');
     expect(exp, JSON.stringify(out.events.slice(-3))).toBeTruthy();
     expect(exp.format).toBe('csv');
     expect(exp.filename).toMatch(/\.csv$/);
-    const { count } = await admin().from('quotations').select('id', { count: 'exact', head: true }).eq('tenant_id', actor.tenantId).eq('status', 'Pending');
+    const { count } = await admin().from('quotations').select('id', { count: 'exact', head: true }).eq('tenant_id', actor.tenantId).eq('status', 'Quotation Given');
     expect(exp.rows.length).toBe(count);
     expect(exp.columns).toEqual(expect.arrayContaining(['qn', 'client', 'value']));
     expect(out.message || '').not.toMatch(/QN-\d{4}-\d{3}.*QN-\d{4}-\d{3}.*QN-\d{4}-\d{3}/s); // describes the file, does not paste rows
@@ -209,7 +209,7 @@ test.describe.serial('Bloomgard AI agent', () => {
     const action = out.actions.find((a) => a.kind === 'update_quote_status');
     expect(action, JSON.stringify(out.events.slice(-4))).toBeTruthy();
     expect(action.payload).toMatchObject({ qn: q.qn, status: 'Lost' });
-    expect((await admin().from('quotations').select('status').eq('id', q.id).single()).data!.status).toBe('Pending'); // untouched
+    expect((await admin().from('quotations').select('status').eq('id', q.id).single()).data!.status).toBe('Quotation Given'); // untouched
   });
 
   test('chat: an email request is drafted for approval and not sent', async ({ request }) => {

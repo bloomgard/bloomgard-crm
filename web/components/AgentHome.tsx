@@ -12,7 +12,13 @@ import { ChangesetBlock, HealthBlock } from "@/components/platform/BuilderBlocks
 /* Types                                                                */
 /* ------------------------------------------------------------------ */
 
-type Step = { id: string; name: string; label: string; write?: boolean; status: "running" | "done" | "error"; ms?: number; note?: string };
+type Step = { id: string; name: string; label: string; write?: boolean; status: "running" | "done" | "error"; ms?: number; note?: string; thought?: boolean };
+type PlanStep = { label: string; status: "todo" | "doing" | "done" | "skipped" | "failed" };
+type Plan = { title?: string; steps: PlanStep[] };
+type Ask = {
+  id: string; question: string; options: Array<{ label: string; description?: string }>; multiple?: boolean;
+  input?: { kind: "text" | "number" | "date" | "email"; placeholder?: string }; allow_other?: boolean; answer?: string;
+};
 type Action = {
   id: string; kind: string; title: string; summary: string; risk: string;
   details: Array<[string, string]>; preview?: string; payload: any;
@@ -20,7 +26,7 @@ type Action = {
 };
 type Msg = {
   id: string; role: "user" | "ai"; text: string; steps?: Step[]; blocks?: any[]; actions?: Action[];
-  error?: string; live?: boolean; typing?: boolean;
+  error?: string; live?: boolean; typing?: boolean; plan?: Plan; ask?: Ask; started?: number;
 };
 type Overview = {
   user: { name: string; email: string; role: string }; company: string;
@@ -410,16 +416,140 @@ function SecretRow({ value }: { value: string }) {
   );
 }
 
-function StepChips({ steps }: { steps: Step[] }) {
+/** What the assistant asked, as text, so the conversation it sees next includes its own question. */
+function askAsText(ask?: Ask) {
+  if (!ask) return "";
+  return `${ask.question}${ask.options.length ? ` (options: ${ask.options.map((o) => o.label).join("; ")})` : ""}`;
+}
+
+const fmtMs = (ms: number) => (ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`);
+
+/**
+ * Everything the assistant does, as it does it: each tool call with a spinner, then a tick and how
+ * long it took; things it said along the way in between. Once the answer is in, it folds into one
+ * line ("Worked through 5 steps in 6.2s") that opens again on a click.
+ */
+function WorkLog({ steps, live, started }: { steps: Step[]; live: boolean; started?: number }) {
+  const [open, setOpen] = useState(false);
   if (!steps.length) return null;
+  const tools = steps.filter((st) => !st.thought);
+  const failed = tools.filter((st) => st.status === "error").length;
+  const total = tools.reduce((a, st) => a + (st.ms || 0), 0);
+  const expanded = live || open;
   return (
-    <div className="flex flex-wrap gap-1.5 mb-2">
-      {steps.map((s) => (
-        <span key={s.id} title={s.note || ""} className={`agent-step ${s.status === "running" ? "agent-step--live" : ""} ${s.status === "error" ? "agent-step--err" : ""}`}>
-          {s.status === "running" ? <Loader2 className="w-3 h-3 animate-spin" /> : s.status === "error" ? <X className="w-3 h-3" /> : <Check className="w-3 h-3" />}
-          {s.label}{s.write ? " ✎" : ""}{s.ms != null && s.status !== "running" ? <em>{s.ms < 1000 ? `${s.ms}ms` : `${(s.ms / 1000).toFixed(1)}s`}</em> : null}
-        </span>
-      ))}
+    <div className={`agent-log ${live ? "agent-log--live" : ""}`}>
+      {!live && (
+        <button type="button" className="agent-log__sum" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          <ChevronRight className={`w-3.5 h-3.5 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
+          Worked through {tools.length} step{tools.length === 1 ? "" : "s"}{total ? ` in ${fmtMs(total)}` : ""}{failed ? ` · ${failed} failed` : ""}
+        </button>
+      )}
+      {expanded && (
+        <ol className="agent-log__list" aria-label="What Bloomgard AI is doing">
+          {steps.map((st) => st.thought ? (
+            <li key={st.id} className="agent-log__thought">{st.label}</li>
+          ) : (
+            <li key={st.id} className={`agent-log__step agent-log__step--${st.status}`} title={st.note || ""}>
+              <span className="agent-log__icon" aria-hidden>
+                {st.status === "running" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : st.status === "error" ? <X className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
+              </span>
+              <span className="agent-log__label">{st.label}{st.status === "running" ? "…" : ""}</span>
+              {st.write && <span className="agent-log__tag">prepares a change</span>}
+              {st.status === "error" && st.note && <span className="agent-log__err">{st.note}</span>}
+              {st.ms != null && st.status !== "running" && <em>{fmtMs(st.ms)}</em>}
+            </li>
+          ))}
+        </ol>
+      )}
+      {live && started ? <Elapsed since={started} /> : null}
+    </div>
+  );
+}
+
+function Elapsed({ since }: { since: number }) {
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
+  const s = Math.max(0, Math.round((Date.now() - since) / 1000));
+  return <span className="agent-log__time" aria-hidden>{s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`}</span>;
+}
+
+/** The assistant's own checklist for a longer task, updated live. */
+function PlanCard({ plan, live }: { plan: Plan; live: boolean }) {
+  const done = plan.steps.filter((x) => x.status === "done" || x.status === "skipped").length;
+  const pct = plan.steps.length ? Math.round((done / plan.steps.length) * 100) : 0;
+  return (
+    <div className="agent-plan" role="group" aria-label={plan.title || "Plan"}>
+      <div className="agent-plan__head">
+        <span className="agent-plan__title">{plan.title || "Plan"}</span>
+        <span className="agent-label">{done} of {plan.steps.length}</span>
+      </div>
+      <div className="agent-plan__bar" aria-hidden><i style={{ width: `${pct}%` }} /></div>
+      <ol className="agent-plan__steps">
+        {plan.steps.map((x, i) => {
+          const st = !live && x.status === "doing" ? "todo" : x.status;
+          return (
+            <li key={i} className={`agent-plan__step agent-plan__step--${st}`}>
+              <span className="agent-plan__dot" aria-hidden>
+                {st === "done" ? <Check className="w-3 h-3" /> : st === "doing" ? <Loader2 className="w-3 h-3 animate-spin" /> : st === "failed" ? <X className="w-3 h-3" /> : st === "skipped" ? "–" : i + 1}
+              </span>
+              <span>{x.label}</span>
+              <span className="sr-only">{st}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+/** A question from the assistant: buttons for its options, a box for a value, then Continue. */
+function AskCard({ ask, disabled, onAnswer }: { ask: Ask; disabled: boolean; onAnswer: (answer: string) => void }) {
+  const [picked, setPicked] = useState<string[]>([]);
+  const [value, setValue] = useState("");
+  const [other, setOther] = useState(false);
+  const answered = !!ask.answer;
+  const submitValue = () => { const v = value.trim(); if (v) onAnswer(picked.length ? `${picked.join(", ")}; ${v}` : v); };
+  const typeOf = ask.input?.kind === "number" ? "number" : ask.input?.kind === "date" ? "date" : ask.input?.kind === "email" ? "email" : "text";
+  return (
+    <div className={`agent-ask ${answered ? "agent-ask--done" : ""}`} role="group" aria-label={ask.question}>
+      <p className="agent-ask__q">{ask.question}</p>
+      {ask.options.length > 0 && (
+        <div className="agent-ask__opts">
+          {ask.options.map((o) => {
+            const on = picked.includes(o.label) || ask.answer === o.label;
+            return (
+              <button
+                key={o.label} type="button" disabled={disabled || answered} aria-pressed={on}
+                className={`agent-ask__opt ${on ? "agent-ask__opt--on" : ""}`}
+                onClick={() => ask.multiple ? setPicked((p) => (p.includes(o.label) ? p.filter((x) => x !== o.label) : [...p, o.label])) : onAnswer(o.label)}
+              >
+                {ask.multiple && <span className="agent-ask__box" aria-hidden>{on ? <Check className="w-3 h-3" /> : null}</span>}
+                <span className="agent-ask__label">{o.label}{o.description && <small>{o.description}</small>}</span>
+                {!ask.multiple && <ChevronRight className="w-3.5 h-3.5 agent-ask__go" aria-hidden />}
+              </button>
+            );
+          })}
+          {ask.allow_other && !answered && (
+            <button type="button" className={`agent-ask__opt ${other ? "agent-ask__opt--on" : ""}`} disabled={disabled} onClick={() => setOther(true)}>
+              <span className="agent-ask__label">Something else…</span>
+            </button>
+          )}
+        </div>
+      )}
+      {!answered && (ask.input || other || (ask.multiple && picked.length > 0)) && (
+        <form className="agent-ask__row" onSubmit={(e) => { e.preventDefault(); if (ask.input || other) submitValue(); else onAnswer(picked.join(", ")); }}>
+          {(ask.input || other) && (
+            <input
+              type={other ? "text" : typeOf} value={value} onChange={(e) => setValue(e.target.value)} disabled={disabled} autoFocus
+              placeholder={other ? "Type your answer" : ask.input?.placeholder || "Type your answer"} aria-label={ask.question}
+            />
+          )}
+          <button type="submit" className="agent-btn agent-btn--primary" disabled={disabled || ((ask.input || other) ? !value.trim() : !picked.length)}>
+            Continue
+          </button>
+        </form>
+      )}
+      {answered && <p className="agent-ask__answer"><Check className="w-3.5 h-3.5" /> {ask.answer}</p>}
     </div>
   );
 }
@@ -532,12 +662,12 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
     const history = [...msgs, { id: uid(), role: "user" as const, text: content }];
     const aiId = uid();
     const patchLast = (fn: (m: Msg) => Msg) => patchMsg(aiId, fn);
-    setMsgs([...history, { id: aiId, role: "ai", text: "", steps: [], blocks: [], actions: [], live: true }]);
+    setMsgs([...history, { id: aiId, role: "ai", text: "", steps: [], blocks: [], actions: [], live: true, started: Date.now() }]);
     try {
       abortRef.current = new AbortController();
       const res = await agentFetch("/api/agent/chat", {
         method: "POST", signal: abortRef.current.signal,
-        body: JSON.stringify({ messages: history.map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text })).filter((m) => m.content) }),
+        body: JSON.stringify({ messages: history.map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text || askAsText(m.ask) })).filter((m) => m.content) }),
       });
       if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
       const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
@@ -559,6 +689,9 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
           else if (ev.t === "block") patchLast((m) => ({ ...m, blocks: [...(m.blocks || []), ev.block] }));
           else if (ev.t === "action") patchLast((m) => ({ ...m, actions: [...(m.actions || []), { ...ev.action, state: "pending" }] }));
           else if (ev.t === "message") patchLast((m) => ({ ...m, text: ev.content, typing: true }));
+          else if (ev.t === "plan") patchLast((m) => ({ ...m, plan: ev.plan }));
+          else if (ev.t === "ask") patchLast((m) => ({ ...m, ask: ev.ask }));
+          else if (ev.t === "note" && ev.content) patchLast((m) => ({ ...m, steps: [...(m.steps || []), { id: uid(), name: "note", label: String(ev.content), status: "done", thought: true }] }));
           else if (ev.t === "error") patchLast((m) => ({ ...m, error: ev.error }));
         }
       }
@@ -787,8 +920,9 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
               <div key={m.id} className="flex gap-3 agent-rise group/msg">
                 <div className="agent-orb agent-orb--sm shrink-0 mt-1" aria-hidden />
                 <div className="min-w-0 flex-1 text-[15px]">
-                  <StepChips steps={m.steps || []} />
-                  {m.live && !m.text && !m.error && (m.steps || []).every((st) => st.status !== "running") && <span className="agent-dots" aria-label="thinking"><i /><i /><i /></span>}
+                  {m.plan && <PlanCard plan={m.plan} live={!!m.live} />}
+                  <WorkLog steps={m.steps || []} live={!!m.live} started={m.started} />
+                  {m.live && !m.text && !m.error && !m.ask && (m.steps || []).every((st) => st.status !== "running") && <span className="agent-dots" aria-label="thinking"><i /><i /><i /></span>}
                   {(m.blocks || []).map((b, i) => (
                     <div key={i} className="mb-3">
                       {b.type === "chart" && <ChartBlock b={b} />}
@@ -804,6 +938,13 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
                   {(m.actions || []).map((a) => (
                     <div key={a.id} className="mt-3"><ActionCard a={a} onConfirm={() => runAction(m.id, a.id, true)} onDismiss={() => runAction(m.id, a.id, false)} /></div>
                   ))}
+                  {m.ask && (
+                    <AskCard
+                      ask={m.ask}
+                      disabled={busy || !!m.ask.answer || msgs[msgs.length - 1]?.id !== m.id}
+                      onAnswer={(answer) => { setMsgs((all) => all.map((x) => (x.id === m.id && x.ask ? { ...x, ask: { ...x.ask, answer } } : x))); send(answer); }}
+                    />
+                  )}
                   {m.error && <p className="text-sm text-[var(--danger,#a3192b)] mt-2">⚠ {m.error}</p>}
                   {m.text && !m.live && (
                     <button

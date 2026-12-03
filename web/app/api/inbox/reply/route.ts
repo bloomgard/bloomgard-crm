@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     const g = await guard(request, body?.tenantId || body?.parsedTenantId || null);
     if (!g.ok) return g.response;
     body.tenantId = g.tenantId;
-    const { tenantId, emailId, to, subject, htmlBody, parsedTenantId } = body;
+    const { tenantId, emailId, to, subject, htmlBody, parsedTenantId, cc, files, outboundId, aiDrafted } = body;
 
     if (!tenantId || !to || !subject || !htmlBody) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
@@ -26,16 +26,28 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
     }
 
-    let headers = undefined;
+    // the message this answers, so the reply joins its conversation in the client's mail and ours
+    let inReplyTo: string | null = null;
+    let references: string[] = [];
     if (emailId) {
-      const { data: originalEmail } = await supabase.from('inbound_emails').select('message_id').eq('id', emailId).single();
+      const { data: originalEmail } = await supabase.from('inbound_emails').select('message_id, thread_id').eq('id', emailId).eq('tenant_id', tenantId).maybeSingle();
       if (originalEmail?.message_id) {
-        headers = [
-          { name: 'In-Reply-To', value: originalEmail.message_id },
-          { name: 'References', value: originalEmail.message_id }
-        ];
+        inReplyTo = originalEmail.message_id;
+        if (originalEmail.thread_id && originalEmail.thread_id !== originalEmail.message_id) references = [originalEmail.thread_id];
+      }
+    } else if (outboundId) {
+      // following up on something we sent, with no answer yet
+      const { getRec } = await import('@/lib/platform/store');
+      const sentBefore = await getRec<any>(tenantId, 'outbound_email', String(outboundId));
+      if (sentBefore?.data?.message_id && !String(sentBefore.data.message_id).startsWith('resend:')) {
+        inReplyTo = sentBefore.data.message_id;
+        if (sentBefore.data.thread_key && sentBefore.data.thread_key !== inReplyTo) references = [sentBefore.data.thread_key];
       }
     }
+
+    // files the browser uploaded for this email
+    const { attachmentsFor } = await import('@/lib/mail/store');
+    const { attachments, files: sentFiles } = await attachmentsFor(tenantId, Array.isArray(files) ? files : []);
 
     const { getDynamicSender, sendEmail } = require('@/lib/email');
     const fromEmail = tenant.custom_email_sender || 'support@bloomgard.co';
@@ -48,7 +60,13 @@ export async function POST(request: Request) {
       replyTo: tenant.inbound_routing_id ? `${tenant.inbound_routing_id}@inbound.bloomgard.co` : undefined,
       subject,
       html: htmlBody,
-      headers
+      text: String(htmlBody).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ''),
+      cc: cc ? String(cc).split(',').map((x: string) => x.trim()).filter(Boolean) : undefined,
+      attachments: attachments.length ? attachments : undefined,
+      log: {
+        tenantId, sentBy: g.ctx?.email || null, source: 'inbox', inReplyTo, references,
+        qn: (String(subject).match(/QN-\d{4}-\d{3}(?:-Rev-\d+)?/) || [])[0] || null, files: sentFiles, aiDrafted: !!aiDrafted,
+      },
     });
 
     if (sentData) {
@@ -73,9 +91,9 @@ export async function POST(request: Request) {
        }
     }
 
-    return NextResponse.json({ success: true }, { status: 200 });
+    return NextResponse.json({ success: true, files: sentFiles.length }, { status: 200 });
   } catch (error: any) {
     console.error("Inbox Reply Route Error:", error);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    return NextResponse.json({ error: error?.message || "Could not send the reply." }, { status: 500 });
   }
 }

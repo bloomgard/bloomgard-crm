@@ -7,7 +7,6 @@ section: Automation & teamwork
 
 # Automations
 
-
 **Studio → Automations** (also reachable from Settings → Automations) holds rules of the form *when something happens, if these conditions
 hold, do these steps*. Managers and admins create and change them; everyone can see them.
 
@@ -32,7 +31,7 @@ a team note · every morning · only when run by hand.
 ## Only if
 
 Conditions on the status, amount, client, owner, days quiet, quote number, or any field of your
-[quote form](./settings.md) (for example *Quote Details › Payment Terms*).
+[quote form](/crm/configuration/settings) (for example *Quote Details › Payment Terms*).
 
 ## Then
 
@@ -44,8 +43,11 @@ and `{{owner}}`.
 
 ## The promises
 
-- **Nothing reaches a client without an OK.** *Send an email* and *AI follow-up* always go to the
-  [OK list](./ok-list.md). Other steps can be set to wait there too.
+- **Applying it is the permission.** Once a person applies an automation, it acts on its own,
+  emails to clients included: that is what an automation is for. To check something by hand, turn
+  on **Wait for an OK on the OK list first** for that step (emails, AI follow-ups, status changes
+  and log entries have it); the step then waits on the [OK list](/crm/platform/ok-list) instead.
+  Outside automations, Bloomgard AI never changes anything without your OK.
 - **Try before you trust it.** **Dry run** shows which quotes match today and what each step
   would do, and changes nothing.
 - **No loops.** A rule never runs twice in one chain of events, and a chain stops after three hops.
@@ -54,4 +56,4 @@ and `{{owner}}`.
 Time-based rules (quiet, due, every morning) run once a day at 09:00 IST.
 
 You can also describe one to Bloomgard AI ("when a quote over 5 lakh is created, ask a manager to
-check the price"); it drafts it in [Studio](./studio.md) for you to apply.
+check the price"); it drafts it in [Studio](/crm/platform/studio) for you to apply.

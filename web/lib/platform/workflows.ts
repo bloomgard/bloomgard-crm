@@ -8,7 +8,7 @@ import { createTask } from './tasks';
 import { MAX_DEPTH } from './events';
 import { sendPluginMessage } from './plugins';
 import { addComment } from './comments';
-import { ACTION_OPTIONS, APPROVABLE, CLIENT_FACING, OP_OPTIONS, TRIGGER_OPTIONS, inr } from './workflowTemplates';
+import { ACTION_OPTIONS, APPROVABLE, OP_OPTIONS, TRIGGER_OPTIONS, inr } from './workflowTemplates';
 import { FAST_MODEL, parseModelJson } from '@/lib/ai/models';
 import type {
   ActionType, Condition, PlatformEvent, Rec, Trigger, WorkflowAction, WorkflowData, WorkflowRunData,
@@ -19,8 +19,9 @@ import type {
  * 'workflow' record. Events (lib/platform/events.ts) and the daily scheduler run the matching ones.
  *
  * Three promises it keeps:
- *  1. Nothing reaches a client without a person's OK: email and AI follow-ups always land on the
- *     OK list as approvals. Other steps wait there too when the workflow says so.
+ *  1. An automation acts on its own once a person has applied it: that approval is the permission.
+ *     A step waits on the OK list only when its "wait for an OK" switch is on (any email, status
+ *     or log step can have it), so a team can still check client emails one by one if it wants.
  *  2. No loops: a workflow never runs twice in one chain of events, and a chain stops after
  *     MAX_DEPTH hops. Chains survive steps that go through executeAction (which emits its own
  *     events) via `automationScope`.
@@ -265,7 +266,7 @@ export function validateWorkflow(w: any, env: ValidationEnv = {}): WorkflowData 
       case 'add_note': need('body', 'the note'); break;
       case 'slack': case 'webhook': need('text', 'a message'); break;
     }
-    const approval = CLIENT_FACING.has(a.type) ? true : APPROVABLE.has(a.type) ? !!a.approval : false;
+    const approval = APPROVABLE.has(a.type) ? !!a.approval : false;
     return { type: a.type, params: p, approval };
   });
 
@@ -313,6 +314,8 @@ async function draftFollowUp(tenantId: string, q: any, extra: string): Promise<{
     const ai = (schema?.schema_config || []).find((s: any) => s?.is_ai_settings) || {};
     const { data: tenant } = await db.from('tenants').select('company_name').eq('id', tenantId).maybeSingle();
     const items = (q.quotation_items || []).slice(0, 8).map((i: any) => `${i.quantity} × ${inr(i.item_rate)}`).join('; ');
+    // written as the quote's owner writes, from emails they sent themselves
+    const style = await (await import('@/lib/mail/style')).writingStyle(tenantId, q.created_by_email);
     const prompt = `Write a short, polite follow-up email from ${tenant?.company_name || 'our company'} to a client about a quotation that has had no reply.
 Client: ${f.client || 'unknown'}${f.contact ? `, contact ${f.contact}` : ''}
 Quotation: ${f.qn}, stage ${f.status}, value ${inr(f.amount)}${items ? `, lines: ${items}` : ''}
@@ -321,6 +324,7 @@ Tone: ${ai.tone || 'Professional'}. English level: ${ai.englishLevel || 'Native'
 ${ai.instructions ? `Company instructions: ${String(ai.instructions).slice(0, 800)}` : ''}
 ${extra ? `Extra instructions for this follow-up: ${String(extra).slice(0, 500)}` : ''}
 Rules: use only the facts above; never invent prices, products or dates; no placeholders like [Name]; at most 120 words; sign off with just "Regards".
+${style}
 Return JSON only: {"subject": "...", "body": "..."}`;
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
@@ -405,10 +409,12 @@ async function runStep(a: WorkflowAction, env: RunEnv): Promise<StepOut> {
         const to = a.type === 'ai_follow_up' || !p.to || p.to === 'client' ? (f?.client_email || '') : render(p.to, vars);
         if (!to) return step('failed', `No client email on ${qn || 'this quote'}, so there is nobody to write to.`);
         const owner = await resolveMember(tenantId, 'owner', q, w);
-        if (dry) return step('queued', a.type === 'ai_follow_up' ? `Would draft an AI follow-up to ${to} and put it on the OK list.` : `Would draft "${render(p.subject, vars)}" to ${to} and put it on the OK list.`);
+        if (dry) return step(a.approval ? 'queued' : 'done', a.type === 'ai_follow_up'
+          ? `Would write an AI follow-up to ${to} and ${a.approval ? 'put it on the OK list' : 'send it'}.`
+          : `Would ${a.approval ? 'draft' : 'send'} "${render(p.subject, vars)}" to ${to}${a.approval ? ' and put it on the OK list' : ''}.`);
         const mail = a.type === 'ai_follow_up' ? await draftFollowUp(tenantId, q, render(p.instructions, vars)) : { subject: render(p.subject, vars), body: render(p.body, vars) };
-        // always an approval: nothing reaches a client without a person's OK
-        return await doOrQueue('send_email', { to, subject: mail.subject, body: mail.body, quote_qn: qn || null }, true, `email ${to}`, owner);
+        // sent straight away unless this step asks for an OK first
+        return await doOrQueue('send_email', { to, subject: mail.subject, body: mail.body, quote_qn: qn || null }, !!a.approval, `email ${to}`, owner);
       }
       case 'create_task': {
         const title = render(p.title, vars);

@@ -82,7 +82,13 @@ export async function POST(request: Request) {
       to: clientEmail,
       replyTo: replyTo,
       subject: `Re: Following up on Quote ${quote.qn_number}`,
-      html: message.replace(/\n/g, '<br/>')
+      html: message.replace(/\n/g, '<br/>'),
+      text: message,
+      log: {
+        tenantId, sentBy: agent?.email || g.ctx?.email || null, source: 'followup' as const, quoteId: quote.id, qn: quote.qn_number,
+        // sent exactly as the AI drafted it: not a sample of how this person writes
+        aiDrafted: !!body.aiDrafted,
+      },
     };
 
     const sentData = await sendEmail(mailOptions);

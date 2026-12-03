@@ -121,7 +121,7 @@ export const TOOLS = [
   }, ['workflow']),
   fn('propose_changes', `Draft changes to the workspace in its sandbox. Nothing goes live: the user sees every change and presses Apply (managers/admins for shared changes), and can roll the whole set back later. Use it to build automations, saved quote views, one-click AI skills, AI settings, quote-form changes and data fixes. Batch related changes into one call with one clear summary.
 Change shapes:
-- {type:"workflow.upsert", id?, name, workflow:{enabled, description, trigger:{type: quote.created|quote.status_changed|quote.quiet|quote.due|log.added|email.received|comment.added|schedule.daily|manual, to?, from?, days?, module?}, conditions:[{field: status|amount|client|created_by|days_quiet|qn|"Section.field_key", op: eq|neq|gt|gte|lt|lte|contains|not_contains|empty|not_empty|in, value}], actions:[{type: change_status{status}|add_log_entry{module, values}|create_task{title, assign_to?: email|"owner", due_in_days?, note?}|notify{to: "managers"|"owner"|email, message}|send_email{to:"client"|email, subject, body}|ai_follow_up{to:"client", instructions?}|assign{to: email}|webhook{message}|slack{message}|add_note{body}, params:{...}, approval?:boolean}]}} — send_email and ai_follow_up always wait for a person's OK. Text params may use {{client}} {{contact}} {{qn}} {{amount}} {{status}} {{days_quiet}} {{owner}}.
+- {type:"workflow.upsert", id?, name, workflow:{enabled, description, trigger:{type: quote.created|quote.status_changed|quote.quiet|quote.due|log.added|email.received|comment.added|schedule.daily|manual, to?, from?, days?, module?}, conditions:[{field: status|amount|client|created_by|days_quiet|qn|"Section.field_key", op: eq|neq|gt|gte|lt|lte|contains|not_contains|empty|not_empty|in, value}], actions:[{type: change_status{status}|add_log_entry{module, values}|create_task{title, assign_to?: email|"owner", due_in_days?, note?}|notify{to: "managers"|"owner"|email, message}|send_email{to:"client"|email, subject, body}|ai_follow_up{to:"client", instructions?}|assign{to: email}|webhook{message}|slack{message}|add_note{body}, params:{...}, approval?:boolean}]}} — once applied, every step runs on its own; a step with approval:true (change_status, add_log_entry, send_email, ai_follow_up) waits on the OK list instead. Text params may use {{client}} {{contact}} {{qn}} {{amount}} {{status}} {{days_quiet}} {{owner}}.
 - {type:"workflow.delete", id}
 - {type:"view.upsert", id?, name, view:{filters:{statuses?, created_by? (email or "me"), client_contains?, min_amount?, max_amount?, quiet_days?}, sort?:{key: date|amount|quiet, dir: asc|desc}, shared:boolean}} — a saved tab on Quotes.
 - {type:"skill.upsert", id?, name, skill:{prompt, description?, shared:boolean}} — a one-click instruction chip on Home, e.g. "Monday pipeline review".
@@ -957,7 +957,15 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
       const from = `${t.company_name || 'Bloomgard'} <${t.custom_email_sender || 'support@bloomgard.co'}>`;
       const html = String(p.body).split('\n').map((l: string) => l.trim() ? `<p>${l.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>` : '<br/>').join('');
       const replyTo = t.inbound_routing_id ? `${t.inbound_routing_id}@inbound.bloomgard.co` : undefined;
-      const sent = await sendEmail({ from, to: p.to, replyTo, subject: p.subject, text: p.body, html });
+      // an automation running this has no person behind it; anything else is the signed-in person
+      const viaAutomation = !!(await import('@/lib/platform/workflows')).automationScope.getStore();
+      const sent = await sendEmail({
+        from, to: p.to, replyTo, subject: p.subject, text: p.body, html,
+        log: {
+          tenantId: ctx.tenantId, sentBy: viaAutomation ? null : ctx.email, source: viaAutomation ? 'automation' : 'chat',
+          qn: p.quote_qn || (String(p.subject).match(/QN-\d{4}-\d{3}(?:-Rev-\d+)?/) || [])[0] || null, aiDrafted: true,
+        },
+      });
       if (!sent) throw new Error('The email provider did not accept the message.');
       await logEmailSent(ctx.tenantId, p.to, p.subject);
       const qn = p.quote_qn || (String(p.subject).match(/QN-\d{4}-\d{3}(?:-Rev-\d+)?/) || [])[0];

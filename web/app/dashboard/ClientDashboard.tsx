@@ -18,6 +18,7 @@ import JaaliLoader from '@/components/JaaliLoader';
 import SuggestInput from '@/components/SuggestInput';
 import TasksView from '@/components/platform/TasksView';
 import TeamView from '@/components/platform/TeamView';
+import MailView from '@/components/platform/MailView';
 import NotificationBell from '@/components/platform/NotificationBell';
 import { FiltersPopover, ColumnsPopover, FilterChips } from '@/components/platform/QuotesToolbar';
 import FindInQuote from '@/components/platform/FindInQuote';
@@ -114,7 +115,7 @@ const HELP: Record<string, { text: string; href: string }> = {
   'settings:quote-template': { text: 'Set your company name and logo and edit the HTML used for quote PDFs. Use {{field_name}} to insert quote values and {{company_logo}} for your logo.', href: 'configuration/settings/#quote-template' },
   'settings:automations': { text: 'Rules that run by themselves: when something happens to a quote, check conditions, then act. Anything a client would see waits on the OK list for a person.', href: 'platform/automations/' },
   'settings:plugins': { text: 'Connect Bloomgard to other tools: a signed webhook, Slack, an inbound API for your website form, and an accounting export.', href: 'platform/plugins/' },
-  tasks: { text: 'Approvals the AI and your automations prepared, and to-dos the team assigned. Approve runs the change exactly as shown; nothing reaches a client without it.', href: 'platform/ok-list/' },
+  tasks: { text: 'Approvals the AI and your automations prepared, and to-dos the team assigned. Approve runs the change exactly as shown. Automations only wait here for steps set to ask first.', href: 'platform/ok-list/' },
   team: { text: 'Each person\'s quotes, pipeline value, wins, open tasks and quiet quotes, and a feed of what moved. Managers and admins only.', href: 'platform/team/' },
   studio: { text: 'Ask Bloomgard AI to build automations, views, skills, form changes and data fixes. Drafts change nothing until applied, and applied changes can be rolled back.', href: 'platform/studio/' },
 };
@@ -988,6 +989,7 @@ export default function ClientDashboard() {
   const [shareLink, setShareLink] = useState<null | { quoteId: string; url: string }>(null);
   const [studioTab, setStudioTab] = useState<'build' | 'automations' | 'saved' | 'health' | 'history'>('build');
   const [focusLeadId, setFocusLeadId] = useState('');
+  const [focusEmailId, setFocusEmailId] = useState('');
   const [teamTab, setTeamTab] = useState<'people' | 'planning' | 'chat'>('people');
   const [teamFocus, setTeamFocus] = useState('');
   const [inboxFilter, setInboxFilter] = useState<'all' | 'enquiries' | 'unread' | 'starred'>('all');
@@ -3460,7 +3462,7 @@ Command: ${dashCommand}`;
               userEmail={user?.email || ''}
               focusLeadId={focusLeadId}
               onOpenQuote={(id) => { setFocusLeadId(''); openQuoteById(id); }}
-              onOpenEmail={(id) => { const em = inboxLogs.find((e: any) => e.id === id); setCurrentView('inbox'); if (em) setSelectedInboxEmail(em); }}
+              onOpenEmail={(id) => { setFocusEmailId(id); setCurrentView('inbox'); }}
               onReviewInForm={(lead) => {
                 setEditingId(null); setQn('');
                 const base = blueprint.reduce((acc, s) => ({ ...acc, [s.title]: s.is_log ? [] : s.allow_multiple ? [{}] : {} }), {});
@@ -3635,138 +3637,16 @@ Command: ${dashCommand}`;
         )}
 
         {currentView === "inbox" && (
-          <div data-testid="inbox-layout" className="animate-in fade-in slide-in-from-bottom-4 duration-500 h-[calc(100dvh-6rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] md:h-[calc(100dvh-2.5rem)] flex gap-6">
-            <div className="w-[26rem] shrink-0 border-r border-gray-200 flex flex-col overflow-hidden">
-              <header className="pr-5 pt-1 pb-4 border-b border-gray-200 flex flex-col gap-4">
-                <div className="flex justify-between items-center">
-                  <div className="flex items-center gap-3 min-w-0"><h2 className="text-3xl font-bold text-gray-900">Inbox</h2><DocsLink view="inbox" /></div>
-                  <div className="flex gap-2">
-                    <button onClick={() => { setEmailDraft({ to: '', subject: '', message: '', attachmentBase64: '', filename: '' }); setShowEmailModal(true); }} className="agent-btn agent-btn--primary"><Pen className="w-3.5 h-3.5" />Compose</button>
-                    <button onClick={() => fetchInboxLogs()} className="agent-btn">Refresh</button>
-                  </div>
-                </div>
-                <div className="relative">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                  <input
-                    type="text"
-                    placeholder="Search emails..."
-                    value={inboxSearch}
-                    onChange={(e) => setInboxSearch(e.target.value)}
-                    className="w-full pl-9 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:border-[var(--neelam)] focus:ring-4 focus:ring-[rgba(39,71,216,0.12)] transition-all"
-                  />
-                </div>
-                <div className="qv-tabs" role="tablist" aria-label="Show">
-                  {([['all', 'All'], ['enquiries', 'Enquiries'], ['unread', 'Unread'], ['starred', 'Starred']] as const).map(([k, label]) => (
-                    <button key={k} role="tab" aria-selected={inboxFilter === k} className={`qv-tab ${inboxFilter === k ? 'qv-tab--on' : ''}`} onClick={() => setInboxFilter(k)}>
-                      {label}{k === 'enquiries' ? ` ${Object.values(emailLeads).filter((l) => l.status !== 'discarded' && l.status !== 'converted').length || ''}` : ''}
-                    </button>
-                  ))}
-                </div>
-              </header>
-              <div className="flex-1 overflow-y-auto">
-                {inboxLogs
-                  .filter(log => !log.is_deleted)
-                  .filter(log => log.subject?.toLowerCase().includes(inboxSearch.toLowerCase()) || log.sender_email?.toLowerCase().includes(inboxSearch.toLowerCase()))
-                  .filter(log => inboxFilter === 'all' || (inboxFilter === 'unread' && !log.is_read) || (inboxFilter === 'starred' && log.is_starred)
-                    || (inboxFilter === 'enquiries' && emailLeads[log.id] && emailLeads[log.id].status !== 'discarded'))
-                  .map((log) => (
-                    <div key={log.id} onClick={() => { setSelectedInboxEmail(log); if (!log.is_read) handleInboxAction(log.id, 'is_read', true); }} className={`pl-4 pr-5 py-3.5 border-b border-gray-200 cursor-pointer transition-colors ${selectedInboxEmail?.id === log.id ? 'bg-gray-100 border-l-4 border-l-[var(--sindoor)]' : 'hover:bg-gray-50 border-l-4 border-l-transparent'}`}>
-                      <div className="flex justify-between items-start mb-1">
-                        <span className={`text-sm truncate pr-2 flex items-center gap-2 ${log.is_read ? 'font-medium text-gray-700' : 'font-semibold text-gray-900'}`}>{!log.is_read && <i className="w-1.5 h-1.5 rounded-full bg-[var(--sindoor)] shrink-0" aria-label="unread" />}<span className="truncate">{log.sender_email}</span></span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] text-gray-400 whitespace-nowrap tabular-nums">{new Date(log.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</span>
-                        </div>
-                      </div>
-                      <div className={`text-[13px] truncate mb-0.5 flex items-center gap-2 ${log.is_read ? 'text-gray-600' : 'font-semibold text-gray-800'}`}>
-                        {emailLeads[log.id] && emailLeads[log.id].status !== 'discarded' && (
-                          <span className={`inbox-lead inbox-lead--${emailLeads[log.id].temperature}`} title={`Enquiry, scored ${emailLeads[log.id].score}`}>{emailLeads[log.id].status === 'converted' ? 'Quoted' : `Lead · ${emailLeads[log.id].temperature}`}</span>
-                        )}
-                        <span className="truncate">{log.subject || 'No Subject'}</span>
-                      </div>
-                      <div className="text-xs text-gray-500 truncate flex items-center justify-between">
-                        <span className="truncate pr-4">{log.body_text?.substring(0, 50)}...</span>
-                        <button
-                          onClick={(e) => { e.stopPropagation(); handleInboxAction(log.id, 'is_starred', !log.is_starred); }}
-                          className={`text-lg transition-colors ${log.is_starred ? 'text-yellow-400 hover:text-yellow-500' : 'text-gray-300 hover:text-gray-400'}`}
-                        >
-                          {log.is_starred ? <Star className="w-4 h-4 fill-amber-400 text-amber-400" /> : <Star className="w-4 h-4 text-gray-400" />}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                {inboxLogs.filter(log => !log.is_deleted).length === 0 && (
-                  <div className="p-8 text-center text-sm text-gray-400">No emails yet. Forward client mail to your inbound address to see it here.</div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
-              {selectedInboxEmail ? (
-                <div className="flex-1 overflow-y-auto px-2 md:px-6 pt-1 pb-6 flex flex-col">
-                  <div className="mb-6 pb-6 border-b border-gray-100 dark:border-gray-200 flex justify-between items-start">
-                    <div>
-                      <h2 className="inbox-subject text-gray-900 mb-2">{selectedInboxEmail.subject}</h2>
-                      <div className="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
-                        <span className="font-semibold text-gray-800 dark:text-gray-800">{selectedInboxEmail.sender_email}</span>
-                        <span>•</span>
-                        <span>{new Date(selectedInboxEmail.created_at).toLocaleString()}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button onClick={() => handleInboxAction(selectedInboxEmail.id, 'is_starred', !selectedInboxEmail.is_starred)} className="p-2 bg-gray-50 hover:bg-gray-100 rounded-lg transition-colors text-lg" title="Star">
-                        {selectedInboxEmail.is_starred ? <Star className="w-4 h-4 fill-amber-400 text-amber-400" /> : <Star className="w-4 h-4 text-gray-400" />}
-                      </button>
-                      <button onClick={() => { handleInboxAction(selectedInboxEmail.id, 'is_deleted', true); setSelectedInboxEmail(null); }} className="p-2 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg transition-colors text-lg" title="Delete">
-                        <Trash className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="text-[15px] leading-relaxed text-gray-800 whitespace-pre-wrap mb-8 flex-1">
-                    {selectedInboxEmail.body_text || selectedInboxEmail.body_html || "No Content"}
-                  </div>
-
-                  <div className="mb-8 border border-gray-200 dark:border-gray-300 rounded-xl overflow-hidden bg-white shadow-sm">
-                    <textarea
-                      id="inbox-reply"
-                      aria-label="Reply"
-                      value={inboxReplyText}
-                      onChange={(e) => setInboxReplyText(e.target.value)}
-                      placeholder="Type your reply here..."
-                      className="w-full p-4 text-sm focus:outline-none resize-y min-h-[120px] bg-transparent"
-                    />
-                    <div className="bg-gray-50 p-3 border-t border-gray-200 flex justify-between items-center">
-                      <div className="flex gap-2">
-                        <button className="text-gray-400 hover:text-indigo-600 text-lg px-2" title="Attach File"><Paperclip className="w-4 h-4" /></button>
-                      </div>
-                      <button
-                        onClick={handleInboxReply}
-                        disabled={isSendingReply || !inboxReplyText.trim()}
-                        className="agent-btn agent-btn--primary"
-                      >
-                        {isSendingReply ? 'Sending...' : 'Send Reply'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Bloomgard AI's reading of this email: enquiry or not, who, what, catalogue matches, a drafted reply */}
-                  <div className="mt-2">
-                    <InboxLeadPanel
-                      key={selectedInboxEmail.id}
-                      emailId={selectedInboxEmail.id}
-                      onOpenLead={(id) => { setFocusLeadId(id); setCurrentView('leadgen'); }}
-                      onOpenQuote={(id) => openQuoteById(id)}
-                      onUseReply={(body) => { setInboxReplyText(body); setTimeout(() => { const el = document.getElementById('inbox-reply'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); (el as any)?.focus(); }, 30); }}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="flex-1 flex items-center justify-center text-gray-400 text-sm flex-col gap-3">
-                  <div className="agent-orb opacity-60" aria-hidden />
-                  <p>Select an email to read it</p>
-                </div>
-              )}
-            </div>
+          <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+            {/* conversations, folders (Sent, Trash…), files in and out, and threaded replies: components/platform/MailView.tsx */}
+            <MailView
+              docsLink={<DocsLink view="inbox" />}
+              onCompose={() => { setEmailDraft({ to: '', subject: '', message: '', attachmentBase64: '', filename: '' }); setShowEmailModal(true); }}
+              onOpenLead={(id) => { setFocusLeadId(id); setCurrentView('leadgen'); }}
+              onOpenQuote={(id) => openQuoteById(id)}
+              focusEmailId={focusEmailId}
+              onFocusUsed={() => setFocusEmailId('')}
+            />
           </div>
         )}
 

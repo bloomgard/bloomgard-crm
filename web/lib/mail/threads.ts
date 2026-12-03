@@ -1,0 +1,174 @@
+import { db, AgentCtx } from '@/lib/agent/core';
+import { getRec, listRecs, replaceRec } from '@/lib/platform/store';
+import { inboundFiles, signedUrl, type OutboundData } from './store';
+
+/**
+ * The Inbox as conversations. Incoming mail (inbound_emails) and sent mail ('outbound_email'
+ * records) are joined into threads by their message ids; mail from before threading was kept
+ * properly, or from clients that drop the headers, is joined by subject and the other party.
+ */
+
+export type Folder = 'inbox' | 'unread' | 'starred' | 'sent' | 'trash';
+
+type Node = {
+  id: string;                 // i:<inbound id> or o:<record id>
+  dir: 'in' | 'out';
+  at: string;
+  subject: string;
+  party: string;              // the other side's address
+  from: string;
+  snippet: string;
+  keys: string[];
+  read: boolean; starred: boolean; deleted: boolean;
+  email_id?: string;          // inbound only
+  files: number;
+};
+
+const norm = (s: any) => String(s ?? '').trim().toLowerCase();
+const addr = (s: string) => norm(String(s).match(/<([^>]+)>/)?.[1] || String(s).match(/[^\s<>"']+@[^\s<>"']+/)?.[0] || s);
+const subjectKey = (s: string) => norm(s).replace(/^((re|fw|fwd|aw|wg)\s*(\[\d+\])?\s*:\s*)+/i, '').replace(/\s+/g, ' ').trim();
+const snip = (t: string) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+
+async function nodes(tenantId: string): Promise<Node[]> {
+  const [{ data: inbound }, out, files] = await Promise.all([
+    db.from('inbound_emails').select('id, sender_email, subject, body_text, thread_id, message_id, is_read, is_starred, is_deleted, created_at')
+      .eq('tenant_id', tenantId).order('created_at', { ascending: false }).limit(500),
+    listRecs<OutboundData>(tenantId, 'outbound_email', { limit: 500 }),
+    listRecs<{ email_id: string }>(tenantId, 'email_file', { limit: 2000 }),
+  ]);
+  const fileCount = new Map<string, number>();
+  files.forEach((f) => fileCount.set(f.data.email_id, (fileCount.get(f.data.email_id) || 0) + 1));
+  const ins: Node[] = (inbound || []).map((e: any) => ({
+    id: `i:${e.id}`, dir: 'in', at: e.created_at, subject: e.subject || '', party: addr(e.sender_email), from: e.sender_email || '',
+    snippet: snip(e.body_text), keys: [e.thread_id, e.message_id].map((k) => norm(String(k || '').replace(/^<|>$/g, ''))).filter(Boolean),
+    read: !!e.is_read, starred: !!e.is_starred, deleted: !!e.is_deleted, email_id: e.id, files: fileCount.get(e.id) || 0,
+  }));
+  const outs: Node[] = out.map((r) => ({
+    id: `o:${r.id}`, dir: 'out', at: r.created_at, subject: r.data.subject || '', party: addr((r.data.to || [])[0] || ''), from: r.data.from || '',
+    snippet: snip(r.data.text), keys: [r.data.thread_key, r.data.message_id, r.data.in_reply_to, ...(r.data.references || [])].map(norm).filter(Boolean),
+    read: true, starred: false, deleted: false, files: (r.data.files || []).length,
+  }));
+  return [...ins, ...outs];
+}
+
+/** Join messages that share a message id, or a subject with the same other party. */
+function group(all: Node[]) {
+  const parent = new Map<string, string>();
+  const find = (x: string): string => { let r = x; while (parent.get(r) !== r) r = parent.get(r)!; parent.set(x, r); return r; };
+  const union = (a: string, b: string) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+  all.forEach((n) => parent.set(n.id, n.id));
+  const byKey = new Map<string, string>();
+  for (const n of all) for (const k of n.keys) { const seen = byKey.get(k); if (seen) union(seen, n.id); else byKey.set(k, n.id); }
+  const bySubject = new Map<string, string>();
+  for (const n of all) {
+    const sk = subjectKey(n.subject);
+    if (sk.length < 4 || !n.party) continue;
+    const k = `${sk}|${n.party}`;
+    const seen = bySubject.get(k); if (seen) union(seen, n.id); else bySubject.set(k, n.id);
+  }
+  const groups = new Map<string, Node[]>();
+  for (const n of all) { const r = find(n.id); groups.set(r, [...(groups.get(r) || []), n]); }
+  return [...groups.values()].map((ms) => ms.sort((a, b) => a.at.localeCompare(b.at)));
+}
+
+export async function listConversations(ctx: AgentCtx, o: { folder?: Folder; q?: string } = {}) {
+  const folder = o.folder || 'inbox';
+  const q = norm(o.q);
+  const threads = group(await nodes(ctx.tenantId)).map((ms) => {
+    const ins = ms.filter((m) => m.dir === 'in');
+    const live = ins.filter((m) => !m.deleted);
+    const last = ms[ms.length - 1];
+    const lastIn = [...live].pop();
+    return {
+      id: ms[0].id,
+      ids: ms.map((m) => m.id),
+      email_ids: ins.map((m) => m.email_id as string),
+      subject: ms.find((m) => m.subject)?.subject || '(no subject)',
+      party: lastIn?.from || ins[0]?.from || last.party,
+      count: ms.length,
+      sent: ms.filter((m) => m.dir === 'out').length,
+      unread: live.filter((m) => !m.read).length,
+      starred: live.some((m) => m.starred),
+      files: ms.reduce((a, m) => a + m.files, 0),
+      last_at: last.at,
+      last_dir: last.dir,
+      snippet: last.snippet,
+      has_in: live.length > 0,
+      all_deleted: ins.length > 0 && live.length === 0,
+      text: norm(`${ms.map((m) => m.subject).join(' ')} ${ms.map((m) => m.from).join(' ')} ${ms.map((m) => m.party).join(' ')} ${ms.map((m) => m.snippet).join(' ')}`),
+    };
+  });
+  const inFolder = threads.filter((t) => {
+    if (folder === 'sent') return t.sent > 0;
+    if (folder === 'trash') return t.all_deleted;
+    if (!t.has_in) return false;
+    if (folder === 'unread') return t.unread > 0;
+    if (folder === 'starred') return t.starred;
+    return true;
+  }).filter((t) => !q || t.text.includes(q));
+  const counts = {
+    inbox: threads.filter((t) => t.has_in).length,
+    unread: threads.filter((t) => t.has_in && t.unread > 0).length,
+    starred: threads.filter((t) => t.has_in && t.starred).length,
+    sent: threads.filter((t) => t.sent > 0).length,
+    trash: threads.filter((t) => t.all_deleted).length,
+  };
+  return {
+    folder, counts,
+    threads: inFolder.sort((a, b) => b.last_at.localeCompare(a.last_at)).slice(0, 300).map(({ text, ...t }) => t),
+  };
+}
+
+/** Every message of one conversation, oldest first, with its files ready to open. */
+export async function getConversation(ctx: AgentCtx, ids: string[]) {
+  const inIds = ids.filter((x) => x.startsWith('i:')).map((x) => x.slice(2)).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 100);
+  const outIds = ids.filter((x) => x.startsWith('o:')).map((x) => x.slice(2)).slice(0, 100);
+  const [{ data: inbound }, outbound, files] = await Promise.all([
+    inIds.length ? db.from('inbound_emails').select('*').eq('tenant_id', ctx.tenantId).in('id', inIds) : Promise.resolve({ data: [] as any[] }),
+    Promise.all(outIds.map((id) => getRec<OutboundData>(ctx.tenantId, 'outbound_email', id))),
+    inboundFiles(ctx.tenantId, inIds),
+  ]);
+  const withUrls = async (fs: Array<{ filename: string; content_type: string; size: number; path: string; content_id?: string | null; inline?: boolean }>) =>
+    Promise.all(fs.map(async (f) => ({ ...f, url: await signedUrl(f.path, 3600), download: await signedUrl(f.path, 3600, f.filename) })));
+
+  // a message we sent whose provider id was not known yet: look it up once, so replies can find it
+  const needId = outbound.filter((r) => r && String(r.data.message_id).startsWith('resend:') && r.data.resend_id);
+  if (needId.length && process.env.RESEND_API_KEY) {
+    const { Resend } = await import('resend');
+    const resend = new Resend(process.env.RESEND_API_KEY);
+    await Promise.all(needId.slice(0, 5).map(async (r) => {
+      try {
+        const { data } = await resend.emails.get(r!.data.resend_id as string);
+        const mid = String(data?.message_id || '').replace(/^<|>$/g, '');
+        if (mid) { r!.data.message_id = mid; if (String(r!.data.thread_key).startsWith('resend:')) r!.data.thread_key = mid; await replaceRec(ctx.tenantId, 'outbound_email', r!.id, r!.data, r!.title); }
+      } catch { /* try again next time */ }
+    }));
+  }
+
+  const messages = [
+    ...await Promise.all((inbound || []).map(async (e: any) => ({
+      id: `i:${e.id}`, email_id: e.id, dir: 'in' as const, at: e.created_at, from: e.sender_email, to: [] as string[], cc: [] as string[],
+      subject: e.subject || '', text: e.body_text || '', html: e.body_html || '', message_id: e.message_id,
+      read: !!e.is_read, starred: !!e.is_starred, deleted: !!e.is_deleted,
+      files: await withUrls(files.filter((f) => f.email_id === e.id)),
+    }))),
+    ...await Promise.all(outbound.filter(Boolean).map(async (r) => ({
+      id: `o:${r!.id}`, dir: 'out' as const, at: r!.created_at, from: r!.data.from, to: r!.data.to || [], cc: r!.data.cc || [],
+      subject: r!.data.subject, text: r!.data.text, html: r!.data.html || '', message_id: r!.data.message_id,
+      sent_by: r!.data.sent_by, source: r!.data.source, qn: r!.data.qn || null,
+      files: await withUrls(r!.data.files || []),
+    }))),
+  ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  return { messages };
+}
+
+/** Read, star, bin or restore incoming mail, a whole conversation at a time. */
+export async function markEmails(ctx: AgentCtx, emailIds: string[], change: 'read' | 'unread' | 'star' | 'unstar' | 'trash' | 'restore') {
+  const ids = (emailIds || []).filter((x) => /^[0-9a-f-]{36}$/i.test(String(x))).slice(0, 200);
+  if (!ids.length) return { ok: true, changed: 0 };
+  const patch = ({ read: { is_read: true }, unread: { is_read: false }, star: { is_starred: true }, unstar: { is_starred: false }, trash: { is_deleted: true }, restore: { is_deleted: false } } as const)[change];
+  if (!patch) throw new Error('Unknown change.');
+  const { data, error } = await db.from('inbound_emails').update(patch).eq('tenant_id', ctx.tenantId).in('id', ids).select('id');
+  if (error) throw new Error(error.message);
+  return { ok: true, changed: (data || []).length };
+}

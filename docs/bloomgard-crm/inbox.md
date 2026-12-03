@@ -8,18 +8,43 @@ section: Email
 # Inbox
 
 The Inbox shows every client email delivered to your workspace's inbound addresses
-(see [Email setup](./email-setup.md)). It is where enquiries arrive and where you
+(see [Email setup](/crm/email/email-setup)). It is where enquiries arrive and where you
 reply.
 
-## What you can do
+## Conversations and folders
 
-- **Search** ("Search emails…") across sender, subject and body.
-- **Refresh** to fetch new mail.
-- **Open** a message to read its full body (this marks it read).
-- **Star** a message so it stays easy to find.
-- **Delete** a message (it is flagged as deleted and hidden).
-- **Reply** from the workspace address. Replies are sent through Resend, recorded in sent mail, and counted for usage.
+The Inbox shows **conversations**, not single emails: a client's email, your reply and their answer
+sit together, oldest first, the way they do in Gmail. The number beside a sender says how many
+messages the conversation holds.
+
+| Folder | What is in it |
+|---|---|
+| **Inbox** | every conversation with mail from a client |
+| **Unread** | conversations with a message you have not opened |
+| **Enquiries** | conversations Bloomgard AI read as a sales enquiry |
+| **Starred** | conversations you starred |
+| **Sent** | everything sent from the workspace: replies, emails you composed, quotes, follow-ups, and what automations sent |
+| **Trash** | conversations you deleted; **Restore** brings one back |
+
+- **Search** ("Search emails…") across senders, subjects and text.
+- **Open** a conversation to read it (this marks it read). Older messages are folded to one line;
+  click one to open it. **Show original formatting** shows an email as it was designed, pictures
+  included.
+- **Star**, **Mark as unread** and **Delete** act on the whole conversation.
+- **Reply** at the bottom of the conversation. The reply goes from the workspace address and
+  carries the conversation's email headers, so it lands in the same thread in your client's mail
+  too, and their answer comes back into this conversation.
 - **Compose** a new email.
+
+## Files
+
+- **Incoming:** files and pictures attached to a client's email are kept with it. Pictures show as
+  thumbnails; any file opens in a new tab or downloads. Pictures placed inside an email show where
+  they were placed with **Show original formatting**.
+- **Outgoing:** attach files to a reply with the paper clip (several at once, up to 15 MB each and
+  25 MB per email). They upload while you type, and the sent copy keeps them, so they open from Sent
+  later.
+- Files are stored privately for your workspace and are opened through links that expire after an hour.
 
 ## How incoming email is filed
 
@@ -31,9 +56,9 @@ When a message arrives, the app stores it and then tries to attach it to a quote
 
 When a message is attached to a quote, the client's text is added to that quote's
 conversation history, the quote's last-contact date is updated, the conversation's
-status becomes **incoming** (so the quote is *Hot* in [Follow-ups](./follow-ups.md)), and
+status becomes **incoming** (so the quote is *Hot* in [Follow-ups](/crm/sales/follow-ups)), and
 any older AI draft is cleared so a stale draft is never shown for a new message. If AI is
-enabled for the workspace, a fresh [draft reply](./ai-assistant.md) is prepared for review.
+enabled for the workspace, a fresh [draft reply](/crm/ai/ai-assistant) is prepared for review.
 
 ## Bloomgard AI on every email
 
@@ -46,4 +71,4 @@ Every email shows what Bloomgard AI made of it, under the message:
   got it wrong.
 
 New emails are read as they arrive. An older one shows **Read it**. Enquiries carry a *Lead* tag in
-the list, and **Enquiries** above the list shows only those. See [Lead generation](./lead-gen.md).
+the list, and **Enquiries** above the list shows only those. See [Lead generation](/crm/sales/lead-gen).

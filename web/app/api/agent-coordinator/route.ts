@@ -213,7 +213,8 @@ export async function POST(request: Request) {
               from: fromString, 
               to: clientEmail,
               subject: `Regarding Quote ${quote.qn_number}`,
-              text: emailBody
+              text: emailBody,
+              log: { tenantId: tenantId, sentBy: null, source: 'agent' as const, quoteId: quote.id, qn: quote.qn_number, aiDrafted: true },
             };
 
             const sentData = await sendEmail(mailOptions);

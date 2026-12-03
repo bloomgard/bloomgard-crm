@@ -139,6 +139,11 @@ export async function processAiAutoReply(
       resolveAgentIdentity(agentId, tenant, quote?.created_by_email),
     ]);
 
+    // this person's own voice, from emails they wrote; the team's recent replies only until they have some
+    const { writingStyle } = await import('@/lib/mail/style');
+    const personalStyle = await writingStyle(tenant.id, (identity as any).email || quote?.created_by_email, identity.name);
+    const styleBlock = personalStyle || toneExamples;
+
     const masterDataBlock = masterData
       ? `${masterData}\n\nSTRICT RULE: Only mention products, codes, specs or prices that literally appear above. If the client asks about something not listed, do NOT invent a name, spec or price — say you'll confirm and follow up.`
       : `MASTER DATA: No product catalog is configured for this workspace.\n\nSTRICT RULE: Do NOT invent product names, specifications, model numbers or prices under any circumstances. If the client asks about specific products or pricing, say you will confirm the details internally and follow up shortly — never guess or make one up.`;
@@ -175,7 +180,7 @@ ${identityBlock}
 ${instructions ? `COMPANY INSTRUCTIONS FOR YOU (follow strictly):\n${instructions}\n` : ''}
 ${masterDataBlock}
 
-${toneExamples ? toneExamples + '\n' : ''}
+${styleBlock ? styleBlock + '\n' : ''}
 ${quoteContext}${routingHint}
 
 ${conversationHistory}
@@ -183,7 +188,7 @@ ${conversationHistory}
 RULES:
 - Reply to the most recent CLIENT message. For any product, code, spec or price, use ONLY the Master Data above — never invent one.
 - Sign off using YOUR IDENTITY above, verbatim. Never leave a bracketed placeholder ([Your Name], [Your Position], [Your Company], etc.) in the output.
-- Match the team's habitual voice shown in the examples above, when given.
+- Write in the voice shown in the examples above, when given: it is how this person writes.
 - Keep it under 2 short paragraphs.
 - Output ONLY the email body — no subject line, no "Here is the email:" preamble.`;
 

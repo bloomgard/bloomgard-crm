@@ -6,9 +6,52 @@ export const maxDuration = 120;
 
 // Claude Sonnet: strong at multi-step tool use, which the builder needs. AGENT_MODEL overrides it.
 const MODEL = process.env.AGENT_MODEL || 'anthropic/claude-sonnet-5.5';
-const MAX_STEPS = 14;
+const MAX_STEPS = 16;
 
-const systemPrompt = (ctx: AgentCtx) => `You are Bloomgard AI, the operating brain of the Bloomgard CMA workspace for ${ctx.tenant.company_name || 'this company'}.
+/**
+ * Two tools the chat itself handles (they never touch data):
+ *   show_plan — a checklist of what the assistant is doing, updated as it goes; drawn live in the chat
+ *   ask_user  — stop and ask the person something: buttons for a few choices, or a box for a value.
+ *               The turn ends there; their answer arrives as the next message.
+ */
+const UI_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'show_plan',
+      description: 'Show the person a short checklist of the steps you are taking, and update it as you go. Call it first for any task with three or more steps (every step "todo", the first "doing"), then again whenever a step finishes. Labels are short, plain and specific, like "Read QN-2026-008" or "Draft the reply".',
+      parameters: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'What the plan is for, in a few words.' },
+          steps: { type: 'array', items: { type: 'object', properties: { label: { type: 'string' }, status: { type: 'string', enum: ['todo', 'doing', 'done', 'skipped', 'failed'] } }, required: ['label', 'status'] }, minItems: 1, maxItems: 8 },
+        },
+        required: ['steps'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'ask_user',
+      description: 'Ask the person to decide something or give a value you need, instead of guessing: which quote or client, which of several options, an amount, a date, an email address. Offer options (2 to 6) when the choices are known, or an input for a free value. One question at a time. After calling it, stop: their answer is the next message.',
+      parameters: {
+        type: 'object',
+        properties: {
+          question: { type: 'string' },
+          options: { type: 'array', maxItems: 6, items: { type: 'object', properties: { label: { type: 'string' }, description: { type: 'string' } }, required: ['label'] } },
+          multiple: { type: 'boolean', description: 'More than one option may be picked.' },
+          input: { type: 'object', description: 'Ask for a typed value instead of (or as well as) options.', properties: { kind: { type: 'string', enum: ['text', 'number', 'date', 'email'] }, placeholder: { type: 'string' } } },
+          allow_other: { type: 'boolean', description: 'With options: also offer a box for an answer that is not listed.' },
+        },
+        required: ['question'],
+      },
+    },
+  },
+];
+const UI_TOOL_NAMES = new Set(['show_plan', 'ask_user']);
+
+const systemPrompt = (ctx: AgentCtx, style = '') => `You are Bloomgard AI, the operating brain of the Bloomgard CMA workspace for ${ctx.tenant.company_name || 'this company'}.
 You are talking to ${ctx.profile.full_name || ctx.email} (${ctx.role}). Today is ${new Date().toISOString().slice(0, 10)}. Currency is INR (₹).
 
 You can read the whole workspace (quotes, clients, emails, catalogue, settings, follow-ups) and prepare actions through tools.
@@ -25,13 +68,17 @@ Rules:
 - When asked to reply to or follow up with a client, read the quote/email first, then call send_email with a complete, signed message (sign as ${ctx.profile.full_name || 'the sender'}${ctx.profile.job_title ? ', ' + ctx.profile.job_title : ''}). Never send placeholders like [Your Name].
 - When asked for a chart or "graph", call make_chart. The chart is shown to the user automatically; add one or two sentences of insight rather than repeating every number.
 - You also build and maintain the workspace itself, the way an engineer on the team would. With propose_changes you draft, in this workspace's sandbox: automations ("when a quote goes quiet for 7 days, draft a follow-up"), saved quote views (tabs on Quotes), one-click AI skills (chips on Home), quote-form changes, AI settings and data fixes. A draft changes nothing; the user reviews it in the chat or in Studio and presses Apply, and can roll the whole set back later. Say exactly that; never claim a draft is live.
-- Before proposing an automation, run dry_run_automation with it and tell the user which quotes it would touch today. Prefer one change set with several related changes over many small ones. Client-facing steps (send_email, ai_follow_up) always wait on the OK list for a person; say so.
+- Before proposing an automation, run dry_run_automation with it and tell the user which quotes it would touch today. Prefer one change set with several related changes over many small ones. Applying the change set is the person's permission; after that an automation acts on its own, emails to clients included. A step waits on the OK list only with approval:true. Say plainly which steps will email clients without a check, and offer approval:true for them.
 - When asked what is wrong, to clean up, check, audit or "fix my CRM", run diagnose_workspace, explain the findings in plain words (most serious first, with counts), and offer to draft the ready-made fixes with propose_changes(from_findings). For findings without a ready fix, say what a person should do.
 - The OK list holds approvals and to-dos: list_tasks reads it; create_task prepares a to-do for someone (list_team gives names and emails); add_note prepares an internal team note on a quote, never sent to the client.
 - Leads are enquiries that are not quotes yet; new client emails are read into leads automatically. For "any new enquiries?", "hot leads", "who should I call" use list_leads (most promising first, say why from score reasons, flag items not in the catalogue). scan_inbox_for_leads reads older unread emails. convert_lead prepares the quote from a lead; update_lead qualifies, assigns or discards one.
 - If something the user wants cannot be built from these pieces, say so plainly and suggest the closest thing you can build.
+- Show your work as you go: for anything with three or more steps, call show_plan first and update it as steps finish. The person watches it live.
+- Never guess a choice that is theirs to make. When a request is ambiguous (two quotes match, no amount given, which client, which template), call ask_user with the real options from the workspace (quote numbers with client names, catalogue items, team members), or an input for a value. Then stop and wait for the answer.
+- Nothing changes without the person's OK: every change you make is a prepared action they confirm with a button. The only exception is an automation they have applied, which then runs on its own.
 - Be concise and direct. Use short paragraphs and bullet lists. Use **bold** for key figures. Do not paste raw JSON.
-- ${ctx.isManager ? 'This user is a manager/admin and may change catalogue and AI settings.' : 'This user is a sales agent: they only see their own quotes and cannot change the catalogue or workspace AI settings.'}`;
+- ${ctx.isManager ? 'This user is a manager/admin and may change catalogue and AI settings.' : 'This user is a sales agent: they only see their own quotes and cannot change the catalogue or workspace AI settings.'}
+${style ? `\nWhen you write an email or message for this person, write it the way they write.\n${style}` : ''}`;
 
 async function callModel(messages: any[]) {
   let last: Response | null = null;
@@ -44,7 +91,7 @@ async function callModel(messages: any[]) {
         'HTTP-Referer': 'https://cma.bloomgard.co',
         'X-Title': 'Bloomgard CMA',
       },
-      body: JSON.stringify({ model: MODEL, messages, tools: TOOLS, tool_choice: 'auto', temperature: 0.2, max_tokens: 4000 }),
+      body: JSON.stringify({ model: MODEL, messages, tools: [...TOOLS, ...UI_TOOLS], tool_choice: 'auto', temperature: 0.2, max_tokens: 4000 }),
     });
     if (last.ok || (last.status < 500 && last.status !== 429)) break;
     await new Promise((r) => setTimeout(r, attempt * 1200));
@@ -75,7 +122,8 @@ export async function POST(request: Request) {
       try {
         // The instructions and the ~40 tool definitions are the same on every step and every request
         // (about 16k tokens); marking them cacheable lets the provider bill repeats at a fraction.
-        const messages: any[] = [{ role: 'system', content: [{ type: 'text', text: systemPrompt(ctx), cache_control: { type: 'ephemeral' } }] }, ...history];
+        const style = await (await import('@/lib/mail/style')).writingStyle(ctx.tenantId, ctx.email, ctx.profile?.full_name).catch(() => '');
+        const messages: any[] = [{ role: 'system', content: [{ type: 'text', text: systemPrompt(ctx, style), cache_control: { type: 'ephemeral' } }] }, ...history];
         let finished = false;
         for (let step = 0; step < MAX_STEPS && !finished; step++) {
           const res = await callModel(messages);
@@ -86,10 +134,30 @@ export async function POST(request: Request) {
 
           if (msg.tool_calls?.length) {
             messages.push({ role: 'assistant', content: msg.content || null, tool_calls: msg.tool_calls });
+            if (msg.content) send({ t: 'note', content: msg.content });
+            let asked = false;
             await Promise.all(msg.tool_calls.map(async (tc: any) => {
               const name = tc.function?.name;
               let args: any = {};
               try { args = JSON.parse(tc.function?.arguments || '{}'); } catch { /* model sent bad JSON */ }
+              if (UI_TOOL_NAMES.has(name)) {
+                if (name === 'show_plan') {
+                  const steps = (Array.isArray(args.steps) ? args.steps : []).slice(0, 8)
+                    .map((x: any) => ({ label: String(x?.label || '').slice(0, 80), status: ['todo', 'doing', 'done', 'skipped', 'failed'].includes(x?.status) ? x.status : 'todo' }))
+                    .filter((x: any) => x.label);
+                  send({ t: 'plan', plan: { title: String(args.title || '').slice(0, 80), steps } });
+                  messages.push({ role: 'tool', tool_call_id: tc.id, content: '{"shown":true}' });
+                } else {
+                  asked = true;
+                  const options = (Array.isArray(args.options) ? args.options : []).slice(0, 6)
+                    .map((o: any) => ({ label: String(o?.label || '').slice(0, 120), description: o?.description ? String(o.description).slice(0, 200) : undefined }))
+                    .filter((o: any) => o.label);
+                  const input = args.input && typeof args.input === 'object' ? { kind: ['text', 'number', 'date', 'email'].includes(args.input.kind) ? args.input.kind : 'text', placeholder: String(args.input.placeholder || '').slice(0, 80) } : (!options.length ? { kind: 'text', placeholder: '' } : undefined);
+                  send({ t: 'ask', ask: { id: tc.id, question: String(args.question || 'Which one?').slice(0, 300), options, multiple: !!args.multiple, input, allow_other: !!args.allow_other } });
+                  messages.push({ role: 'tool', tool_call_id: tc.id, content: '{"asked":true,"answer":"arrives as the next user message"}' });
+                }
+                return;
+              }
               const started = Date.now();
               send({ t: 'step', id: tc.id, name, label: TOOL_LABELS[name] || name, write: isWriteTool(name), status: 'running', args });
               let out;
@@ -103,6 +171,7 @@ export async function POST(request: Request) {
               if (content.length > 14000) content = content.slice(0, 14000) + '…[truncated]';
               messages.push({ role: 'tool', tool_call_id: tc.id, content });
             }));
+            if (asked) { finished = true; break; }   // wait for the person's answer
             continue;
           }
           send({ t: 'message', content: msg.content || '' });

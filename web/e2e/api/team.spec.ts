@@ -84,7 +84,7 @@ test.describe.serial('Team: tasks, approvals, notes and notifications', () => {
         action: { kind: 'update_quote_status', title: 'Change quote status', summary: `${q.qn}: Inquiry → ${status}`, payload: { qn: q.qn, status, comment: `e2e approval ${tag}` } },
       },
     });
-    const { data: a1 } = await admin().from('master_data').insert(approval('Pending')).select('id').single();
+    const { data: a1 } = await admin().from('master_data').insert(approval('Quotation Given')).select('id').single();
     const { data: a2 } = await admin().from('master_data').insert(approval('Approved')).select('id').single();
 
     const list = await (await request.get(url('/api/tasks?status=open'), { headers: authed(token) })).json();
@@ -95,14 +95,14 @@ test.describe.serial('Team: tasks, approvals, notes and notifications', () => {
     expect(ok.status(), await ok.text()).toBe(200);
     const okBody = await ok.json();
     expect(okBody.task.data).toMatchObject({ status: 'done', decided_by: actor.email });
-    expect(okBody.task.data.result).toMatch(/is now Pending/);
-    expect((await admin().from('quotations').select('status').eq('id', q.id).single()).data!.status).toBe('Pending');
+    expect(okBody.task.data.result).toMatch(/is now Quotation Given/);
+    expect((await admin().from('quotations').select('status').eq('id', q.id).single()).data!.status).toBe('Quotation Given');
     const { data: hist } = await admin().from('status_logs').select('old_status, new_status, changed_by, comments').eq('quotation_id', q.id);
-    expect(hist).toContainEqual({ old_status: 'Inquiry', new_status: 'Pending', changed_by: actor.email, comments: `e2e approval ${tag}` });
+    expect(hist).toContainEqual({ old_status: 'Inquiry', new_status: 'Quotation Given', changed_by: actor.email, comments: `e2e approval ${tag}` });
 
     const no = await request.post(url(`/api/tasks/${a2!.id}`), { headers: authed(token), data: { decision: 'dismiss' } });
     expect((await no.json()).task.data.status).toBe('dismissed');
-    expect((await admin().from('quotations').select('status').eq('id', q.id).single()).data!.status).toBe('Pending');
+    expect((await admin().from('quotations').select('status').eq('id', q.id).single()).data!.status).toBe('Quotation Given');
 
     // a decided task cannot be decided twice, and a bad decision is refused
     expect((await request.post(url(`/api/tasks/${a2!.id}`), { headers: authed(token), data: { decision: 'approve' } })).status()).toBe(400);

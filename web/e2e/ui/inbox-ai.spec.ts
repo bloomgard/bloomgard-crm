@@ -41,7 +41,7 @@ test.describe.serial('Inbox AI actions', () => {
     await openApp(page);
     await go(page, 'Inbox');
     await page.getByRole('button', { name: /refresh/i }).click();
-    await page.locator('[class*="border-l-4"]', { hasText: `Enquiry AI UI ${tag}` }).click();
+    await page.locator('[data-thread]', { hasText: `Enquiry AI UI ${tag}` }).click();
     const panel = page.getByRole('region', { name: 'AI reading' }).or(page.locator('section[aria-label="AI reading"]')).first();
     // an email that arrived before leads existed is read on request
     const readIt = panel.getByRole('button', { name: 'Read it' });
@@ -58,7 +58,7 @@ test.describe.serial('Inbox AI actions', () => {
     await openApp(page);
     await go(page, 'Inbox');
     await page.getByRole('button', { name: /refresh/i }).click();
-    await page.locator('[class*="border-l-4"]', { hasText: `Enquiry AI UI ${tag}` }).click();
+    await page.locator('[data-thread]', { hasText: `Enquiry AI UI ${tag}` }).click();
     const panel = page.locator('section[aria-label="AI reading"]').first();
     const readIt = panel.getByRole('button', { name: 'Read it' });
     await expect(readIt.or(panel.getByRole('button', { name: 'Create quote' }))).toBeVisible({ timeout: 30_000 });

@@ -48,13 +48,29 @@ export async function POST(req: Request) {
       fromString = `${agent.full_name || 'Agent'} <${agent.email}>`;
     }
 
-    const formattedAttachments = attachments?.map((att: any) => {
+    const formattedAttachments = (attachments || []).filter((att: any) => att?.base64).map((att: any) => {
       const base64Data = att.base64.includes(',') ? att.base64.split(',')[1] : att.base64;
       return {
         filename: att.filename,
         content: Buffer.from(base64Data, 'base64')
       };
-    }) || [];
+    });
+    // files uploaded straight to storage (bigger ones, several at once)
+    const { attachmentsFor, ensureBucket, BUCKET } = await import('@/lib/mail/store');
+    const uploaded = await attachmentsFor(tenantId, (attachments || []).filter((att: any) => att?.path));
+    formattedAttachments.push(...uploaded.attachments);
+    // keep a copy of the inline ones too, so Sent mail can open them later
+    const sentFiles = [...uploaded.files];
+    try {
+      const { db } = await import('@/lib/agent/core');
+      const crypto = await import('node:crypto');
+      if (formattedAttachments.length > uploaded.attachments.length) await ensureBucket();
+      for (const att of formattedAttachments.slice(0, formattedAttachments.length - uploaded.attachments.length)) {
+        const path = `${tenantId}/out/${crypto.randomUUID()}/${String(att.filename || 'file').replace(/[^\w.\- ()]+/g, '_')}`;
+        const { error } = await db.storage.from(BUCKET).upload(path, att.content, { upsert: true });
+        if (!error) sentFiles.push({ filename: att.filename || 'file', content_type: 'application/octet-stream', size: att.content.length, path });
+      }
+    } catch (e) { console.error('Could not keep a copy of the attachments:', e); }
 
     let replyToAddress = agentEmail;
     if (tenantId) {
@@ -77,6 +93,11 @@ export async function POST(req: Request) {
       subject: subject,
       text: message, 
       attachments: formattedAttachments,
+      log: {
+        tenantId, sentBy: agentEmail || null, source: body.quoteId ? 'quote' : 'compose',
+        quoteId: body.quoteId || null, qn: (String(subject).match(/QN-\d{4}-\d{3}(?:-Rev-\d+)?/) || [])[0] || null,
+        files: sentFiles, aiDrafted: !!body.aiDrafted,
+      },
     };
     
     if (cc && cc.trim()) emailPayload.cc = cc.split(',').map((s: string)=>s.trim());

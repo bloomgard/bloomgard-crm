@@ -116,9 +116,11 @@ export function scoreLead(l: Pick<LeadData, 'from_email' | 'contact' | 'requirem
 
 /* ------------------------------------------------------------------ the AI reading */
 
-async function aiRead(tenantId: string, email: { from: string; subject: string; body: string }, signer: { name?: string; title?: string; company?: string }) {
+async function aiRead(tenantId: string, email: { from: string; subject: string; body: string }, signer: { name?: string; title?: string; company?: string; email?: string | null }) {
   const { buildMasterDataContext } = await import('@/lib/masterDataContext');
   const catalogue = await buildMasterDataContext(tenantId, `${email.subject}\n${email.body}`).catch(() => '');
+  // the reply is drafted the way its owner writes, when we have their emails to learn from
+  const style = signer.email ? await (await import('@/lib/mail/style')).writingStyle(tenantId, signer.email, signer.name).catch(() => '') : '';
   const system = `You triage inbound email for a B2B sales desk. Read one email and return ONLY a JSON object:
 {
   "kind": "enquiry" | "reply" | "spam" | "newsletter" | "other",   // enquiry = someone wants a price, quote, sample or to buy
@@ -135,7 +137,8 @@ Never invent a catalogue code. Never invent prices. Sign the reply as:
 ${[signer.name, signer.title, signer.company].filter(Boolean).join('\n') || 'The team'}
 
 CATALOGUE (for matching only):
-${catalogue || 'No catalogue configured.'}`;
+${catalogue || 'No catalogue configured.'}
+${style ? `\nFor reply_draft only:\n${style}` : ''}`;
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY || ''}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://cma.bloomgard.co', 'X-Title': 'Bloomgard leads' },
@@ -174,13 +177,14 @@ export async function leadForEmail(tenantId: string, emailId: string) {
  * Read one email and keep the reading as a lead. A newsletter or a reply is kept too (status
  * discarded, with the reason), so the Inbox can label it without asking the AI again.
  */
-export async function captureFromEmail(tenantId: string, emailId: string, o: { signer?: { name?: string; title?: string; company?: string }; force?: boolean; owner_email?: string | null } = {}): Promise<Rec<LeadData>> {
+export async function captureFromEmail(tenantId: string, emailId: string, o: { signer?: { name?: string; title?: string; company?: string; email?: string | null }; force?: boolean; owner_email?: string | null } = {}): Promise<Rec<LeadData>> {
   const existing = await leadForEmail(tenantId, emailId);
   if (existing && !o.force) return existing;
   const { data: em } = await db.from('inbound_emails').select('id, sender_email, subject, body_text, body_html, created_at').eq('tenant_id', tenantId).eq('id', emailId).maybeSingle();
   if (!em) throw new Error('No such email in this workspace.');
   const body = String(em.body_text || String(em.body_html || '').replace(/<[^>]+>/g, ' ')).replace(/\s+\n/g, '\n').trim();
-  const lead = await buildLead(tenantId, { from: em.sender_email, subject: em.subject || '', body, received_at: em.created_at, email_id: em.id, source: 'email', signer: o.signer });
+  const owner = o.owner_email || existing?.data.owner_email || null;
+  const lead = await buildLead(tenantId, { from: em.sender_email, subject: em.subject || '', body, received_at: em.created_at, email_id: em.id, source: 'email', signer: { ...(o.signer || {}), email: o.signer?.email || owner } });
   lead.owner_email = o.owner_email || existing?.data.owner_email || null;
   const title = `${lead.contact.company || lead.contact.name || em.sender_email}: ${lead.summary}`.slice(0, 280);
   const rec = existing
@@ -196,7 +200,7 @@ export async function captureFromText(ctx: AgentCtx, o: { text: string; from_ema
   if (text.length < 10) throw new Error('Paste the enquiry first.');
   const lead = await buildLead(ctx.tenantId, {
     from: o.from_email || '', subject: o.subject || 'Enquiry', body: text.slice(0, 10000), received_at: new Date().toISOString(), email_id: null, source: 'manual',
-    signer: { name: ctx.profile?.full_name, title: ctx.profile?.job_title, company: ctx.tenant?.company_name },
+    signer: { name: ctx.profile?.full_name, title: ctx.profile?.job_title, company: ctx.tenant?.company_name, email: ctx.email },
   });
   if (lead.kind !== 'enquiry') { lead.kind = 'enquiry'; lead.status = 'new'; Object.assign(lead, scoreLead(lead)); } // a person said it is a lead
   lead.owner_email = ctx.email;
@@ -254,7 +258,7 @@ export async function scanInbox(ctx: AgentCtx, o: { limit?: number; days?: numbe
   const { data: emails } = await db.from('inbound_emails').select('id, subject').eq('tenant_id', ctx.tenantId).gte('created_at', since).or('is_deleted.is.null,is_deleted.eq.false').order('created_at', { ascending: false }).limit(200);
   const done = new Set((await listRecs<LeadData>(ctx.tenantId, 'lead', { limit: 1000 })).map((r) => r.data.email_id).filter(Boolean));
   const todo = (emails || []).filter((e: any) => !done.has(e.id) && !/QN-\d{4}-\d{3}/.test(String(e.subject || ''))).slice(0, limit);
-  const signer = { name: ctx.profile?.full_name, title: ctx.profile?.job_title, company: ctx.tenant?.company_name };
+  const signer = { name: ctx.profile?.full_name, title: ctx.profile?.job_title, company: ctx.tenant?.company_name, email: ctx.email };
   const results: Array<Rec<LeadData>> = [];
   const errors: string[] = [];
   for (let i = 0; i < todo.length; i += 3) {

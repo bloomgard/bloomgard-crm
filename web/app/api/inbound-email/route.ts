@@ -147,26 +147,21 @@ export async function POST(request: Request) {
       }
     }
 
-    // Extract thread ID
-    let threadId = payload.data?.message_id || payload.data?.id || `msg_${Date.now()}`;
-    
-    if (fullEmailObj) {
-      if (fullEmailObj.in_reply_to) {
-        threadId = fullEmailObj.in_reply_to;
-      } else if (fullEmailObj.headers) {
-        if (Array.isArray(fullEmailObj.headers)) {
-          const inReplyToHeader = fullEmailObj.headers.find((h: any) => h.name?.toLowerCase() === 'in-reply-to');
-          if (inReplyToHeader) threadId = inReplyToHeader.value;
-        } else if (typeof fullEmailObj.headers === 'object') {
-          threadId = fullEmailObj.headers['In-Reply-To'] || fullEmailObj.headers['in-reply-to'] || threadId;
-        }
-      }
-    }
-
-    // Clean brackets from Message-IDs if present
-    if (typeof threadId === 'string' && threadId.startsWith('<') && threadId.endsWith('>')) {
-      threadId = threadId.slice(1, -1);
-    }
+    // The conversation this belongs to: the first message's id (References lists the chain, oldest
+    // first), else the message it answers, else its own id. lib/mail/store.ts explains why.
+    const hdr = (name: string) => {
+      const h = fullEmailObj?.headers;
+      if (!h) return '';
+      if (Array.isArray(h)) return String(h.find((x: any) => x.name?.toLowerCase() === name)?.value || '');
+      const k = Object.keys(h).find((x) => x.toLowerCase() === name);
+      return k ? String(h[k] || '') : '';
+    };
+    const { threadKeyOf } = await import('@/lib/mail/store');
+    const threadId = threadKeyOf({
+      references: hdr('references'),
+      inReplyTo: fullEmailObj?.in_reply_to || hdr('in-reply-to'),
+      messageId: payload.data?.message_id || payload.data?.id,
+    });
 
     const clientEmail = payload.data.from;
     const clientMessage = bodyText || bodyHtml || 'No message body.';
@@ -193,6 +188,13 @@ export async function POST(request: Request) {
     // --- SYNCHRONOUS LOGGING TO QUOTE ---
     // Moved to 'after()' so the webhook instantly returns 200 OK to Resend and avoids timeouts!
     after(async () => {
+      // files that came with it: copied into storage now, because the provider's links expire
+      if (insertedEmail?.id && emailId && (payload.data?.attachments?.length || fullEmailObj?.attachments?.length)) {
+        try {
+          const { saveInboundFiles } = await import('@/lib/mail/store');
+          await saveInboundFiles(tenant.id, insertedEmail.id, emailId);
+        } catch (err) { console.error('Could not keep the attachments:', err); }
+      }
 
       const subjectLine = payload.data.subject || '';
       const qnMatch = subjectLine.match(/QN-\d{4}-\d{3}(?:-Rev-\d+)?/);

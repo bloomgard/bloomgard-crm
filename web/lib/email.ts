@@ -30,7 +30,55 @@ export const sendEmail = async (mailOptions: {
   cc?: string | string[];
   bcc?: string | string[];
   headers?: any;
+  /** Keep a copy in the workspace's Sent mail and its conversation (lib/mail/store.ts). */
+  log?: SendLog;
 }) => {
+  // Resend takes headers as a plain object; some callers built [{ name, value }] lists
+  if (Array.isArray(mailOptions.headers)) {
+    mailOptions = { ...mailOptions, headers: Object.fromEntries(mailOptions.headers.filter((h: any) => h?.name).map((h: any) => [h.name, h.value])) };
+  }
+  // A reply carries the conversation on: In-Reply-To the message it answers, References the chain
+  if (mailOptions.log?.inReplyTo) {
+    const wrap = (id: string) => `<${String(id).replace(/^<|>$/g, '')}>`;
+    const chain = [...(mailOptions.log.references || []), mailOptions.log.inReplyTo].filter(Boolean).map(wrap);
+    mailOptions = { ...mailOptions, headers: { ...(mailOptions.headers || {}), 'In-Reply-To': wrap(mailOptions.log.inReplyTo), References: [...new Set(chain)].join(' ') } };
+  }
+  const sent = await deliver(mailOptions);
+  if (mailOptions.log && sent?.id) await keepCopy(mailOptions, sent.id).catch((e) => console.error('Could not keep a copy of a sent email:', e));
+  return sent;
+};
+
+export type SendLog = {
+  tenantId: string;
+  sentBy: string | null;
+  source: 'inbox' | 'compose' | 'quote' | 'chat' | 'followup' | 'automation' | 'agent' | 'other';
+  inReplyTo?: string | null;
+  references?: string[];
+  quoteId?: string | null;
+  qn?: string | null;
+  files?: Array<{ filename: string; content_type: string; size: number; path: string }>;
+  aiDrafted?: boolean;
+};
+
+/** Record what was sent, with the Message-ID the provider gave it, so replies find their conversation. */
+async function keepCopy(o: any, resendId: string) {
+  const { recordOutbound, threadKeyOf, addressesOf } = await import('@/lib/mail/store');
+  let messageId = '';
+  try { const { data } = await resend.emails.get(resendId); messageId = String(data?.message_id || '').replace(/^<|>$/g, ''); } catch { /* found later */ }
+  const log: SendLog = o.log;
+  const refs = (log.references || []).map((r) => String(r).replace(/^<|>$/g, ''));
+  await recordOutbound(log.tenantId, {
+    to: addressesOf(o.to), cc: addressesOf(o.cc), bcc: addressesOf(o.bcc),
+    from: o.from, subject: o.subject || '', text: o.text || String(o.html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), html: o.html,
+    sent_by: log.sentBy, source: log.source,
+    message_id: messageId || `resend:${resendId}`,
+    in_reply_to: log.inReplyTo ? String(log.inReplyTo).replace(/^<|>$/g, '') : null, references: refs,
+    thread_key: log.inReplyTo ? threadKeyOf({ inReplyTo: log.inReplyTo, references: refs }) : (messageId || `resend:${resendId}`),
+    quote_id: log.quoteId || null, qn: log.qn || null, files: log.files || [], resend_id: resendId, ai_drafted: !!log.aiDrafted,
+  });
+}
+
+const deliver = async (mailOptions: any) => {
   // A bad Reply-To (e.g. "@inbound.bloomgard.co" from an empty forwarding address) makes Resend refuse the
   // whole email. Drop invalid ones rather than failing the send; replies then go to the From address.
   const validAddr = (a: string) => /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/.test(String(a).replace(/^.*<([^>]+)>\s*$/, '$1').trim());

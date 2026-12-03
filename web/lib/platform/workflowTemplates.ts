@@ -119,7 +119,7 @@ export function describeAction(a: WorkflowAction): string {
     case 'webhook': s = 'call your webhook'; break;
     default: s = String(a.type);
   }
-  return CLIENT_FACING.has(a.type) || a.approval ? `${s} (needs OK)` : s;
+  return a.approval ? `${s} (needs OK)` : s;
 }
 
 export function describeWorkflow(w: Pick<WorkflowData, 'trigger' | 'conditions' | 'actions'>, fieldLabel?: (key: string) => string): string {
@@ -136,8 +136,8 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   {
     id: 'chase-quiet',
     name: 'Chase quiet quotes',
-    blurb: 'After 5 days with no contact, the AI drafts a follow-up from the quote itself. It waits on the OK list for you to send.',
-    workflow: { trigger: { type: 'quote.quiet', days: 5 }, conditions: [], actions: [{ type: 'ai_follow_up', params: { to: 'client', instructions: '' }, approval: true }], source: 'template' },
+    blurb: 'After 5 days with no contact, the AI writes a follow-up from the quote itself and sends it. Turn on “wait for an OK” to check each one first.',
+    workflow: { trigger: { type: 'quote.quiet', days: 5 }, conditions: [], actions: [{ type: 'ai_follow_up', params: { to: 'client', instructions: '' }, approval: false }], source: 'template' },
   },
   {
     id: 'approved-po',

@@ -65,38 +65,32 @@ export async function POST(req: Request) {
       }
     }
 
-    // 3. Maintain Threading: Ensure the headers object containing In-Reply-To and References is preserved
-    let headers: any = {};
-    if (inReplyTo) headers['In-Reply-To'] = inReplyTo;
-    if (references) headers['References'] = references;
-
-    // Format attachments
-    const formattedAttachments = attachments?.map((att: any) => {
+    const formattedAttachments = (attachments || []).filter((att: any) => att?.base64).map((att: any) => {
       const base64Data = att.base64.includes(',') ? att.base64.split(',')[1] : att.base64;
-      return {
-        filename: att.filename,
-        content: Buffer.from(base64Data, 'base64')
-      };
-    }) || [];
-
-    const emailPayload: any = {
-      from: fromString,
-      to: typeof to === 'string' ? to.split(',').map((s: string) => s.trim()) : to,
-      reply_to: replyToAddress, // Sets dynamic inbound routing address
-      subject: subject,
-      text: message,
-      html: html,
-      attachments: formattedAttachments,
-      headers: Object.keys(headers).length > 0 ? headers : undefined
-    };
-    
-    if (cc && cc.trim()) emailPayload.cc = cc.split(',').map((s: string) => s.trim());
-    if (bcc && bcc.trim()) emailPayload.bcc = bcc.split(',').map((s: string) => s.trim());
-
-    // Send using Resend natively
-    const { data, error } = await resend.emails.send(emailPayload);
-
-    if (error) {
+      return { filename: att.filename, content: Buffer.from(base64Data, 'base64') };
+    });
+    const { attachmentsFor } = await import('@/lib/mail/store');
+    const uploaded = await attachmentsFor(tenantId, (attachments || []).filter((att: any) => att?.path));
+    const { sendEmail } = await import('@/lib/email');
+    let data;
+    try {
+      data = await sendEmail({
+        from: fromString,
+        to: typeof to === 'string' ? to.split(',').map((s: string) => s.trim()) : to,
+        replyTo: replyToAddress,
+        subject,
+        text: message || String(html || '').replace(/<[^>]+>/g, ''),
+        html,
+        cc: cc && String(cc).trim() ? String(cc).split(',').map((s: string) => s.trim()) : undefined,
+        bcc: bcc && String(bcc).trim() ? String(bcc).split(',').map((s: string) => s.trim()) : undefined,
+        attachments: [...formattedAttachments, ...uploaded.attachments],
+        log: {
+          tenantId, sentBy: g.ctx?.email || null, source: 'compose',
+          inReplyTo: inReplyTo || null, references: references ? String(references).split(/\s+/).filter(Boolean) : [],
+          files: uploaded.files,
+        },
+      });
+    } catch (error: any) {
       console.error('Email Delivery Error:', error);
       return NextResponse.json({ success: false, error: error.message || 'Failed to send email' }, { status: 400, headers: corsHeaders });
     }

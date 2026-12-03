@@ -1,6 +1,6 @@
 ---
 title: Home: Bloomgard AI
-description: The AI command centre you land on: ask, search, act, and chart in plain language.
+description: "The AI command centre you land on: ask, search, act, and chart in plain language."
 order: 6
 section: AI
 ---
@@ -14,7 +14,7 @@ workspace and, with your confirmation, change it.
 
 - **Stats strip** (top): total quotes (with a trend line and pipeline value), quotes per status (click a status to ask about it), **My contribution**, and a **Pulse** of unread emails, clients waiting for a reply, and hot/warm/cold follow-ups.
 - **Bloomgard AI** (the rest of the page, not a box): the conversation sits under your stats and latest quotes, with the command bar docked at the bottom. Type or dictate (microphone button), press **Enter** to send, **Shift+Enter** for a new line, and **⌘K / Ctrl+K** from anywhere to jump to it.
-- **Status & logs** (in the stats strip): one box for both, since a status is a log too. The big dropdown starts on *Quote status* (with a small status dropdown) and lists every [log module](./settings.md#log-modules); for a log, small dropdowns filter by each of its dropdowns, by who logged it and by period. Click the number to ask about it.
+- **Status & logs** (in the stats strip): one box for both, since a status is a log too. The big dropdown starts on *Quote status* (with a small status dropdown) and lists every [log module](/crm/configuration/settings#log-modules); for a log, small dropdowns filter by each of its dropdowns, by who logged it and by period. Click the number to ask about it.
 - **Latest quotes** (the three newest) with a **Create quote** button beneath them.
 - **Three suggestion chips** above the command bar, generated from your live data, for example "Summarize 3 unread emails". **Click the command bar** to drop up many more questions you can ask; type to filter them, and pick a template (marked *edit*) to fill it in yourself.
 
@@ -45,8 +45,27 @@ Every confirmed action is re-checked on the server against your role and the all
 Agents can only see and change their own quotes. Catalogue edits and workspace AI settings are for
 Managers and Admins.
 
+## Watching it work, and answering its questions
+
+- **Its plan.** For a job with several steps, the assistant first shows a short checklist (for
+  example *Find quiet quotes → Pick which to chase → Draft the emails*) and ticks each step off as it
+  goes, with a bar showing how far it has got.
+- **Each step as it happens.** Every lookup or change it makes appears with a spinner, then a tick
+  and how long it took. When the answer is in, they fold into one line ("Worked through 4 steps in
+  3.2s") that opens again on a click.
+- **Questions, with buttons.** When it needs a decision that is yours (which of two quotes, which
+  client, which template) or a value it does not have (an amount, a date), it stops and asks: pick
+  an option, or type the value and press **Continue**. It carries on from your answer.
+
+## Your writing style
+
+When Bloomgard AI writes an email for you (a reply, a follow-up, a draft in the Inbox), it writes
+the way **you** write. It learns from the last few emails you wrote and sent yourself: your
+greeting, length, phrasing and sign-off. Emails it wrote that you sent unchanged are not used, so it
+learns your voice, not its own. Each person's style is their own. Until you have sent a few emails
+from the app, it uses the workspace's tone from **AI Settings**.
+
 ## Transparency
 
-Each answer shows the tools it used (for example *Searching quotes*, *Reading catalogue*) with how long
-each took, and answers are grounded in your data. Charts and quote lists are clickable. Your conversation is
+Answers are grounded in your data. Charts and quote lists are clickable. Your conversation is
 kept in your browser, and **New chat** starts fresh.
