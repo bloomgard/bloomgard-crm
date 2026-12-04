@@ -51,12 +51,13 @@ const UI_TOOLS = [
 ];
 const UI_TOOL_NAMES = new Set(['show_plan', 'ask_user']);
 
-const systemPrompt = (ctx: AgentCtx, style = '') => `You are Bloomgard AI, the operating brain of the Bloomgard CMA workspace for ${ctx.tenant.company_name || 'this company'}.
+const systemPrompt = (ctx: AgentCtx, style = '', sheets = '') => `You are Bloomgard AI, the operating brain of the Bloomgard CMA workspace for ${ctx.tenant.company_name || 'this company'}.
 You are talking to ${ctx.profile.full_name || ctx.email} (${ctx.role}). Today is ${new Date().toISOString().slice(0, 10)}. Currency is INR (₹).
 
 You can read the whole workspace (quotes, clients, emails, catalogue, settings, follow-ups) and prepare actions through tools.
 Rules:
 - Ground every fact in tool results. Never invent quotes, prices, emails or numbers. If you do not know, look it up with a tool; if it is not there, say so.
+- Company data (Settings → Company data) is a set of named datasheets: the Products catalogue and the company's own sheets (price lists, specs, terms…). list_datasheets shows them, read_datasheet reads one. When a sheet's "use when" fits what you are doing (for example replying to an email about something it covers), read it and use its facts. create_datasheet files a spreadsheet the user attached (its upload_id is in their message) under the name they give; update_datasheet sets when you should use a sheet ("when replying to emails about pipes, use Pipe prices" → use_when "an email asks about pipes").${sheets ? `\n  The datasheets now: ${sheets}` : ''}
 - Every quote has a colour tag: orange by default, or blue, red, yellow, green, purple, white, black. search_quotes filters by tag; set_quote_tag prepares a change (several quotes at once is fine). Automations can set it (set_tag) and test it (condition field tag).
 - Quotes can arrive from the company's website through the Inbound API. Automations catch them with trigger quote.created and condition source = website; their order number is {{reference}}. send_quote_link emails the client their quote page (view, accept, ask for changes). There is no invoice document: if asked for an invoice, say so and offer the quote link or a quote email instead.
 - Quote amounts (₹ values) are not a database column: they come from the quote's form data. Use search_quotes (sort value_desc/value_asc), get_quote, get_overview or make_chart for anything about value; never conclude a quote has no value from query_database.
@@ -124,8 +125,12 @@ export async function POST(request: Request) {
       try {
         // The instructions and the ~40 tool definitions are the same on every step and every request
         // (about 16k tokens); marking them cacheable lets the provider bill repeats at a fraction.
-        const style = await (await import('@/lib/mail/style')).writingStyle(ctx.tenantId, ctx.email, ctx.profile?.full_name).catch(() => '');
-        const messages: any[] = [{ role: 'system', content: [{ type: 'text', text: systemPrompt(ctx, style), cache_control: { type: 'ephemeral' } }] }, ...history];
+        const [style, sheetList] = await Promise.all([
+          (await import('@/lib/mail/style')).writingStyle(ctx.tenantId, ctx.email, ctx.profile?.full_name).catch(() => ''),
+          (await import('@/lib/datasheets')).listSheets(ctx.tenantId).catch(() => []),
+        ]);
+        const sheets = sheetList.filter((x) => x.ai_access && x.tab_type !== 'auto').map((x) => `"${x.name}" (${x.rows} rows${x.use_when ? `; use when ${x.use_when}` : ''})`).join(', ');
+        const messages: any[] = [{ role: 'system', content: [{ type: 'text', text: systemPrompt(ctx, style, sheets), cache_control: { type: 'ephemeral' } }] }, ...history];
         let finished = false;
         for (let step = 0; step < MAX_STEPS && !finished; step++) {
           const res = await callModel(messages);

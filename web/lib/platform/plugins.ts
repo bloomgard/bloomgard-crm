@@ -9,7 +9,6 @@ import type { EventType, PlatformEvent, PluginData, PluginType, Rec } from './ty
  *  - slack: one plain line per subscribed event to a Slack incoming webhook;
  *  - inbound_api: a per-workspace token that lets a website form or another system create quotes;
  *  - accounting_export: a CSV of approved quotes, line by line, for Tally or a spreadsheet;
- *  - whatsapp / calls: listed, but they need the owner's own accounts before they can be switched on.
  * Secrets (webhook signing secret, the inbound token) never leave the server in full.
  */
 
@@ -61,18 +60,6 @@ const CATALOG: CatalogEntry[] = [
   {
     type: 'accounting_export', name: 'Accounting export', category: 'Accounting', needsAccount: false, hasEvents: false,
     blurb: 'Download approved quotes line by line as CSV, ready for Tally, Zoho Books or a spreadsheet.',
-    fields: [],
-  },
-  {
-    type: 'whatsapp', name: 'WhatsApp', category: 'Channels', needsAccount: true, hasEvents: false,
-    blurb: 'Send quotes and follow-ups on WhatsApp, and capture client replies like email.',
-    needs: 'A WhatsApp Business account verified by Meta, through Gupshup or WATI. Set that up and share the API key with us to switch this on.',
-    fields: [],
-  },
-  {
-    type: 'calls', name: 'Calls', category: 'Channels', needsAccount: true, hasEvents: false,
-    blurb: 'Click to call clients, and have AI follow-up calls logged on the quote.',
-    needs: 'A Bland AI account with billing and a phone number. Set that up to switch this on.',
     fields: [],
   },
 ];

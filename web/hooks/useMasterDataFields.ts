@@ -18,7 +18,7 @@ export type MasterDataEntry = {
   children: MasterDataEntry[];
 };
 
-export function useMasterDataFields(tenantId: string | undefined, tabType: 'manual' | 'auto' = 'manual') {
+export function useMasterDataFields(tenantId: string | undefined, tabType: string = 'manual') {
   const [masterTree, setMasterTree] = useState<MasterDataEntry[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

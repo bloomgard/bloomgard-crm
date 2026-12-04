@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp, BarChart3, Bell, Check, ChevronRight, Copy, CornerUpLeft, Database, Download, FileSpreadsheet, Loader2, Mail, Mic, PenLine, Square,
-  Plus, RotateCcw, Settings as SettingsIcon, Sparkles, Wand2, X,
+  Plus, RotateCcw, Settings as SettingsIcon, Sparkles, Wand2, X, Paperclip,
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { supabase } from "@/utils/supabaseClient";
@@ -13,6 +13,8 @@ import { ChangesetBlock, HealthBlock } from "@/components/platform/BuilderBlocks
 /* ------------------------------------------------------------------ */
 
 type Step = { id: string; name: string; label: string; write?: boolean; status: "running" | "done" | "error"; ms?: number; note?: string; thought?: boolean };
+/** A spreadsheet attached in the chat, already parsed and kept on the server until the AI files it. */
+type SheetFile = { upload_id: string; name: string; columns: string[]; rows: number; preview: string[][] };
 type PlanStep = { label: string; status: "todo" | "doing" | "done" | "skipped" | "failed" };
 type Plan = { title?: string; steps: PlanStep[] };
 type Ask = {
@@ -26,7 +28,7 @@ type Action = {
 };
 type Msg = {
   id: string; role: "user" | "ai"; text: string; steps?: Step[]; blocks?: any[]; actions?: Action[];
-  error?: string; live?: boolean; typing?: boolean; plan?: Plan; ask?: Ask; started?: number;
+  error?: string; live?: boolean; typing?: boolean; plan?: Plan; ask?: Ask; started?: number; files?: SheetFile[];
 };
 type Overview = {
   user: { name: string; email: string; role: string }; company: string;
@@ -416,6 +418,12 @@ function SecretRow({ value }: { value: string }) {
   );
 }
 
+/** A note per attached spreadsheet, so the AI knows it is there and how to file it. */
+function filesAsText(files?: SheetFile[]) {
+  if (!files?.length) return "";
+  return files.map((f) => `\n\n[Attached spreadsheet "${f.name}": upload_id=${f.upload_id}; ${f.rows} rows; columns: ${f.columns.join(", ")}. First rows:\n${f.preview.map((r) => r.join(" | ")).join("\n")}]`).join("");
+}
+
 /** What the assistant asked, as text, so the conversation it sees next includes its own question. */
 function askAsText(ask?: Ask) {
   if (!ask) return "";
@@ -578,6 +586,29 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
   const [ovError, setOvError] = useState("");
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
+  const [pendingFiles, setPendingFiles] = useState<SheetFile[]>([]);
+  const [fileBusy, setFileBusy] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+  /** Read a spreadsheet in the browser and hand its rows to the server, ready for the AI to file. */
+  const attachSheet = async (f: File) => {
+    setFileBusy(f.name);
+    try {
+      const XLSX: any = await import("xlsx");
+      const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
+      const aoa: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, blankrows: false, defval: "" });
+      const head = aoa.findIndex((r) => r.some((c) => String(c).trim()));
+      if (head < 0) throw new Error("That file is empty.");
+      const columns = aoa[head].map((c) => String(c).trim());
+      const rows = aoa.slice(head + 1).map((r) => columns.map((_, i) => String(r[i] ?? "").trim())).filter((r) => r.some(Boolean));
+      const res = await agentFetch("/api/datasheets", { method: "POST", body: JSON.stringify({ action: "upload", name: f.name, columns, rows }) });
+      const out = await res.json();
+      if (!res.ok || out.error) throw new Error(out.error || "Could not read that file.");
+      setPendingFiles((x) => [...x, { upload_id: out.upload_id, name: out.name, columns: out.columns, rows: out.rows, preview: out.preview }]);
+      inputRef.current?.focus();
+    } catch (e: any) {
+      setMsgs((all) => [...all, { id: uid(), role: "ai", text: "", error: `Could not attach ${f.name}: ${e.message}` }]);
+    } finally { setFileBusy(""); if (fileRef.current) fileRef.current.value = ""; }
+  };
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [open, setOpen] = useState(false);
@@ -656,10 +687,11 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
   const patchMsg = (id: string, fn: (m: Msg) => Msg) => setMsgs((all) => all.map((m) => (m.id === id ? fn(m) : m)));
 
   const send = useCallback(async (text: string) => {
-    const content = text.trim();
+    const files = pendingFiles;
+    const content = text.trim() || (files.length ? `Here ${files.length === 1 ? "is a spreadsheet" : "are some spreadsheets"}.` : "");
     if (!content || busy) return;
-    setInput(""); setBusy(true);
-    const history = [...msgs, { id: uid(), role: "user" as const, text: content }];
+    setInput(""); setBusy(true); setPendingFiles([]);
+    const history = [...msgs, { id: uid(), role: "user" as const, text: content, ...(files.length ? { files } : {}) }];
     const aiId = uid();
     const patchLast = (fn: (m: Msg) => Msg) => patchMsg(aiId, fn);
     setMsgs([...history, { id: aiId, role: "ai", text: "", steps: [], blocks: [], actions: [], live: true, started: Date.now() }]);
@@ -667,7 +699,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
       abortRef.current = new AbortController();
       const res = await agentFetch("/api/agent/chat", {
         method: "POST", signal: abortRef.current.signal,
-        body: JSON.stringify({ messages: history.map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.text || askAsText(m.ask) })).filter((m) => m.content) }),
+        body: JSON.stringify({ messages: history.map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: (m.text || askAsText(m.ask)) + filesAsText(m.files) })).filter((m) => m.content) }),
       });
       if (!res.ok || !res.body) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
       const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
@@ -704,7 +736,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
       setBusy(false);
       inputRef.current?.focus();
     }
-  }, [msgs, busy]);
+  }, [msgs, busy, pendingFiles]);
 
   const runAction = async (msgId: string, actId: string, confirm: boolean) => {
     const setAct = (patch: Partial<Action>) => setMsgs((all) => all.map((m) => m.id !== msgId ? m : { ...m, actions: (m.actions || []).map((a) => a.id === actId ? { ...a, ...patch } : a) }));
@@ -915,7 +947,10 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
         ) : (
           <div className="flex-1 pt-5 pb-4 space-y-6" aria-live="polite">
             {msgs.map((m) => m.role === "user" ? (
-              <div key={m.id} className="flex justify-end agent-rise"><div className="agent-user">{m.text}</div></div>
+              <div key={m.id} className="flex flex-col items-end gap-1.5 agent-rise">
+                {m.files?.map((f) => <span key={f.upload_id} className="agent-file"><FileSpreadsheet className="w-3.5 h-3.5" aria-hidden />{f.name}<em>{f.rows} rows · {f.columns.length} columns</em></span>)}
+                <div className="agent-user">{m.text}</div>
+              </div>
             ) : (
               <div key={m.id} className="flex gap-3 agent-rise group/msg">
                 <div className="agent-orb agent-orb--sm shrink-0 mt-1" aria-hidden />
@@ -1002,7 +1037,19 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
                 })}
               </div>
             )}
+            {(pendingFiles.length > 0 || fileBusy) && (
+              <div className="agent-files" aria-label="Attached files">
+                {pendingFiles.map((f) => (
+                  <span key={f.upload_id} className="agent-file"><FileSpreadsheet className="w-3.5 h-3.5" aria-hidden />{f.name}<em>{f.rows} rows</em>
+                    <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setPendingFiles((x) => x.filter((y) => y.upload_id !== f.upload_id))}><X className="w-3 h-3" /></button>
+                  </span>
+                ))}
+                {fileBusy && <span className="agent-file"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />Reading {fileBusy}…</span>}
+              </div>
+            )}
             <div className="agent-input">
+              <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" aria-label="Attach a spreadsheet" onChange={(e) => { const f = e.target.files?.[0]; if (f) attachSheet(f); }} />
+              <button type="button" onClick={() => fileRef.current?.click()} className="agent-icon-btn" aria-label="Attach a spreadsheet" title="Attach a spreadsheet (Excel or CSV) for Bloomgard AI to save as company data"><Paperclip className="w-4 h-4" /></button>
               <textarea
                 ref={inputRef} value={input} rows={1} autoFocus
                 onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
@@ -1017,7 +1064,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
                   }
                   if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
-                    if (showList && active >= 0) pick(suggestions[active]); else { setOpen(false); send(input); }
+                    if (showList && active >= 0 && input.trim()) pick(suggestions[active]); else { setOpen(false); send(input); }
                   }
                 }}
                 placeholder="Ask anything, or tell me what to do…"
@@ -1030,7 +1077,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
               {busy ? (
                 <button type="button" onClick={() => abortRef.current?.abort()} className="agent-send agent-send--stop" aria-label="Stop"><Square className="w-3.5 h-3.5 fill-current" /></button>
               ) : (
-                <button type="submit" disabled={!input.trim()} className="agent-send" aria-label="Send"><ArrowUp className="w-4 h-4" /></button>
+                <button type="submit" disabled={!input.trim() && !pendingFiles.length} className="agent-send" aria-label="Send"><ArrowUp className="w-4 h-4" /></button>
               )}
             </div>
             <p className="agent-hint" aria-hidden>

@@ -22,27 +22,54 @@ hold, do these steps*. Managers and admins create and change them; everyone can 
 | Follow-up due | Tells the owner when a follow-up date arrives. |
 | Daily digest | Every morning, a summary for managers. |
 
+## Describe it in words
+
+At the top of the builder, write what you want ("when an order over ₹1,00,000 comes in from the
+website, tag it red, give the owner a task to call the customer, and post it to Slack") and press
+**Build it**. Bloomgard AI fills in the form with your own stages, people, datasheets and colours;
+check it, change anything, then save. You can ask for the same in the Home chat.
+
 ## When
 
-A quote is created · its status moves (optionally from or to a stage) · it has been quiet for N
-days · its follow-up date is reached · a log entry is added · a client email arrives · someone adds
-a team note · every morning · only when run by hand.
+| Class | Triggers |
+|---|---|
+| **Quote** | a quote is created · it changes stage (from or to a stage) · it goes quiet for N days · its follow-up date arrives · a log entry is added · a team note is added |
+| **Email** | a client email arrives |
+| **Date & time** | every morning · every week on a day · every month on a date (all at 9 in the morning) |
+| **API** | an order or enquiry arrives through the [Inbound API](/crm/platform/plugins#inbound-api) · another system calls this automation |
+| **Stats** | a number crosses a line, checked each morning: open pipeline value, open quotes, quiet quotes, quotes created this week, won this month (count or value), unread emails, new leads |
+| **Manual** | only when run by hand |
+
+**Another system calls this automation:** once saved, the automation has its own address,
+`POST /api/public/automations/<its id>`, called with your Inbound API token. Fields in the JSON it
+sends become placeholders by name (`{{order_no}}`), and a `qn` makes the run about that quote.
 
 ## Only if
 
-Conditions on the status, amount, client, owner, days quiet, quote number, **colour tag**, where it
-**came from** (website, email or manual), its **reference** (such as a website order number), or any
-field of your [quote form](/crm/configuration/settings) (for example *Quote Details › Payment Terms*).
+Each condition picks a field, a comparison that suits it and a value, from lists of your own data:
+
+| Class | Fields |
+|---|---|
+| **Quote** | stage · amount · client · owner · quote number · colour tag · came from (website, email, manual, lead) · reference · has the product (from your catalogue) · number of line items · quote date and follow-up date (is after / is before) · days quiet |
+| **Email** | who it is from · its subject · its text |
+| **Date & time** | today is (a weekday) · day of the month |
+| **Quote form** | any field of your [quote form](/crm/configuration/settings), e.g. *Quote Details › Payment Terms* |
 
 ## Then
 
-Change the status · add a log entry · create a task · notify people · send an email · draft an AI
-follow-up · hand the quote to someone · post to Slack · call a webhook · add a team note · **set the
-colour tag** · **email the client a link to the quote** (their own page to view the items and total,
-accept, or ask for changes).
+| Class | Steps |
+|---|---|
+| **Quote** | move it to a stage · add a log entry · set the colour tag · hand it to someone · add a team note |
+| **Email** | send an email · email the client a link to the quote (their page to view, accept or ask for changes) |
+| **Team** | create a task · notify people in the app |
+| **AI** | write a follow-up to the client · **reply to the email using company data** (pick a [datasheet](/crm/sales/master-data), or let it use whichever applies) · summarise it for the team · pick the colour tag by your rule ("red if over ₹5 lakh, green for repeat clients") |
+| **API** | call your webhook · post to Slack · **call any https web address** with what you choose to send |
+| **Stats** | send the numbers (pipeline, open and quiet quotes, new this week, won this month, unread emails, new leads) to the managers, a person or Slack |
 
-Text can use `{{client}}`, `{{contact}}`, `{{qn}}`, `{{amount}}`, `{{status}}`, `{{days_quiet}}`,
-`{{owner}}`, `{{tag}}` and `{{reference}}`.
+AI replies and follow-ups are written the way the quote's owner writes (see [How Bloomgard AI writes
+for you](/crm/ai/ai-home#your-writing-style)). Text can use `{{client}}`, `{{contact}}`, `{{qn}}`,
+`{{amount}}`, `{{status}}`, `{{days_quiet}}`, `{{owner}}`, `{{tag}}` and `{{reference}}`; email triggers
+add `{{from}}` and `{{subject}}`.
 
 ### Example: orders from your website
 

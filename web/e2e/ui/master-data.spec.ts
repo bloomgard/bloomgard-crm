@@ -22,7 +22,7 @@ test.describe.serial('Master Data screen', () => {
   test('shows the catalogue as an Excel-style grid with its linked columns', async ({ page }) => {
     const errors = pageErrors(page);
     await openApp(page);
-    await openSetting(page, 'Master Data');
+    await openSetting(page, 'Company data');
     await expect(page.getByRole('button', { name: /Import Excel/ })).toBeVisible();
     for (const col of ['item_code', 'item_name', 'uom', 'item_rate']) {
       await expect(page.locator('th', { hasText: col }).first()).toBeVisible();
@@ -33,7 +33,7 @@ test.describe.serial('Master Data screen', () => {
   test('typing in the grid adds a row and fills it left to right, parent to child', async ({ page }) => {
     const code = `E2E-UI-${tag}-1`; codes.push(code);
     await openApp(page);
-    await openSetting(page, 'Master Data');
+    await openSetting(page, 'Company data');
     await page.getByPlaceholder('+ new row').first().fill(code);
     await page.getByPlaceholder('+ new row').first().press('Enter');
     const row = page.locator('tr', { hasText: code });
@@ -53,7 +53,7 @@ test.describe.serial('Master Data screen', () => {
   test('a cell can be edited in place', async ({ page }) => {
     const code = `E2E-UI-${tag}-1`;
     await openApp(page);
-    await openSetting(page, 'Master Data');
+    await openSetting(page, 'Company data');
     const row = page.locator('tr', { hasText: code });
     await row.locator('td').nth(1).getByText('Grid Widget').click();
     const edit = row.locator('td').nth(1).locator('input');
@@ -73,7 +73,7 @@ test.describe.serial('Master Data screen', () => {
     const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
 
     await openApp(page);
-    await openSetting(page, 'Master Data');
+    await openSetting(page, 'Company data');
     await page.locator('input[type="file"]').setInputFiles({ name: 'catalogue.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
     const modal = page.getByText('Map Columns').locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]');
     await expect(modal).toBeVisible();
@@ -108,7 +108,7 @@ test.describe.serial('Master Data screen', () => {
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
     const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
     await openApp(page);
-    await openSetting(page, 'Master Data');
+    await openSetting(page, 'Company data');
     await page.locator('input[type="file"]').setInputFiles({ name: 'unnamed.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
     const modal = page.getByText('Map Columns').locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]');
     await expect(modal.getByText(/Bloomgard AI is reading/)).toHaveCount(0, { timeout: 60_000 });
@@ -130,7 +130,7 @@ test.describe.serial('Master Data screen', () => {
   test('an imported value can be deleted from the grid and takes its children with it', async ({ page }) => {
     const code = `E2E-XL-${tag}-2`;
     await openApp(page);
-    await openSetting(page, 'Master Data');
+    await openSetting(page, 'Company data');
     const row = page.locator('tr', { hasText: code });
     await row.hover();
     await row.locator('td').first().locator('button').click();

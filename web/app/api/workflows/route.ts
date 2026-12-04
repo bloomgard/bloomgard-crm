@@ -36,6 +36,22 @@ export const GET = withCtx(async (ctx, req) => {
       logModules: plan.logs.map((l) => ({ title: l.title, fields: l.fields.map((f) => ({ name: f.name, label: f.label, type: f.type, options: f.options })) })),
       members: members.map((m) => ({ id: m.id, email: m.email, full_name: m.full_name, role: m.role })),
       plugins: plugins.filter((p) => p.data.enabled).map((p) => p.data.type),
+      // choices for the builder's dropdowns, from this workspace's own data
+      ...(await (async () => {
+        const { db } = await import('@/lib/agent/core');
+        const { listSheets } = await import('@/lib/datasheets');
+        const { catalogueItems } = await import('@/lib/platform/leads');
+        const [{ data: clients }, sheets, items] = await Promise.all([
+          db.from('clients').select('company_name').eq('tenant_id', ctx.tenantId).limit(500),
+          listSheets(ctx.tenantId).catch(() => []),
+          catalogueItems(ctx.tenantId).catch(() => []),
+        ]);
+        return {
+          clients: [...new Set((clients || []).map((c: any) => String(c.company_name || '').trim()).filter(Boolean))].sort().slice(0, 400),
+          datasheets: sheets.filter((x) => x.tab_type !== 'auto').map((x) => x.name),
+          products: items.slice(0, 400).map((i: any) => ({ code: i.code, name: i.name })),
+        };
+      })()),
       templates: WORKFLOW_TEMPLATES,
       canEdit: ctx.isManager,
     };

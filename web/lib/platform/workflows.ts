@@ -10,6 +10,8 @@ import { sendPluginMessage } from './plugins';
 import { addComment } from './comments';
 import { ACTION_OPTIONS, APPROVABLE, OP_OPTIONS, TRIGGER_OPTIONS, inr } from './workflowTemplates';
 import { TAGS, tagOf, toTag } from '@/lib/tags';
+import { QUOTE_FREE_FIELDS, STAT_METRICS, WEEKDAYS } from './workflowTemplates';
+import type { StatMetric } from './types';
 import { FAST_MODEL, parseModelJson } from '@/lib/ai/models';
 import type {
   ActionType, Condition, PlatformEvent, Rec, Trigger, WorkflowAction, WorkflowData, WorkflowRunData,
@@ -42,7 +44,7 @@ const isOpen = (q: any) => !CLOSED.has(String(q?.status || '').trim().toLowerCas
 const norm = (s: any) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const safeKey = (k: string) => String(k).replace(/["\\]/g, '');
 
-const BASE = 'id, qn_number, status, created_by_email, last_contact_date, follow_up_due_date, follow_up_status, created_at, date, custom_fields, source:custom_metadata->>source, reference:custom_metadata->>reference, clients(company_name, email_id, contact_person), quotation_items(quantity, item_rate, item_br)';
+const BASE = 'id, qn_number, status, created_by_email, last_contact_date, follow_up_due_date, follow_up_status, created_at, date, custom_fields, source:custom_metadata->>source, reference:custom_metadata->>reference, clients(company_name, email_id, contact_person), quotation_items(quantity, item_rate, item_br, item_code, item_name)';
 
 /**
  * Quotes with just the readable parts of their form data (never inline attachments, which can be
@@ -107,6 +109,10 @@ function facts(q: any) {
     days_quiet: Math.max(0, Math.floor(daysSince(last))),
     qn: q.qn_number || '',
     tag: tagOf(q),
+    product: (q.quotation_items || []).map((i: any) => `${i.item_code || ''} ${i.item_name || ''}`).join(' | '),
+    items: (q.quotation_items || []).length,
+    quote_date: String(q.date || q.created_at || '').slice(0, 10),
+    follow_up_date: String(q.follow_up_due_date || '').slice(0, 10),
     // where the quote came from: website (the Inbound API), email, or the form ("manual")
     source: sourceLabel(q.source ?? q.custom_metadata?.source),
     reference: String(q.reference ?? q.custom_metadata?.reference ?? ''),
@@ -121,7 +127,21 @@ function sourceLabel(src: any) {
   return s ? s : 'manual';
 }
 
-function fieldValue(q: any, field: string) {
+/** Today in India, for the date-and-time conditions. */
+const istParts = () => {
+  const d = new Date(Date.now() + 5.5 * 3600 * 1000);
+  return { weekday: d.getUTCDay(), day: d.getUTCDate(), date: d.toISOString().slice(0, 10) };
+};
+
+function fieldValue(q: any, field: string, ev?: PlatformEvent | null) {
+  const d = ev?.data || {};
+  switch (field) {
+    case 'email_from': return String(d.from || d.sender || '');
+    case 'email_subject': return String(d.subject || '');
+    case 'email_body': return String(d.body || d.text || '');
+    case 'weekday': return WEEKDAYS[istParts().weekday];
+    case 'month_day': return istParts().day;
+  }
   const f = facts(q);
   if (!f) return '';
   if (field in f) return (f as any)[field];
@@ -131,10 +151,18 @@ function fieldValue(q: any, field: string) {
 
 const num = (x: any) => parseFloat(String(x ?? '').replace(/[^0-9.-]/g, ''));
 
-export function conditionHolds(c: Condition, q: any): boolean {
-  const v = fieldValue(q, c.field);
+const isDate = (x: any) => /^\d{4}-\d{2}-\d{2}/.test(String(x ?? ''));
+
+export function conditionHolds(c: Condition, q: any, ev?: PlatformEvent | null): boolean {
+  const v = fieldValue(q, c.field, ev);
   const s = String(v ?? '').trim().toLowerCase();
   const want = String(c.value ?? '').trim().toLowerCase();
+  // dates (quote date, follow-up date) compare as dates: "is after 2026-12-01"
+  if (isDate(c.value) && ['gt', 'gte', 'lt', 'lte'].includes(c.op)) {
+    if (!isDate(v)) return false;
+    const a = String(v).slice(0, 10), b = String(c.value).slice(0, 10);
+    return c.op === 'gt' ? a > b : c.op === 'gte' ? a >= b : c.op === 'lt' ? a < b : a <= b;
+  }
   switch (c.op) {
     case 'eq': return s === want;
     case 'neq': return s !== want;
@@ -187,6 +215,10 @@ function varsFor(q: any, ev: PlatformEvent | null, wfName: string, extra: Vars =
     from: String(ev?.data?.from || ev?.data?.sender || ''),
     subject: String(ev?.data?.subject || ''),
     workflow: wfName,
+    // what another system sent (webhook.in) or the numbers that set it off (stats), by name
+    ...(ev?.type === 'webhook.in' || ev?.type === 'stats.threshold'
+      ? Object.fromEntries(Object.entries(ev.data || {}).filter(([k, v]) => /^\w{1,40}$/.test(k) && v != null && typeof v !== 'object').map(([k, v]) => [k, String(v).slice(0, 1000)]))
+      : {}),
     ...extra,
   };
 }
@@ -224,6 +256,23 @@ export function validateWorkflow(w: any, env: ValidationEnv = {}): WorkflowData 
     if (!(days >= 1 && days <= 365)) throw new Error('Quiet for how many days? Use a number from 1 to 365.');
     trigger.days = days;
   }
+  if (t.type === 'schedule.weekly') {
+    const wd = Math.round(Number(t.weekday ?? 1));
+    if (!(wd >= 0 && wd <= 6)) throw new Error('Pick the day of the week it runs.');
+    trigger.weekday = wd;
+  }
+  if (t.type === 'schedule.monthly') {
+    const day = Math.round(Number(t.day ?? 1));
+    if (!(day >= 1 && day <= 28)) throw new Error('Pick a day of the month from 1 to 28 (every month has those).');
+    trigger.day = day;
+  }
+  if (t.type === 'stats.threshold') {
+    if (!STAT_METRICS.some((m) => m.key === t.metric)) throw new Error(`Pick which number to watch: ${STAT_METRICS.map((m) => m.label).join(', ')}.`);
+    if (!['gt', 'gte', 'lt', 'lte'].includes(t.op)) throw new Error('Pick over, at least, under or at most.');
+    const v = num(t.value);
+    if (!Number.isFinite(v)) throw new Error('Give the line as a number.');
+    Object.assign(trigger, { metric: t.metric, op: t.op, value: v });
+  }
   if (t.type === 'log.added' && t.module) {
     const m = env.logModules?.find((l) => eqi(l.title, t.module));
     if (env.logModules && !m) throw new Error(`There is no log module "${t.module}".`);
@@ -235,8 +284,9 @@ export function validateWorkflow(w: any, env: ValidationEnv = {}): WorkflowData 
     if (!OPS.has(c.op)) throw new Error(`Condition ${i + 1}: "${c.op}" is not a comparison.`);
     const op = OP_OPTIONS.find((o) => o.op === c.op)!;
     if (op.needsValue && (c.value == null || String(c.value).trim() === '')) throw new Error(`Condition ${i + 1} needs a value.`);
-    if (op.numeric && !Number.isFinite(num(c.value))) throw new Error(`Condition ${i + 1} compares numbers: "${c.value}" is not one.`);
-    return { field: String(c.field), op: c.op, ...(op.needsValue ? { value: op.numeric ? num(c.value) : c.value } : {}) };
+    const date = isDate(c.value);
+    if (op.numeric && !date && !Number.isFinite(num(c.value))) throw new Error(`Condition ${i + 1} compares numbers: "${c.value}" is not one.`);
+    return { field: String(c.field), op: c.op, ...(op.needsValue ? { value: op.numeric && !date ? num(c.value) : c.value } : {}) };
   });
 
   const acts = Array.isArray(w.actions) ? w.actions : [];
@@ -286,6 +336,18 @@ export function validateWorkflow(w: any, env: ValidationEnv = {}): WorkflowData 
         break;
       }
       case 'send_quote_link': break;
+      case 'http_request': {
+        need('url', 'a web address');
+        const u = safeUrl(p.url);
+        if (!u) throw new Error(`${n}: use a public https address (not a local or private one).`);
+        p.url = u;
+        p.method = ['GET', 'POST', 'PUT', 'PATCH'].includes(String(p.method || 'POST').toUpperCase()) ? String(p.method || 'POST').toUpperCase() : 'POST';
+        break;
+      }
+      case 'ai_reply': break;
+      case 'ai_summary': p.to = p.to || 'note'; break;
+      case 'ai_tag': need('rules', 'the rule the AI should follow, e.g. "red if over 5 lakh, green if a repeat client"'); break;
+      case 'stats_report': p.to = p.to || 'managers'; break;
       case 'slack': case 'webhook': need('text', 'a message'); break;
     }
     const approval = APPROVABLE.has(a.type) ? !!a.approval : false;
@@ -386,7 +448,7 @@ type RunEnv = {
 };
 
 async function runStep(a: WorkflowAction, env: RunEnv): Promise<StepOut> {
-  const { tenantId, rec, q, vars, dry } = env;
+  const { tenantId, rec, q, vars, dry, ev } = env;
   const w = rec.data, name = rec.title, p = a.params || {};
   const step = (outcome: StepOut['outcome'], detail: string): StepOut => ({ action: a.type, outcome, detail });
   const meta = ACTION_OPTIONS.find((x) => x.type === a.type);
@@ -507,6 +569,79 @@ async function runStep(a: WorkflowAction, env: RunEnv): Promise<StepOut> {
         const owner = await resolveMember(tenantId, 'owner', q, w);
         return await doOrQueue('send_email', { to, subject, body: `${intro}\n\n${link}\n\nRegards`, quote_qn: qn || null }, !!a.approval, `send ${to} the link to ${qn}`, owner);
       }
+      case 'http_request': {
+        const target = safeUrl(p.url);
+        if (!target) return step('failed', 'That web address is not allowed (https only, no local or private addresses).');
+        const body = p.method === 'GET' ? undefined : render(p.body || '{"qn":"{{qn}}","client":"{{client}}","amount":"{{amount}}","status":"{{status}}"}', vars);
+        if (dry) return step('done', `Would ${p.method} ${target}${body ? ` with ${body.slice(0, 80)}` : ''}.`);
+        let json = false; try { if (body) { JSON.parse(body); json = true; } } catch { /* plain text */ }
+        try {
+          const res = await fetch(target, { method: p.method, headers: { 'Content-Type': json ? 'application/json' : 'text/plain', 'User-Agent': 'Bloomgard-Automations/1' }, body, signal: AbortSignal.timeout(10_000), redirect: 'error' });
+          return step(res.ok ? 'done' : 'failed', `${p.method} ${new URL(target).host} answered ${res.status}.`);
+        } catch (e: any) { return step('failed', `${new URL(target).host} did not answer: ${e?.message || 'error'}.`); }
+      }
+      case 'ai_summary': {
+        if (dry) return step('done', `Would have the AI summarise ${q ? qn : 'the email'} ${p.to === 'notify' || !q ? 'for the managers' : 'as a team note'}.`);
+        const about = q ? await quoteBrief(tenantId, q) : `Email from ${vars.from}\nSubject: ${vars.subject}\n\n${String(ev.data?.body || '').slice(0, 3000)}`;
+        const text = await askAI(`Summarise this for a sales team in 2 to 4 short lines: who, what they want, what is open, and the one next step. ${p.instructions ? `Also: ${p.instructions}` : ''}\n\n${about}`, 400);
+        if (!text) return step('failed', 'The AI did not answer (check the AI account balance).');
+        if (q && p.to !== 'notify') {
+          const ctx = await env.ctx();
+          await scoped(() => addComment(tenantId, { quote_id: q.id, body: `AI summary: ${text}`, author_id: ctx.userId, author_email: ctx.email, author_name: label, qn } as any));
+          return step('done', `Added an AI summary to ${qn}.`);
+        }
+        await notify(tenantId, 'managers', { title: `AI summary: ${vars.subject || qn || name}`.slice(0, 120), body: text, link: q ? { view: 'pipeline', quote_id: q.id } : { view: 'inbox' }, from_email: null });
+        return step('done', 'Sent the managers an AI summary.');
+      }
+      case 'ai_tag': {
+        if (dry) return step('done', `Would have the AI pick ${qn}'s colour by the rule "${String(p.rules).slice(0, 80)}".`);
+        const answer = await askAI(`Pick one colour tag for this quote by the rule below. Answer with only one word: ${TAGS.join(', ')}.\nRule: ${p.rules}\n\n${await quoteBrief(tenantId, q)}`, 10);
+        const color = toTag(String(answer || '').match(/[a-z]+/i)?.[0]);
+        if (!color) return step('failed', 'The AI did not pick a colour (check the AI account balance).');
+        const { data: cur } = await db.from('quotations').select('custom_fields').eq('id', q.id).eq('tenant_id', tenantId).maybeSingle();
+        await db.from('quotations').update({ custom_fields: { ...(cur?.custom_fields || {}), color_tag: color } }).eq('id', q.id).eq('tenant_id', tenantId);
+        q.custom_fields = { ...(q.custom_fields || {}), color_tag: color }; vars.tag = color;
+        return step('done', `The AI tagged ${qn} ${color}.`);
+      }
+      case 'ai_reply': {
+        // a reply to the email that set this off (or, on a quote, to its client), drafted by the AI from the
+        // conversation, the company's datasheets and how its owner writes
+        const to = ev.type === 'email.received' ? (String(vars.from).match(/[^\s<>"']+@[^\s<>"']+/)?.[0] || '') : (facts(q)?.client_email || '');
+        if (!to) return step('failed', 'There is nobody to reply to.');
+        if (dry) return step(a.approval ? 'queued' : 'done', `Would have the AI ${a.approval ? 'draft' : 'send'} a reply to ${to}${p.datasheet ? ` using "${p.datasheet}"` : ''}${a.approval ? ' and put it on the OK list' : ''}.`);
+        const emailText = ev.type === 'email.received' ? `Subject: ${vars.subject}\n\n${String(ev.data?.body || '').slice(0, 4000)}` : (q ? await quoteBrief(tenantId, q) : '');
+        const { sheetsFor, findSheet, sheetRows } = await import('@/lib/datasheets');
+        let data = await sheetsFor(tenantId, emailText).catch(() => '');
+        if (p.datasheet) {
+          const sh = await findSheet(tenantId, p.datasheet);
+          if (sh) {
+            const words = emailText.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3).slice(0, 40);
+            const { rows } = await sheetRows(tenantId, sh.tab_type, { limit: 1000 });
+            const score = (r: Record<string, string>) => words.filter((w) => Object.values(r).join(' ').toLowerCase().includes(w)).length;
+            data = `DATASHEET "${sh.name}":\n${[...rows].sort((x, y) => score(y) - score(x)).slice(0, 120).map((r) => Object.entries(r).map(([k, v]) => `${k}: ${v}`).join('; ')).join('\n')}\n\n${data}`;
+          }
+        }
+        const ownerEmail = q?.created_by_email || w.created_by || null;
+        const style = ownerEmail ? await (await import('@/lib/mail/style')).writingStyle(tenantId, ownerEmail).catch(() => '') : '';
+        const { data: tenant } = await db.from('tenants').select('company_name').eq('id', tenantId).maybeSingle();
+        const body = await askAI(`Write a reply email on behalf of ${tenant?.company_name || 'the company'} to the client message below. Use only facts from the company data and the message; if something is not there, say you will confirm it. No placeholders like [Name]. At most 150 words. Output only the email body.
+${p.instructions ? `Instructions: ${p.instructions}\n` : ''}
+${data ? `COMPANY DATA\n${data}\n` : ''}${style ? `${style}\n` : ''}
+CLIENT MESSAGE
+${emailText}`, 900);
+        if (!body) return step('failed', 'The AI did not write a reply (check the AI account balance).');
+        const subject = ev.type === 'email.received' ? (/^re:/i.test(vars.subject) ? vars.subject : `Re: ${vars.subject || 'your enquiry'}`) : `Re: ${qn}`;
+        return await doOrQueue('send_email', { to, subject, body, quote_qn: qn || null }, !!a.approval, `reply to ${to}`, q ? await resolveMember(tenantId, 'owner', q, w) : null);
+      }
+      case 'stats_report': {
+        const m = await metrics(tenantId);
+        const text = `Pipeline ${inr(m.pipeline)} across ${m.open_quotes} open quotes · ${m.quiet_quotes} quiet for 5+ days · ${m.created_week} new this week · won this month: ${m.won_month} (${inr(m.won_value_month)}) · ${m.unread_emails} unread emails · ${m.new_leads} new leads`;
+        if (dry) return step('done', `Would send: ${text}.`);
+        if (p.to === 'slack') { const out = await sendPluginMessage(tenantId, 'slack', { text, event: env.ev, data: { workflow: name, metrics: m } }); return step(out.ok ? 'done' : 'failed', out.detail); }
+        const to = !p.to || p.to === 'managers' ? 'managers' : String(p.to).split(',').map((x: string) => x.trim()).filter(Boolean);
+        const n = await notify(tenantId, to as any, { title: render(p.title || 'Your numbers today', vars), body: text, link: { view: 'home' }, from_email: null });
+        return step(n ? 'done' : 'skipped', n ? `Sent the numbers to ${n} ${n === 1 ? 'person' : 'people'}.` : 'Nobody matched to send them to.');
+      }
       case 'slack':
       case 'webhook': {
         const text = render(p.text, vars);
@@ -522,13 +657,78 @@ async function runStep(a: WorkflowAction, env: RunEnv): Promise<StepOut> {
   }
 }
 
+/* ------------------------------------------------------------------ helpers for the newer steps */
+
+/** A public https address, or null: no local, private or link-local hosts (an automation must not reach inside). */
+export function safeUrl(raw: any): string | null {
+  try {
+    const u = new URL(String(raw || '').trim());
+    if (u.protocol !== 'https:') return null;
+    const h = u.hostname.toLowerCase();
+    if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.localhost') || h === '0.0.0.0' || h.startsWith('[')) return null;
+    const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+    if (m) {
+      const [a, b] = [Number(m[1]), Number(m[2])];
+      if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return null;
+    }
+    return u.toString();
+  } catch { return null; }
+}
+
+async function askAI(prompt: string, maxTokens: number) {
+  const key = process.env.OPENROUTER_API_KEY;
+  if (!key) return '';
+  try {
+    const { FAST_MODEL } = await import('@/lib/ai/models');
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: FAST_MODEL, max_tokens: maxTokens, temperature: 0.2, messages: [{ role: 'user', content: prompt }] }),
+      signal: AbortSignal.timeout(25_000),
+    });
+    if (!res.ok) return '';
+    return String((await res.json())?.choices?.[0]?.message?.content || '').trim();
+  } catch { return ''; }
+}
+
+/** A quote in a few lines, for the AI steps. */
+async function quoteBrief(tenantId: string, q: any) {
+  const f = facts(q)!;
+  const { data: full } = await db.from('quotations').select('quotation_items(item_code, item_name, quantity, uom, item_rate), conv:custom_metadata->agent_conversations').eq('id', q.id).eq('tenant_id', tenantId).maybeSingle();
+  const items = ((full as any)?.quotation_items || []).slice(0, 15).map((i: any) => `${i.quantity} ${i.uom || ''} ${i.item_name || i.item_code} @ ${i.item_rate}`).join('; ');
+  const conv = (Array.isArray((full as any)?.conv) ? (full as any).conv : []).slice(-4).map((m: any) => `${m.role === 'client' ? 'Client' : 'Us'}: ${String(m.content || '').slice(0, 400)}`).join('\n');
+  return `Quote ${f.qn} · ${f.client} · stage ${f.status} · ${inr(f.amount)} · ${f.days_quiet} days quiet · from ${f.source}${f.reference ? ` (ref ${f.reference})` : ''}\nItems: ${items || 'none'}${conv ? `\nConversation:\n${conv}` : ''}`;
+}
+
+/** The numbers automations can watch and report. */
+export async function metrics(tenantId: string): Promise<Record<StatMetric, number>> {
+  const quotes = await loadQuotes(tenantId, { limit: 3000 });
+  const open = quotes.filter(isOpen);
+  const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+  const won = quotes.filter((q) => /^(approved|won|accepted|po received|order received|confirmed)$/i.test(String(q.status || '')) && new Date(q.last_contact_date || q.date || q.created_at).getTime() >= monthStart.getTime());
+  const [{ count: unread }, leads] = await Promise.all([
+    db.from('inbound_emails').select('id', { count: 'exact', head: true }).eq('tenant_id', tenantId).eq('is_read', false).eq('is_deleted', false),
+    listRecs<any>(tenantId, 'lead', { match: { status: 'new' }, limit: 1000 }),
+  ]);
+  return {
+    pipeline: Math.round(open.reduce((a, q) => a + quoteValue(q), 0)),
+    open_quotes: open.length,
+    quiet_quotes: open.filter((q) => facts(q)!.days_quiet >= 5).length,
+    created_week: quotes.filter((q) => Date.now() - new Date(q.created_at).getTime() <= 7 * 864e5).length,
+    won_month: won.length,
+    won_value_month: Math.round(won.reduce((a, q) => a + quoteValue(q), 0)),
+    unread_emails: unread || 0,
+    new_leads: leads.filter((l) => l.data.kind === 'enquiry').length,
+  };
+}
+
 /* ------------------------------------------------------------------ running */
 
 async function runOne(rec: Rec<WorkflowData>, ev: PlatformEvent, q: any, o: { dry?: boolean; depth: number; chain: string[]; extraVars?: Vars }): Promise<WorkflowRunData> {
   const w = rec.data;
   const base: WorkflowRunData = { workflow_id: rec.id, workflow_name: rec.title, event: ev.type, quote_id: q?.id || null, qn: q?.qn_number || null, outcome: 'skipped', steps: [], dry_run: !!o.dry };
-  if ((w.conditions || []).length && !q) return { ...base, steps: [{ action: w.actions[0]?.type, outcome: 'skipped', detail: 'Its conditions need a quote, and this event has none.' }] };
-  const failed = (w.conditions || []).find((c) => !conditionHolds(c, q));
+  const needQuote = (w.conditions || []).some((c) => !QUOTE_FREE_FIELDS.has(c.field));
+  if (needQuote && !q) return { ...base, steps: [{ action: w.actions[0]?.type, outcome: 'skipped', detail: 'Its conditions need a quote, and this event has none.' }] };
+  const failed = (w.conditions || []).find((c) => !conditionHolds(c, q, ev));
   if (failed) return base; // not a match: not recorded as a run
 
   let ctxP: Promise<AgentCtx> | null = null;
@@ -568,7 +768,8 @@ export async function runWorkflowsForEvent(ev: PlatformEvent): Promise<number> {
   const depth = Math.max(ev.depth || 0, scope?.depth || 0);
   const chain = [...new Set([...(ev.chain || []), ...(scope?.chain || [])])];
   if (depth > MAX_DEPTH) return 0;
-  const flows = (await enabledWorkflows(ev.tenantId)).filter((r) => !chain.includes(r.id) && triggerMatches(r.data.trigger, ev));
+  const flows = (await enabledWorkflows(ev.tenantId)).filter((r) => !chain.includes(r.id) && triggerMatches(r.data.trigger, ev)
+    && (ev.type !== 'webhook.in' || ev.data?.workflow_id === r.id));
   if (!flows.length) return 0;
   const q = await loadQuote(ev.tenantId, ev.quoteId);
   let ran = 0;
@@ -673,7 +874,7 @@ export async function runScheduled(o: { tenantId?: string } = {}) {
   const summary = { tenants: 0, workflows: 0, runs: 0, errors: [] as string[] };
   for (const tenantId of tenantIds) {
     try {
-      const flows = (await enabledWorkflows(tenantId)).filter((r) => ['quote.quiet', 'quote.due', 'schedule.daily'].includes(r.data.trigger.type));
+      const flows = (await enabledWorkflows(tenantId)).filter((r) => ['quote.quiet', 'quote.due', 'schedule.daily', 'schedule.weekly', 'schedule.monthly', 'stats.threshold'].includes(r.data.trigger.type));
       if (!flows.length) continue;
       summary.tenants++;
       let quotes: any[] | null = null;
@@ -681,8 +882,26 @@ export async function runScheduled(o: { tenantId?: string } = {}) {
       for (const rec of flows) {
         summary.workflows++;
         const t = rec.data.trigger;
+        const ranToday = !!rec.data.last_run_at && Date.now() - new Date(rec.data.last_run_at).getTime() < 20 * 3600 * 1000;
+        if (t.type === 'schedule.weekly' || t.type === 'schedule.monthly') {
+          const now = istParts();
+          if (ranToday || (t.type === 'schedule.weekly' ? now.weekday !== (t.weekday ?? 1) : now.day !== (t.day || 1))) continue;
+          await runOne(rec, { type: t.type, tenantId }, null, { depth: 0, chain: [], extraVars: await digestVars(tenantId) });
+          summary.runs++;
+          continue;
+        }
+        if (t.type === 'stats.threshold') {
+          if (ranToday) continue;
+          const m = await metrics(tenantId);
+          const v = m[t.metric as StatMetric] ?? 0, line = Number(t.value || 0);
+          const holds = t.op === 'gt' ? v > line : t.op === 'gte' ? v >= line : t.op === 'lt' ? v < line : v <= line;
+          if (!holds) continue;
+          await runOne(rec, { type: 'stats.threshold', tenantId, data: { metric: t.metric, value: v, line } }, null, { depth: 0, chain: [], extraVars: await digestVars(tenantId) });
+          summary.runs++;
+          continue;
+        }
         if (t.type === 'schedule.daily') {
-          if (rec.data.last_run_at && Date.now() - new Date(rec.data.last_run_at).getTime() < 20 * 3600 * 1000) continue;
+          if (ranToday) continue;
           await runOne(rec, { type: 'schedule.daily', tenantId }, null, { depth: 0, chain: [], extraVars: await digestVars(tenantId) });
           summary.runs++;
           continue;

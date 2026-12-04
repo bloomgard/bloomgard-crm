@@ -130,3 +130,11 @@
   .rowActions { width: 100%; justify-content: flex-end; }
   .bar { flex-wrap: wrap; }
 }
+
+.describe { display: grid; gap: 6px; padding: 12px 14px; border-radius: 12px; border: 1px dashed color-mix(in srgb, var(--neelam) 40%, var(--color-gray-200)); background: color-mix(in srgb, var(--neelam) 3%, var(--color-white)); }
+.describe > label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--color-gray-900); }
+.describe > label svg { width: 14px; height: 14px; color: var(--sindoor); }
+.describeRow { display: flex; gap: 8px; align-items: flex-end; }
+.describeRow textarea { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--color-gray-200); background: var(--color-white); font-size: 13.5px; line-height: 1.5; color: var(--color-gray-900); outline: none; resize: vertical; }
+.describeRow textarea:focus { border-color: var(--neelam); }
+.describe code, .hint code { font-size: 11.5px; background: var(--color-gray-100); padding: 1px 5px; border-radius: 5px; word-break: break-all; }

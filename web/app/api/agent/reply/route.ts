@@ -86,8 +86,8 @@ export async function POST(request: Request) {
       text: message,
       log: {
         tenantId, sentBy: agent?.email || g.ctx?.email || null, source: 'followup' as const, quoteId: quote.id, qn: quote.qn_number,
-        // sent exactly as the AI drafted it: not a sample of how this person writes
-        aiDrafted: !!body.aiDrafted,
+        // what the AI offered: sent unchanged it is not this person's writing; changed, it shows what they prefer
+        draft: typeof body.draft === 'string' ? body.draft : null,
       },
     };
 

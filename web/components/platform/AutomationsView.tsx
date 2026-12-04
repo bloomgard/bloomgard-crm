@@ -4,13 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Play, Plus, Sparkles, Trash2, X, ArrowUp, ArrowDown, FlaskConical, Pencil } from "lucide-react";
 import { api } from "@/lib/platform/client";
 import {
-  ACTION_OPTIONS, APPROVABLE, BASE_FIELDS, CLIENT_FACING, OP_OPTIONS, PLACEHOLDERS, TRIGGER_OPTIONS,
-  WORKFLOW_TEMPLATES, describeWorkflow, inr,
+  ACTION_GROUPS, ACTION_OPTIONS, APPROVABLE, BASE_FIELDS, CLIENT_FACING, OP_OPTIONS, PLACEHOLDERS, STAT_METRICS, TRIGGER_GROUPS, TRIGGER_OPTIONS,
+  WEEKDAYS, WORKFLOW_TEMPLATES, describeWorkflow, inr, type FieldDef,
 } from "@/lib/platform/workflowTemplates";
 import type { ActionType, Condition, TriggerType, WorkflowAction, WorkflowData } from "@/lib/platform/types";
 import s from "./AutomationsView.module.css";
 import TagPicker from "./TagPicker";
-import { toTag } from "@/lib/tags";
+import { TAGS, TAG_STYLE, toTag } from "@/lib/tags";
 
 type Props = {
   isManager: boolean;
@@ -27,6 +27,9 @@ type Meta = {
   members: Array<{ id: string; email: string; full_name: string | null; role: string }>;
   plugins: string[];
   canEdit: boolean;
+  clients?: string[];
+  datasheets?: string[];
+  products?: Array<{ code: string; name: string }>;
 };
 type Step = { action: ActionType; outcome: string; detail: string };
 type Run = { id: string; created_at: string; workflow_id: string; workflow_name: string; qn?: string | null; quote_id?: string | null; outcome: string; steps: Step[] };
@@ -44,6 +47,29 @@ const ago = (iso?: string | null) => {
   return d === 1 ? "yesterday" : `${d} days ago`;
 };
 
+/** The comparisons that make sense for a kind of field, with words to match. */
+function opsFor(def: FieldDef): Array<[Condition["op"], string]> {
+  if (def.type === "date") return [["gt", "is after"], ["lt", "is before"], ["gte", "is on or after"], ["lte", "is on or before"], ["eq", "is on"], ["empty", "is not set"], ["not_empty", "is set"]];
+  if (def.type === "number") return [["gt", "is over"], ["gte", "is at least"], ["lt", "is under"], ["lte", "is at most"], ["eq", "is exactly"]];
+  if (def.type === "select") return [["eq", "is"], ["neq", "is not"], ["in", "is one of"]];
+  if (def.source === "products") return [["contains", "includes"], ["not_contains", "does not include"]];
+  return [["contains", "contains"], ["eq", "is"], ["neq", "is not"], ["not_contains", "does not contain"], ["empty", "is empty"], ["not_empty", "is not empty"], ["in", "is one of"]];
+}
+
+/** Dropdown choices for a field, from this workspace's own data. */
+function choicesFor(def: FieldDef, meta: Meta): Array<[string, string]> | null {
+  switch (def.source) {
+    case "stages": return meta.statuses.map((x) => [x, x]);
+    case "members": return meta.members.map((m) => [m.email, m.full_name ? `${m.full_name} (${m.email})` : m.email]);
+    case "tags": return TAGS.map((t) => [t, TAG_STYLE[t].label]);
+    case "sources": return [["website", "The website (Inbound API)"], ["email", "An email"], ["manual", "Made in the app"], ["lead", "A lead"]];
+    case "weekdays": return WEEKDAYS.map((d) => [d, d]);
+    case "clients": return (meta.clients || []).map((c) => [c, c]);
+    case "products": return (meta.products || []).flatMap((p) => [[p.code, `${p.code} · ${p.name}`]]);
+    default: return null;
+  }
+}
+
 const blankAction = (type: ActionType): WorkflowAction => {
   switch (type) {
     case "change_status": return { type, params: { status: "", comment: "" } };
@@ -56,6 +82,11 @@ const blankAction = (type: ActionType): WorkflowAction => {
     case "add_note": return { type, params: { body: "" } };
     case "set_tag": return { type, params: { color: "blue" } };
     case "send_quote_link": return { type, params: { subject: "Your quotation {{qn}}", message: "" }, approval: false };
+    case "http_request": return { type, params: { url: "", method: "POST", body: '{"qn":"{{qn}}","client":"{{client}}","amount":"{{amount}}"}' } };
+    case "ai_reply": return { type, params: { datasheet: "", instructions: "" }, approval: false };
+    case "ai_summary": return { type, params: { to: "note", instructions: "" } };
+    case "ai_tag": return { type, params: { rules: "" } };
+    case "stats_report": return { type, params: { to: "managers", title: "Your numbers today" } };
     case "slack": case "webhook": return { type, params: { text: "" } };
     default: return { type, params: {} };
   }
@@ -154,8 +185,8 @@ export default function AutomationsView({ isManager, onOpenQuote, onAskAI }: Pro
   return (
     <div className={s.wrap}>
       <p className={s.intro}>
-        Rules that run on their own: when something happens to a quote, check a condition, then act. Anything that would reach a client
-        waits on the OK list for a person to approve it.
+        Rules that run on their own: when something happens (a quote, an email, a date, an order from your website, a number crossing a line), check conditions, then act.
+        Once on, they act without asking; a step set to wait for an OK goes to the OK list first.
       </p>
 
       {notice && <p className={s.notice} role="status">{notice}</p>}
@@ -256,8 +287,28 @@ function Builder(p: {
 }) {
   const { draft, meta } = p;
   const t = draft.trigger;
-  const fields = [...BASE_FIELDS.map((f) => ({ key: f.key, label: f.label })), ...meta.fields.map((f) => ({ key: f.key, label: f.label }))];
-  const setTrigger = (type: TriggerType) => p.onPatch({ trigger: type === "quote.quiet" ? { type, days: t.days || 5 } : { type } });
+  const fieldDefs: FieldDef[] = [...BASE_FIELDS, ...meta.fields.map((f) => ({ key: f.key, label: f.label, type: (f.type === "number" ? "number" : f.type === "date" ? "date" : "text") as FieldDef["type"], group: "Quote form" }))];
+  const defOf = (key: string) => fieldDefs.find((f) => f.key === key) || { key, label: key, type: "text" as const, group: "Quote form" };
+  const groups = [...new Set(fieldDefs.map((f) => f.group))];
+  const setTrigger = (type: TriggerType) => p.onPatch({
+    trigger: type === "quote.quiet" ? { type, days: t.days || 5 } : type === "schedule.weekly" ? { type, weekday: 1 } : type === "schedule.monthly" ? { type, day: 1 }
+      : type === "stats.threshold" ? { type, metric: "quiet_quotes", op: "gt", value: 5 } : { type },
+  });
+  const setCond = (i: number, patch: Partial<Condition>) => p.onPatch({ conditions: draft.conditions.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+  const [describe, setDescribe] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  const [aiNote, setAiNote] = useState("");
+  const buildFromWords = async () => {
+    if (describe.trim().length < 8) return;
+    setDrafting(true); setAiNote("");
+    try {
+      const r = await api<{ name: string; workflow: WorkflowData; notes: string }>("/api/workflows/from-text", { json: { text: describe } });
+      p.onPatch({ name: draft.name && draft.id ? draft.name : r.name, trigger: r.workflow.trigger, conditions: r.workflow.conditions || [], actions: r.workflow.actions || [] });
+      setAiNote(r.notes ? `Built from your description. ${r.notes} Check it, then save.` : "Built from your description. Check it, then save.");
+    } catch (e: any) { setAiNote(e.message); }
+    finally { setDrafting(false); }
+  };
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
 
   return (
     <section className={s.builder} aria-label={draft.id ? `Edit ${draft.name}` : "New automation"}>
@@ -270,13 +321,28 @@ function Builder(p: {
       </div>
       <p className={s.sentence} aria-live="polite">{p.sentence}</p>
 
+      <div className={s.describe}>
+        <label htmlFor="wf-describe"><Sparkles aria-hidden /> Describe it, and Bloomgard AI fills in the form</label>
+        <div className={s.describeRow}>
+          <textarea id="wf-describe" rows={2} value={describe} onChange={(e) => setDescribe(e.target.value)}
+            placeholder="e.g. When an order comes in from the website for more than ₹1,00,000, tag it red, give the owner a task to call the customer, and post it to Slack"
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) buildFromWords(); }} />
+          <button type="button" className={s.primary} onClick={buildFromWords} disabled={drafting || describe.trim().length < 8}>{drafting ? "Building…" : "Build it"}</button>
+        </div>
+        {aiNote && <p className={s.hint} role="status">{aiNote}</p>}
+      </div>
+
       <div className={s.block}>
         <h4><span>When</span></h4>
         <div className={s.line}>
           <label className={s.field}>
             <span className="sr-only">Trigger</span>
             <select value={t.type} onChange={(e) => setTrigger(e.target.value as TriggerType)}>
-              {TRIGGER_OPTIONS.map((o) => <option key={o.type} value={o.type}>{o.label}</option>)}
+              {TRIGGER_GROUPS.map((g) => (
+                <optgroup key={g} label={g}>
+                  {TRIGGER_OPTIONS.filter((o) => o.group === g).map((o) => <option key={o.type} value={o.type}>{o.label}</option>)}
+                </optgroup>
+              ))}
             </select>
           </label>
           {t.type === "quote.quiet" && (
@@ -304,6 +370,53 @@ function Builder(p: {
               </label>
             </>
           )}
+          {t.type === "schedule.weekly" && (
+            <label className={s.field}>
+              <span>on</span>
+              <select value={t.weekday ?? 1} onChange={(e) => p.onPatch({ trigger: { ...t, weekday: Number(e.target.value) } })} aria-label="Day of the week">
+                {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
+              </select>
+              <span>at 9 in the morning</span>
+            </label>
+          )}
+          {t.type === "schedule.monthly" && (
+            <label className={s.field}>
+              <span>on day</span>
+              <select value={t.day ?? 1} onChange={(e) => p.onPatch({ trigger: { ...t, day: Number(e.target.value) } })} aria-label="Day of the month">
+                {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d}</option>)}
+              </select>
+              <span>at 9 in the morning</span>
+            </label>
+          )}
+          {t.type === "stats.threshold" && (
+            <>
+              <label className={s.field}>
+                <span className="sr-only">Number</span>
+                <select value={t.metric || "quiet_quotes"} onChange={(e) => p.onPatch({ trigger: { ...t, metric: e.target.value as any } })} aria-label="Which number">
+                  {STAT_METRICS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+                </select>
+              </label>
+              <label className={s.field}>
+                <span className="sr-only">Comparison</span>
+                <select value={t.op || "gt"} onChange={(e) => p.onPatch({ trigger: { ...t, op: e.target.value as any } })} aria-label="Comparison">
+                  <option value="gt">goes over</option><option value="gte">reaches</option><option value="lt">drops below</option><option value="lte">is at most</option>
+                </select>
+              </label>
+              <label className={s.field}>
+                <span className="sr-only">Line</span>
+                <input type="number" value={t.value ?? 0} onChange={(e) => p.onPatch({ trigger: { ...t, value: Number(e.target.value) } })} aria-label="Line" className={s.short} />
+                {STAT_METRICS.find((m) => m.key === t.metric)?.money && <small className={s.hint}>{inr(t.value || 0)}</small>}
+              </label>
+            </>
+          )}
+          {t.type === "webhook.in" && (
+            <p className={s.hint}>
+              {draft.id
+                ? <>Other systems start it with <code>POST {origin}/api/public/automations/{draft.id}</code> and your Inbound API token (Settings → Plugins). Fields in the JSON they send can be used as {"{{field}}"}; a <code>qn</code> makes it about that quote.</>
+                : "Save it first to get the address other systems call."}
+            </p>
+          )}
+          {t.type === "api.received" && <p className={s.hint}>Orders and enquiries your website or another system sends through the Inbound API (Settings → Plugins).</p>}
           {t.type === "log.added" && (
             <label className={s.field}>
               <span>in</span>
@@ -319,41 +432,53 @@ function Builder(p: {
       <div className={s.block}>
         <h4><span>Only if</span><small>optional</small></h4>
         {draft.conditions.map((c, i) => {
+          const def = defOf(c.field);
+          const ops = opsFor(def);
           const op = OP_OPTIONS.find((o) => o.op === c.op);
+          const setValue = (v: any) => setCond(i, { value: v });
+          const choices = choicesFor(def, meta);
+          const listId = `wf-c${i}-list`;
           return (
             <div className={s.line} key={i}>
               <label className={s.field}>
                 <span className="sr-only">Condition {i + 1} field</span>
-                <select value={c.field} onChange={(e) => p.onPatch({ conditions: draft.conditions.map((x, j) => (j === i ? { ...x, field: e.target.value } : x)) })}>
-                  {fields.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+                <select value={c.field} onChange={(e) => { const d = defOf(e.target.value); setCond(i, { field: e.target.value, op: opsFor(d)[0][0], value: "" }); }}>
+                  {groups.map((g) => (
+                    <optgroup key={g} label={g}>
+                      {fieldDefs.filter((f) => f.group === g).map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}
+                    </optgroup>
+                  ))}
                 </select>
               </label>
               <label className={s.field}>
                 <span className="sr-only">Condition {i + 1} comparison</span>
-                <select value={c.op} onChange={(e) => p.onPatch({ conditions: draft.conditions.map((x, j) => (j === i ? { ...x, op: e.target.value as any } : x)) })}>
-                  {OP_OPTIONS.map((o) => <option key={o.op} value={o.op}>{o.label}</option>)}
+                <select value={c.op} onChange={(e) => setCond(i, { op: e.target.value as any })}>
+                  {ops.map(([o, label]) => <option key={o} value={o}>{label}</option>)}
+                  {!ops.some(([o]) => o === c.op) && <option value={c.op}>{OP_OPTIONS.find((o) => o.op === c.op)?.label || c.op}</option>}
                 </select>
               </label>
               {op?.needsValue && (
-                c.field === "status" && (c.op === "eq" || c.op === "neq") ? (
-                  <label className={s.field}>
-                    <span className="sr-only">Condition {i + 1} value</span>
-                    <select value={String(c.value ?? "")} onChange={(e) => p.onPatch({ conditions: draft.conditions.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })}>
-                      <option value="">Choose a stage</option>
-                      {meta.statuses.map((x) => <option key={x} value={x}>{x}</option>)}
+                <label className={s.field}>
+                  <span className="sr-only">Condition {i + 1} value</span>
+                  {def.type === "select" && choices ? (
+                    <select value={String(c.value ?? "")} onChange={(e) => setValue(e.target.value)}>
+                      <option value="">Choose…</option>
+                      {choices.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                     </select>
-                  </label>
-                ) : (
-                  <label className={s.field}>
-                    <span className="sr-only">Condition {i + 1} value</span>
-                    <input
-                      value={String(c.value ?? "")} inputMode={op.numeric ? "decimal" : undefined}
-                      placeholder={op.numeric ? (c.field === "amount" ? "e.g. 100000" : "a number") : c.op === "in" ? "comma, separated" : "value"}
-                      onChange={(e) => p.onPatch({ conditions: draft.conditions.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })}
-                    />
-                    {c.field === "amount" && op.numeric && c.value ? <small className={s.hint}>{inr(c.value)}</small> : null}
-                  </label>
-                )
+                  ) : def.type === "date" ? (
+                    <input type="date" value={String(c.value ?? "")} onChange={(e) => setValue(e.target.value)} />
+                  ) : def.type === "number" ? (
+                    <>
+                      <input inputMode="decimal" value={String(c.value ?? "")} placeholder={c.field === "amount" ? "e.g. 100000" : "a number"} onChange={(e) => setValue(e.target.value)} />
+                      {c.field === "amount" && c.value ? <small className={s.hint}>{inr(c.value)}</small> : null}
+                    </>
+                  ) : (
+                    <>
+                      <input list={choices ? listId : undefined} value={String(c.value ?? "")} placeholder={c.op === "in" ? "comma, separated" : def.source === "products" ? "item code or name" : "value"} onChange={(e) => setValue(e.target.value)} />
+                      {choices && <datalist id={listId}>{choices.map(([v, l]) => <option key={v} value={v}>{l !== v ? l : undefined}</option>)}</datalist>}
+                    </>
+                  )}
+                </label>
               )}
               <button className={s.icon} onClick={() => p.onPatch({ conditions: draft.conditions.filter((_, j) => j !== i) })} aria-label={`Remove condition ${i + 1}`}><X aria-hidden /></button>
             </div>
@@ -372,7 +497,11 @@ function Builder(p: {
                 <label className={s.field}>
                   <span className="sr-only">Step {i + 1}</span>
                   <select value={a.type} onChange={(e) => p.onPatchAction(i, blankAction(e.target.value as ActionType))}>
-                    {ACTION_OPTIONS.map((o) => <option key={o.type} value={o.type} disabled={(o.type === "slack" || o.type === "webhook") && !meta.plugins.includes(o.type)}>{o.label}{(o.type === "slack" || o.type === "webhook") && !meta.plugins.includes(o.type) ? " (turn on in Plugins)" : ""}</option>)}
+                    {ACTION_GROUPS.map((g) => (
+                      <optgroup key={g} label={g}>
+                        {ACTION_OPTIONS.filter((o) => o.group === g).map((o) => <option key={o.type} value={o.type} disabled={(o.type === "slack" || o.type === "webhook") && !meta.plugins.includes(o.type)}>{o.label}{(o.type === "slack" || o.type === "webhook") && !meta.plugins.includes(o.type) ? " (turn on in Plugins)" : ""}</option>)}
+                      </optgroup>
+                    ))}
                   </select>
                 </label>
                 <div className={s.stepTools}>
@@ -392,7 +521,7 @@ function Builder(p: {
           ))}
         </ol>
         <button className={s.add} onClick={() => p.onPatch({ actions: [...draft.actions, blankAction("create_task")] })} disabled={draft.actions.length >= 10}><Plus aria-hidden /> Add a step</button>
-        <p className={s.hint}>Text can use {PLACEHOLDERS.slice(0, 7).join(" ")}. Email triggers add {"{{from}} {{subject}}"}; the morning trigger adds {"{{open_quotes}} {{quiet_quotes}} {{pipeline}}"}.</p>
+        <p className={s.hint}>Text can use {PLACEHOLDERS.slice(0, 7).join(" ")} {"{{tag}} {{reference}}"}. Email triggers add {"{{from}} {{subject}}"}; morning, weekly and monthly triggers add {"{{open_quotes}} {{quiet_quotes}} {{pipeline}}"}; a call from another system adds its own fields by name.</p>
       </div>
 
       <div className={s.bar}>
@@ -562,6 +691,68 @@ function ActionParams({ a, i, meta, onChange }: { a: WorkflowAction; i: number; 
       return (
         <div className={s.params}>
           <div className={s.param}><span>Colour</span><TagPicker value={toTag(pr.color) || "orange"} onChange={(t) => set("color", t)} label={`Colour for step ${i + 1}`} /></div>
+        </div>
+      );
+    case "http_request":
+      return (
+        <div className={s.params}>
+          {text("url", "Web address (https)", "https://api.example.com/orders")}
+          <label className={s.param} htmlFor={id("method")}>
+            <span>Method</span>
+            <select id={id("method")} value={pr.method || "POST"} onChange={(e) => set("method", e.target.value)}>
+              {["POST", "PUT", "PATCH", "GET"].map((m) => <option key={m}>{m}</option>)}
+            </select>
+          </label>
+          {pr.method !== "GET" && text("body", "What to send (JSON or text)", '{"qn":"{{qn}}","amount":"{{amount}}"}', true)}
+          <p className={s.hint}>Public https addresses only. The step shows the answer's status in Recent runs.</p>
+        </div>
+      );
+    case "ai_reply":
+      return (
+        <div className={s.params}>
+          <label className={s.param} htmlFor={id("datasheet")}>
+            <span>Use this datasheet</span>
+            <select id={id("datasheet")} value={pr.datasheet || ""} onChange={(e) => set("datasheet", e.target.value)}>
+              <option value="">Any that applies (by its “use when”)</option>
+              {(meta.datasheets || []).map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+          </label>
+          {text("instructions", "Instructions for the AI", "e.g. Quote prices from the sheet, offer a call, keep it short", true)}
+          <p className={s.hint}>Replies to the email that started it (or, on a quote, to its client), written the way the quote owner writes.</p>
+        </div>
+      );
+    case "ai_summary":
+      return (
+        <div className={s.params}>
+          <label className={s.param} htmlFor={id("to")}>
+            <span>Where it goes</span>
+            <select id={id("to")} value={pr.to || "note"} onChange={(e) => set("to", e.target.value)}>
+              <option value="note">A team note on the quote</option>
+              <option value="notify">A notification to the managers</option>
+            </select>
+          </label>
+          {text("instructions", "Anything to focus on", "e.g. say whether the client sounds ready to order")}
+        </div>
+      );
+    case "ai_tag":
+      return (
+        <div className={s.params}>
+          {text("rules", "The rule", "e.g. red if over ₹5,00,000; green if the client has ordered before; blue for website orders; otherwise orange", true)}
+        </div>
+      );
+    case "stats_report":
+      return (
+        <div className={s.params}>
+          <label className={s.param} htmlFor={id("to")}>
+            <span>Send to</span>
+            <select id={id("to")} value={pr.to || "managers"} onChange={(e) => set("to", e.target.value)}>
+              <option value="managers">The managers</option>
+              {meta.plugins.includes("slack") && <option value="slack">Slack</option>}
+              {meta.members.map((m) => <option key={m.id} value={m.email}>{m.full_name ? `${m.full_name} (${m.email})` : m.email}</option>)}
+            </select>
+          </label>
+          {text("title", "Title", "Your numbers today")}
+          <p className={s.hint}>Pipeline value, open and quiet quotes, new this week, won this month, unread emails and new leads.</p>
         </div>
       );
     case "send_quote_link":

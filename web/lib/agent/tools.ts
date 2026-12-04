@@ -44,6 +44,24 @@ export const TOOLS = [
     query: { type: 'string', description: 'Match any value. Omit for an overview with the first rows.' },
     limit: { type: 'integer' },
   }),
+  fn('list_datasheets', 'The company data: every datasheet (the Products catalogue, Auto-captured, and the company\'s own sheets) with its columns, row count, what it is for, and when you should use it.'),
+  fn('read_datasheet', 'Rows of one datasheet, optionally only those matching words. Use it for facts the company keeps there (price lists, specs, contacts, terms).', {
+    name: { type: 'string', description: 'The datasheet\'s name (list_datasheets).' },
+    query: { type: 'string', description: 'Only rows containing all these words.' },
+    limit: { type: 'integer', description: 'Max rows, default 50, max 300.' },
+  }, ['name']),
+  fn('create_datasheet', 'Prepare a new company datasheet (managers/admins), usually from a spreadsheet the user attached in the chat (upload_id), or from columns and rows you were given. The user must confirm.', {
+    name: { type: 'string' },
+    upload_id: { type: 'string', description: 'From the attached-file note in the conversation.' },
+    columns: { type: 'array', items: { type: 'string' }, description: 'Without upload_id: the column headings. With it: optional, the columns to keep, in order.' },
+    rows: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: 'Without upload_id: the rows.' },
+    description: { type: 'string', description: 'What the sheet holds.' },
+    use_when: { type: 'string', description: 'When you should use it, e.g. "an email asks about steel grades or prices".' },
+  }, ['name']),
+  fn('update_datasheet', 'Prepare a change to a datasheet (managers/admins): rename it, describe it, say when you should use it (e.g. "when replying to emails about pipes, use the Pipe price list"), or turn your access to it on or off. The user must confirm.', {
+    name: { type: 'string', description: 'Current name.' },
+    new_name: { type: 'string' }, description: { type: 'string' }, use_when: { type: 'string' }, ai_access: { type: 'boolean' },
+  }, ['name']),
   fn('get_settings', 'Read this user\'s profile, the workspace email setup (sender, inbound addresses) and the AI behaviour settings.'),
   fn('get_followups', 'Quiet quotes scored hot/warm/cold, plus quotes where the client replied and nobody answered.', {
     min_days: { type: 'integer', description: 'Only quotes untouched for at least this many days (default 0).' },
@@ -127,7 +145,7 @@ export const TOOLS = [
   }, ['workflow']),
   fn('propose_changes', `Draft changes to the workspace in its sandbox. Nothing goes live: the user sees every change and presses Apply (managers/admins for shared changes), and can roll the whole set back later. Use it to build automations, saved quote views, one-click AI skills, AI settings, quote-form changes and data fixes. Batch related changes into one call with one clear summary.
 Change shapes:
-- {type:"workflow.upsert", id?, name, workflow:{enabled, description, trigger:{type: quote.created|quote.status_changed|quote.quiet|quote.due|log.added|email.received|comment.added|schedule.daily|manual, to?, from?, days?, module?}, conditions:[{field: status|amount|client|created_by|days_quiet|qn|tag|source (website|email|manual|lead)|reference|"Section.field_key", op: eq|neq|gt|gte|lt|lte|contains|not_contains|empty|not_empty|in, value}], actions:[{type: change_status{status}|add_log_entry{module, values}|create_task{title, assign_to?: email|"owner", due_in_days?, note?}|notify{to: "managers"|"owner"|email, message}|send_email{to:"client"|email, subject, body}|ai_follow_up{to:"client", instructions?}|assign{to: email}|webhook{message}|slack{message}|add_note{body}|set_tag{color: orange|blue|red|yellow|green|purple|white|black}|send_quote_link{subject?, message?} (emails the client a link to view and accept the quote), params:{...}, approval?:boolean}]}} — once applied, every step runs on its own; a step with approval:true (change_status, add_log_entry, send_email, ai_follow_up) waits on the OK list instead. Text params may use {{client}} {{contact}} {{qn}} {{amount}} {{status}} {{days_quiet}} {{owner}} {{tag}} {{reference}}. Quotes from the website (Inbound API) trigger quote.created with source "website".
+- {type:"workflow.upsert", id?, name, workflow:{enabled, description, trigger:{type: quote.created|quote.status_changed|quote.quiet|quote.due|log.added|email.received|comment.added|schedule.daily|schedule.weekly|schedule.monthly|api.received|webhook.in|stats.threshold|manual, to?, from?, days?, module?, weekday? (0 Sunday-6), day? (1-28), metric? (pipeline|open_quotes|quiet_quotes|created_week|won_month|won_value_month|unread_emails|new_leads), op? (gt|gte|lt|lte), value?}, conditions:[{field: status|amount|client|created_by|days_quiet|qn|tag|source (website|email|manual|lead)|reference|product|items|quote_date|follow_up_date (dates YYYY-MM-DD with gt=after, lt=before)|email_from|email_subject|email_body|weekday|month_day|"Section.field_key", op: eq|neq|gt|gte|lt|lte|contains|not_contains|empty|not_empty|in, value}], actions:[{type: change_status{status}|add_log_entry{module, values}|create_task{title, assign_to?: email|"owner", due_in_days?, note?}|notify{to: "managers"|"owner"|email, message}|send_email{to:"client"|email, subject, body}|ai_follow_up{to:"client", instructions?}|assign{to: email}|webhook{message}|slack{message}|add_note{body}|set_tag{color: orange|blue|red|yellow|green|purple|white|black}|send_quote_link{subject?, message?} (emails the client a link to view and accept the quote)|ai_reply{datasheet?, instructions?} (AI replies to the email or the quote's client using company data)|ai_summary{to: note|notify, instructions?}|ai_tag{rules}|http_request{url: https, method, body?}|stats_report{to: managers|slack|email}, params:{...}, approval?:boolean}]}} — once applied, every step runs on its own; a step with approval:true (change_status, add_log_entry, send_email, ai_follow_up) waits on the OK list instead. Text params may use {{client}} {{contact}} {{qn}} {{amount}} {{status}} {{days_quiet}} {{owner}} {{tag}} {{reference}}. Quotes from the website (Inbound API) trigger quote.created with source "website".
 - {type:"workflow.delete", id}
 - {type:"view.upsert", id?, name, view:{filters:{statuses?, created_by? (email or "me"), client_contains?, min_amount?, max_amount?, quiet_days?}, sort?:{key: date|amount|quiet, dir: asc|desc}, shared:boolean}} — a saved tab on Quotes.
 - {type:"skill.upsert", id?, name, skill:{prompt, description?, shared:boolean}} — a one-click instruction chip on Home, e.g. "Monday pipeline review".
@@ -171,13 +189,13 @@ Change shapes:
   }, ['qn', 'body']),
 ];
 
-const WRITE_TOOLS = new Set(['send_email', 'create_quote', 'update_quote_status', 'set_quote_tag', 'update_master_item', 'add_master_item', 'update_settings', 'add_log_entry', 'change_form', 'add_user', 'create_task', 'add_note', 'share_quote', 'convert_lead', 'update_lead']);
+const WRITE_TOOLS = new Set(['send_email', 'create_quote', 'update_quote_status', 'set_quote_tag', 'create_datasheet', 'update_datasheet', 'update_master_item', 'add_master_item', 'update_settings', 'add_log_entry', 'change_form', 'add_user', 'create_task', 'add_note', 'share_quote', 'convert_lead', 'update_lead']);
 export const isWriteTool = (name: string) => WRITE_TOOLS.has(name);
 
 export const TOOL_LABELS: Record<string, string> = {
   get_overview: 'Reading workspace overview', search_quotes: 'Searching quotes', get_quote: 'Opening quote',
   query_database: 'Querying database', list_emails: 'Reading inbox', get_email: 'Reading email',
-  get_master_data: 'Reading catalogue', get_settings: 'Reading settings', get_followups: 'Scoring follow-ups',
+  get_master_data: 'Reading catalogue', list_datasheets: 'Listing company data', read_datasheet: 'Reading a datasheet', create_datasheet: 'Preparing a datasheet', update_datasheet: 'Preparing a datasheet change', get_settings: 'Reading settings', get_followups: 'Scoring follow-ups',
   make_chart: 'Building chart', check_email_domain: 'Checking email domain', export_quotes: 'Preparing export', send_email: 'Drafting email', create_quote: 'Preparing quote',
   update_quote_status: 'Preparing status change', set_quote_tag: 'Preparing colour tag', update_master_item: 'Preparing catalogue change',
   add_master_item: 'Preparing catalogue item', update_settings: 'Preparing settings change', add_log_entry: 'Preparing log entry', change_form: 'Preparing form changes', add_user: 'Preparing new user',
@@ -419,6 +437,19 @@ export async function runTool(name: string, a: any, ctx: AgentCtx): Promise<Tool
         .eq('tenant_id', ctx.tenantId).eq('id', a.id).maybeSingle();
       if (!data) return { result: { error: 'Email not found.' } };
       return { result: { id: data.id, from: data.sender_email, subject: data.subject, at: data.created_at, body: clip(data.body_text || strip(data.body_html), 4000) } };
+    }
+    case 'list_datasheets': {
+      const { listSheets } = await import('@/lib/datasheets');
+      const sheets = await listSheets(ctx.tenantId);
+      return { result: { datasheets: sheets.map((x) => ({ name: x.name, columns: x.keys, rows: x.rows, description: x.description || '', use_when: x.use_when || '', ai_access: x.ai_access, built_in: x.builtin })) } };
+    }
+    case 'read_datasheet': {
+      const { findSheet, sheetRows } = await import('@/lib/datasheets');
+      const sheet = await findSheet(ctx.tenantId, String(a.name || ''));
+      if (!sheet) return { result: { error: `No datasheet called "${a.name}". list_datasheets shows them.` } };
+      if (!sheet.ai_access) return { result: { error: `"${sheet.name}" is closed to Bloomgard AI. A manager can open it in Settings → Company data.` } };
+      const out = await sheetRows(ctx.tenantId, sheet.tab_type, { query: a.query, limit: Math.min(Number(a.limit) || 50, 300) });
+      return { result: { name: sheet.name, columns: out.columns, total: out.total, rows: out.rows } };
     }
     case 'get_master_data': {
       const cat = await loadCatalogue(ctx);
@@ -763,6 +794,53 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         };
         break;
       }
+      case 'create_datasheet': {
+        needManager(ctx);
+        const { getUpload, listSheets } = await import('@/lib/datasheets');
+        const name = String(a.name || '').trim().slice(0, 60);
+        if (!name) throw new Error('Give the datasheet a name.');
+        if ((await listSheets(ctx.tenantId)).some((x) => x.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is already a datasheet called "${name}".`);
+        let columns: string[] = []; let rows: string[][] = []; let from = '';
+        if (a.upload_id) {
+          const up = await getUpload(ctx, String(a.upload_id));
+          from = up.name;
+          const keep = Array.isArray(a.columns) && a.columns.length ? a.columns.map((c: any) => up.columns.findIndex((x) => x.toLowerCase() === String(c).toLowerCase())).filter((i: number) => i >= 0) : up.columns.map((_, i) => i);
+          if (!keep.length) throw new Error(`None of those columns are in ${up.name}. It has: ${up.columns.join(', ')}.`);
+          columns = keep.map((i: number) => up.columns[i]);
+          rows = up.rows.map((r) => keep.map((i: number) => r[i] ?? ''));
+        } else {
+          columns = (Array.isArray(a.columns) ? a.columns : []).map((c: any) => String(c)).slice(0, 20);
+          rows = (Array.isArray(a.rows) ? a.rows : []).slice(0, 5000).map((r: any) => (Array.isArray(r) ? r : []).map((v: any) => String(v ?? '')));
+          if (!columns.length) throw new Error('Attach a spreadsheet, or give the columns and rows.');
+        }
+        action = {
+          kind: 'create_datasheet', title: 'Create datasheet', risk: 'internal',
+          summary: `${name} · ${rows.length} row${rows.length === 1 ? '' : 's'}`,
+          details: [['Name', name], ...(from ? [['From', from] as [string, string]] : []), ['Columns', columns.join(' → ')], ['Rows', String(rows.length)],
+            ...(a.description ? [['Holds', String(a.description)] as [string, string]] : []), ...(a.use_when ? [['AI uses it when', String(a.use_when)] as [string, string]] : [])],
+          preview: rows.slice(0, 5).map((r) => r.join(' · ')).join('\n'),
+          payload: { name, columns, rows, description: a.description || '', use_when: a.use_when || '' },
+        };
+        break;
+      }
+      case 'update_datasheet': {
+        needManager(ctx);
+        const { findSheet } = await import('@/lib/datasheets');
+        const sheet = await findSheet(ctx.tenantId, String(a.name || ''));
+        if (!sheet) throw new Error(`No datasheet called "${a.name}".`);
+        const changes: Array<[string, string]> = [];
+        if (a.new_name && a.new_name !== sheet.name) changes.push(['Name', `${sheet.name} → ${a.new_name}`]);
+        if (a.description != null) changes.push(['Holds', String(a.description)]);
+        if (a.use_when != null) changes.push(['AI uses it when', String(a.use_when) || '(never on its own)']);
+        if (a.ai_access != null) changes.push(['AI can read it', a.ai_access ? 'Yes' : 'No']);
+        if (!changes.length) throw new Error('Nothing to change.');
+        action = {
+          kind: 'update_datasheet', title: 'Change datasheet', risk: 'internal', summary: `${sheet.name}: ${changes.map((c) => c[0]).join(', ')}`,
+          details: [['Datasheet', sheet.name], ...changes],
+          payload: { id: sheet.id, name: a.new_name, description: a.description, use_when: a.use_when, ai_access: a.ai_access },
+        };
+        break;
+      }
       case 'set_quote_tag': {
         const color = toTag(a.color);
         if (!color) throw new Error(`Pick a colour: ${TAGS.join(', ')}.`);
@@ -1013,6 +1091,17 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
       };
       const out = await createQuoteFromAnalysis({ tenantId: ctx.tenantId, emailId: p.source_email_id || null, analysis, agentEmail: ctx.email });
       return { ok: true, message: `Created ${out.qn_number} with ${out.itemCount} item${out.itemCount === 1 ? '' : 's'}.`, refresh: ['quotes'] };
+    }
+    case 'create_datasheet': {
+      const { createSheet, importRows } = await import('@/lib/datasheets');
+      const made = await createSheet(ctx, { name: p.name, description: p.description, use_when: p.use_when });
+      const out = p.rows?.length ? await importRows(ctx, made.tab_type, p.columns, p.rows) : { rows: 0 };
+      return { ok: true, message: `Created the datasheet "${made.name}" with ${out.rows} row${out.rows === 1 ? '' : 's'}. It is in Settings → Company data.`, refresh: ['datasheets'] };
+    }
+    case 'update_datasheet': {
+      const { updateSheet } = await import('@/lib/datasheets');
+      const out = await updateSheet(ctx, p.id, { name: p.name, description: p.description, use_when: p.use_when, ai_access: p.ai_access });
+      return { ok: true, message: `Updated the datasheet "${out.name}".`, refresh: ['datasheets'] };
     }
     case 'set_quote_tag': {
       let n = 0;

@@ -19,6 +19,8 @@ import SuggestInput from '@/components/SuggestInput';
 import TasksView from '@/components/platform/TasksView';
 import TeamView from '@/components/platform/TeamView';
 import MailView from '@/components/platform/MailView';
+import WritingStyle from '@/components/platform/WritingStyle';
+import CompanyData from '@/components/platform/CompanyData';
 import NotificationBell from '@/components/platform/NotificationBell';
 import { FiltersPopover, ColumnsPopover, FilterChips } from '@/components/platform/QuotesToolbar';
 import FindInQuote from '@/components/platform/FindInQuote';
@@ -34,7 +36,7 @@ import { installAuthFetch } from '@/lib/authFetch';
 
 // every /api call from the workspace carries the user's session (see lib/authFetch.ts)
 installAuthFetch();
-import { CheckSquare, UsersRound, Wand2, Workflow, Plug, ArrowDownUp, Download, Upload } from 'lucide-react';
+import { CheckSquare, UsersRound, Wand2, Workflow, Plug, ArrowDownUp, Download, Upload, LayoutGrid, Rows3 } from 'lucide-react';
 import { QUOTE_TEMPLATES } from '@/lib/quoteTemplates';
 import { CURRENCIES, currencyCode, money } from '@/lib/currency';
 
@@ -992,6 +994,10 @@ export default function ClientDashboard() {
   const [studioTab, setStudioTab] = useState<'build' | 'automations' | 'saved' | 'health' | 'history'>('build');
   const [focusLeadId, setFocusLeadId] = useState('');
   const [focusEmailId, setFocusEmailId] = useState('');
+  const [docsQuery, setDocsQuery] = useState('');
+  const [docsLayout, setDocsLayout] = useState<'tiles' | 'table'>('tiles');
+  useEffect(() => { try { const v = localStorage.getItem('bg.docs.layout'); if (v === 'table' || v === 'tiles') setDocsLayout(v); } catch { /* default */ } }, []);
+  const setDocsLayoutSaved = (v: 'tiles' | 'table') => { setDocsLayout(v); try { localStorage.setItem('bg.docs.layout', v); } catch { /* not remembered */ } };
   const [teamTab, setTeamTab] = useState<'people' | 'planning' | 'chat'>('people');
   const [teamFocus, setTeamFocus] = useState('');
   const [inboxFilter, setInboxFilter] = useState<'all' | 'enquiries' | 'unread' | 'starred'>('all');
@@ -1951,6 +1957,7 @@ Command: ${dashCommand}`;
 
       setEmailDraft(prev => ({
         ...prev,
+        aiDraft: data.answer,
         message: data.answer
       }));
     } catch (e) {
@@ -1974,7 +1981,8 @@ Command: ${dashCommand}`;
         senderPreference: emailSenderPref,
         tenantId: tenantId,
         companyName: companyName || "",
-        customSender: customSender || ""
+        customSender: customSender || "",
+        draft: emailDraft.aiDraft || null,
       };
 
       const res = await fetch(url, {
@@ -2501,7 +2509,7 @@ Command: ${dashCommand}`;
                                     const res = await fetch('/api/agent/reply', {
                                       method: 'POST',
                                       headers: { 'Content-Type': 'application/json' },
-                                      body: JSON.stringify({ threadId: thread.id, quoteId: q.id, tenantId: q.tenant_id, agentId: thread.agent_id, message: replyText }),
+                                      body: JSON.stringify({ threadId: thread.id, quoteId: q.id, tenantId: q.tenant_id, agentId: thread.agent_id, message: replyText, draft: thread.ai_draft_text || null }),
                                     });
                                     const data = await res.json();
                                     if (data.success) {
@@ -2540,14 +2548,14 @@ Command: ${dashCommand}`;
                   ← Back to Menu
                 </button>
               )}
-              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">{({ profile: "Your Profile", "master-data": "Master Data", users: "User Access", blueprint: "Field Configurator", email: "Email Settings", personalization: "Personalization", "ai-personality": "AI Settings", "quote-template": "Quote Template", automations: "Automations", plugins: "Plugins", data: "Import & export" } as Record<string, string>)[settingsSubView] || "Workspace Settings"}</h2><DocsLink view="settings" sub={settingsSubView} /></div>
+              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">{({ profile: "Your Profile", "master-data": "Company data", users: "User Access", blueprint: "Field Configurator", email: "Email Settings", personalization: "Personalization", "ai-personality": "AI Settings", "quote-template": "Quote Template", automations: "Automations", plugins: "Plugins", data: "Import & export" } as Record<string, string>)[settingsSubView] || "Workspace Settings"}</h2><DocsLink view="settings" sub={settingsSubView} /></div>
             </header>
 
             {settingsSubView === 'menu' && (
               <nav className="set-list mb-8" aria-label="Settings">
                 {[
                   { key: 'profile', icon: ClipboardList, title: 'Your Profile', desc: 'Your name, title and contact details, used by the AI to sign emails as you.', managerOnly: false },
-                  { key: 'master-data', icon: Database, title: 'Master Data', desc: 'Your product catalogue: linked columns, Excel import and the values the AI quotes from.', managerOnly: true },
+                  { key: 'master-data', icon: Database, title: 'Company data', desc: 'Your product catalogue and your own datasheets (price lists, specs, terms) that Bloomgard AI reads when they apply.', managerOnly: true },
                   { key: 'users', icon: Users, title: 'User Access', desc: 'Add agents, managers and admins, and reset their passwords.', managerOnly: true },
                   { key: 'blueprint', icon: Wrench, title: 'Field Configurator', desc: 'Design the quote form: modules, fields and log modules.', managerOnly: true },
                   { key: 'email', icon: Mail, title: 'Email Settings', desc: 'Connect your company domain and set where client replies arrive.', managerOnly: false },
@@ -2582,7 +2590,7 @@ Command: ${dashCommand}`;
             )}
 
             {settingsSubView === 'master-data' && tenantId && (
-              <MasterDataUI tenantId={tenantId} schemaFields={blueprint.flatMap(section => section.fields.map(f => f.name))} />
+              <CompanyData tenantId={tenantId} schemaFields={blueprint.flatMap(section => section.fields.map(f => f.name))} />
             )}
 
             {settingsSubView === 'users' && (
@@ -2733,6 +2741,7 @@ Command: ${dashCommand}`;
                 </div>
               </div>
             )}
+            {settingsSubView === 'profile' && <WritingStyle />}
 
             {settingsSubView === 'email' && <EmailDomainSetup />}
             {settingsSubView === 'email' && (
@@ -3662,25 +3671,70 @@ Command: ${dashCommand}`;
 
         {currentView === "docs" && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-6xl mx-auto">
-            <header className="mb-10"><div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">Document Library</h2><DocsLink view="docs" /></div></header>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-              {docsRecords.length > 0 ? docsRecords.map((r, i) => (
-                <div key={r.id || i} className="relative bg-white border border-gray-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition-all group flex flex-col">
-                  <button onClick={e => { e.stopPropagation(); handleDelete(r.id); }} className="absolute top-4 right-4 w-7 h-7 bg-red-50 text-red-500 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 hover:bg-red-500 hover:text-white transition-all z-10 active:scale-95"><Trash className="w-4 h-4" /></button>
-                  <div className="flex justify-between items-start mb-6">
-                    <div className="w-10 h-10 bg-gray-100 text-gray-600 rounded-xl flex items-center justify-center font-bold text-[10px] border border-gray-200 group-hover:bg-gray-900 group-hover:text-white transition-colors">PDF</div>
-                    <span className="text-[9px] font-semibold text-gray-500 uppercase tracking-widest bg-gray-50 px-2.5 py-1 rounded-md border border-gray-100">{r.date || r.quote_date}</span>
-                  </div>
-                  <div className="flex-1"><h4 className="font-bold text-lg mb-1 text-gray-900">{r.qn_number || r.qn}</h4><p className="text-[11px] text-gray-500 mb-6 truncate font-medium">{getManifestTitle(r)}</p></div>
-                  <div className="flex gap-2">
-                    <button onClick={(e) => { e.stopPropagation(); handleViewDocument(r); }} className="flex-1 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-700 rounded text-[9px] font-bold uppercase tracking-wider active:scale-95 transition-transform">View</button>
-                    <button onClick={(e) => { e.stopPropagation(); handleGeneratePDF(r); }} className="flex-1 py-1.5 bg-gray-900 hover:bg-gray-800 text-white rounded text-[9px] font-bold uppercase tracking-wider active:scale-95 transition-transform">Export</button>
+            <header className="mb-6 flex flex-wrap items-center gap-4 justify-between">
+              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">Document Library</h2><DocsLink view="docs" /></div>
+              <div className="docs-layout" role="group" aria-label="Layout">
+                <button type="button" aria-pressed={docsLayout === 'tiles'} className={docsLayout === 'tiles' ? 'on' : ''} onClick={() => setDocsLayoutSaved('tiles')} title="Tiles"><LayoutGrid className="w-4 h-4" aria-hidden /><span>Tiles</span></button>
+                <button type="button" aria-pressed={docsLayout === 'table'} className={docsLayout === 'table' ? 'on' : ''} onClick={() => setDocsLayoutSaved('table')} title="Table"><Rows3 className="w-4 h-4" aria-hidden /><span>Table</span></button>
+              </div>
+            </header>
+            <div className="relative mb-6 max-w-xl">
+              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden />
+              <input value={docsQuery} onChange={(e) => setDocsQuery(e.target.value)} placeholder="Search documents: quote number, client, date, status…" aria-label="Search documents"
+                className="w-full h-[42px] pl-10 pr-4 rounded-xl bg-white border border-gray-200 text-sm outline-none focus:border-gray-400" />
+            </div>
+            {(() => {
+              const q = docsQuery.trim().toLowerCase();
+              const list = docsRecords.filter((r: any) => !q || [r.qn_number, r.qn, getManifestTitle(r), r.date, r.quote_date, r.status, r.created_by_email].some((x) => String(x || '').toLowerCase().includes(q)));
+              if (!docsRecords.length) return <div className="py-20 text-center text-gray-400 font-medium text-xs tracking-wider border-2 border-dashed border-gray-200 rounded-3xl bg-gray-50">Generate a PDF to add it to the Library.</div>;
+              if (!list.length) return <p className="py-16 text-center text-sm text-gray-500">No document matches “{docsQuery}”.</p>;
+              return docsLayout === 'table' ? (
+                <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="min-w-full text-left text-sm" data-testid="docs-table">
+                      <thead><tr className="bg-gray-50 border-b border-gray-200 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                        <th className="px-4 py-2.5">Document</th><th className="px-4 py-2.5">Client</th><th className="px-4 py-2.5">Date</th><th className="px-4 py-2.5">Status</th><th className="px-4 py-2.5 text-right">Amount</th><th className="px-4 py-2.5 w-[1%]"><span className="sr-only">Actions</span></th>
+                      </tr></thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {list.map((r: any) => (
+                          <tr key={r.id} className="hover:bg-gray-50">
+                            <td className="px-4 py-3 font-semibold text-gray-900 whitespace-nowrap"><span className="inline-flex items-center gap-2"><FileText className="w-4 h-4 text-gray-400" aria-hidden />{r.qn_number || r.qn}</span></td>
+                            <td className="px-4 py-3 text-gray-700 max-w-[260px] truncate">{getManifestTitle(r)}</td>
+                            <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{r.date || r.quote_date}</td>
+                            <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{r.status}</td>
+                            <td className="px-4 py-3 text-gray-800 text-right tabular-nums whitespace-nowrap">{getFieldValue(r, { name: 'subtotal', sectionTitle: 'Quote Details' })}</td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <div className="flex gap-2 justify-end">
+                                <button onClick={() => handleViewDocument(r)} className="px-2.5 py-1 bg-white border border-gray-200 rounded text-[10px] font-bold uppercase hover:bg-gray-50 text-gray-700">View</button>
+                                <button onClick={() => handleGeneratePDF(r)} className="px-2.5 py-1 bg-gray-900 text-white rounded text-[10px] font-bold uppercase hover:bg-gray-800">Export</button>
+                                <button onClick={() => handleDelete(r.id)} className="px-2 py-1 text-red-500 hover:bg-red-50 rounded" aria-label={`Delete ${r.qn_number || 'document'}`}><Trash className="w-3.5 h-3.5" /></button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
-              )) : (
-                <div className="col-span-full py-20 text-center text-gray-400 font-medium text-xs tracking-wider border-2 border-dashed border-gray-200 rounded-3xl bg-gray-50">Generate a PDF to add it to the Library.</div>
-              )}
-            </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6" data-testid="docs-tiles">
+                  {list.map((r: any, i: number) => (
+                    <div key={r.id || i} className="relative bg-white border border-gray-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition-all group flex flex-col">
+                      <button onClick={e => { e.stopPropagation(); handleDelete(r.id); }} aria-label={`Delete ${r.qn_number || 'document'}`} className="absolute top-4 right-4 w-7 h-7 bg-red-50 text-red-500 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-red-500 hover:text-white transition-all z-10 active:scale-95"><Trash className="w-4 h-4" /></button>
+                      <div className="flex justify-between items-start mb-6">
+                        <div className="w-10 h-10 bg-gray-100 text-gray-600 rounded-xl flex items-center justify-center font-bold text-[10px] border border-gray-200 group-hover:bg-gray-900 group-hover:text-white transition-colors">PDF</div>
+                        <span className="text-[9px] font-semibold text-gray-500 uppercase tracking-widest bg-gray-50 px-2.5 py-1 rounded-md border border-gray-100">{r.date || r.quote_date}</span>
+                      </div>
+                      <div className="flex-1"><h4 className="font-bold text-lg mb-1 text-gray-900">{r.qn_number || r.qn}</h4><p className="text-[11px] text-gray-500 mb-6 truncate font-medium">{getManifestTitle(r)}</p></div>
+                      <div className="flex gap-2">
+                        <button onClick={(e) => { e.stopPropagation(); handleViewDocument(r); }} className="flex-1 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-700 rounded text-[9px] font-bold uppercase tracking-wider active:scale-95 transition-transform">View</button>
+                        <button onClick={(e) => { e.stopPropagation(); handleGeneratePDF(r); }} className="flex-1 py-1.5 bg-gray-900 hover:bg-gray-800 text-white rounded text-[9px] font-bold uppercase tracking-wider active:scale-95 transition-transform">Export</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
         )}
 

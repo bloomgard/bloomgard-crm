@@ -1,11 +1,29 @@
 ---
-title: Master Data (product catalogue)
-description: The Excel-style catalogue that feeds quotes and AI replies.
+title: Company data (catalogue and datasheets)
+description: The product catalogue and your own named datasheets, which feed quotes and Bloomgard AI.
 order: 4
 section: Sales
 ---
 
-# Master Data
+# Company data (catalogue and datasheets)
+
+**Settings → Company data** holds every table your company keeps:
+
+- **Products**: the catalogue described on this page, which feeds the quote form and enquiry matching.
+- **Auto-captured**: values typed into the quote form, kept so they are suggested next time (read only).
+- **Your own datasheets**, as many as you need: price lists, specifications, freight rates, payment
+  terms. Press **New datasheet**, name it, and edit it like a spreadsheet: type in cells, add or
+  remove rows and columns, paste a block straight from Excel, or **Import Excel or CSV**. **Save**
+  keeps the changes; **Download** gives you a CSV.
+
+For each sheet you can say **what it holds** and **when Bloomgard AI uses it** ("an email asks about
+pipe sizes or prices"). When the AI drafts a reply about something a sheet covers, it reads that
+sheet and uses its facts, never inventing a value that is not there. Untick **Bloomgard AI can read
+it** to keep a sheet to yourselves. In the Home chat you can attach a spreadsheet and say "save this
+as Pipe prices, and use it when someone asks about pipes", or "when replying about pipes, use the
+Pipe prices sheet"; the AI prepares it for your OK.
+
+## Products
 
 Master Data is your workspace's source of truth for products, units, prices and any
 other list your quotes draw from. It is used in three places:

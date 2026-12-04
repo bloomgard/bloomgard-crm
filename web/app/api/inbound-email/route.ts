@@ -286,7 +286,7 @@ export async function POST(request: Request) {
       try {
         const { emit } = await import('@/lib/platform/events');
         await emit({ type: 'email.received', tenantId: tenant.id, quoteId: quote?.id || null, actorEmail: null,
-          data: { from: clientEmail, subject: subjectLine, qn: quote?.qn_number || null, new_enquiry: !quote } });
+          data: { from: clientEmail, subject: subjectLine, body: String(clientMessage || '').slice(0, 4000), email_id: insertedEmail?.id || null, qn: quote?.qn_number || null, new_enquiry: !quote } });
       } catch (err) { console.error('email.received automations failed:', err); }
     });
 

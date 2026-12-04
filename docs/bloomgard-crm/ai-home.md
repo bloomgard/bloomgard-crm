@@ -1,11 +1,11 @@
 ---
-title: Home: Bloomgard AI
+title: "Home: Bloomgard AI"
 description: "The AI command centre you land on: ask, search, act, and chart in plain language."
 order: 6
 section: AI
 ---
 
-# Home: Bloomgard AI
+# "Home: Bloomgard AI"
 
 **Home** is the first screen. It is built around Bloomgard AI, an assistant that can read your whole
 workspace and, with your confirmation, change it.
@@ -59,11 +59,28 @@ Managers and Admins.
 
 ## Your writing style
 
-When Bloomgard AI writes an email for you (a reply, a follow-up, a draft in the Inbox), it writes
-the way **you** write. It learns from the last few emails you wrote and sent yourself: your
-greeting, length, phrasing and sign-off. Emails it wrote that you sent unchanged are not used, so it
-learns your voice, not its own. Each person's style is their own. Until you have sent a few emails
-from the app, it uses the workspace's tone from **AI Settings**.
+When Bloomgard AI writes an email for you (a reply, a follow-up, a draft in the Inbox, an automation's
+reply), it writes the way **you** write. It keeps a library of your replies:
+
+- emails you wrote and sent yourself;
+- AI drafts you **changed** before sending, kept as the pair (what it wrote, what you sent), so it
+  learns what you prefer to change;
+- your earlier replies from your quotes' conversations, from before sent mail was kept.
+
+Drafts it wrote that you sent unchanged are left out, so it learns your voice, not its own. From the
+library it keeps a short description of your style (greeting, length, tone, phrases, sign-off), and
+refreshes it as you send more. Each person's library is their own.
+
+**Settings → Your Profile → How Bloomgard AI writes for you** shows that description and the replies
+it learns from. Open one to see it (with the AI draft beside your changes), **Don't learn from this
+one** removes it, **Refresh** rewrites the description, and **Learning off** stops it; the workspace's
+tone from AI Settings is used instead.
+
+## Attaching a spreadsheet
+
+The paper clip in the chat box attaches an Excel or CSV file. Tell the AI what it is ("save this as
+Pipe prices and use it when someone asks about pipes") and it prepares a new
+[company datasheet](/crm/sales/master-data) for your OK.
 
 ## Transparency
 

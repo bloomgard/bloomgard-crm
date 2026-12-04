@@ -147,4 +147,43 @@ test.describe.serial('Team tabs, layout fixes and the Quotes list', () => {
     await expect(page.getByTestId('quotes-table')).not.toContainText(q.qn);
     await page.getByRole('button', { name: 'Clear all' }).click().catch(() => {});
   });
+
+  test('the Docs page searches, and switches between tiles and a table', async ({ page }) => {
+    await openApp(page);
+    await go(page, 'Docs');
+    await page.getByRole('button', { name: 'Table' }).click();
+    await expect(page.getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'true');
+    const table = page.getByTestId('docs-table');
+    await expect(table).toBeVisible();
+    await page.getByLabel('Search documents').fill(`no-such-document-${Date.now()}`);
+    await expect(page.getByText(/No document matches/)).toBeVisible();
+    await page.getByLabel('Search documents').fill('');
+    await page.getByRole('button', { name: 'Tiles' }).click();
+    await expect(page.getByTestId('docs-tiles')).toBeVisible();
+  });
+
+  test('Company data lists the datasheets, and the automation builder offers grouped, typed choices', async ({ page }) => {
+    await openApp(page);
+    await openSetting(page, 'Company data');
+    const tabs = page.getByRole('tablist', { name: 'Datasheets' });
+    await expect(tabs.getByRole('tab', { name: /Products/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.getByRole('tab', { name: /Auto-captured/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New datasheet' })).toBeVisible();
+    await expect(page.getByText('Bloomgard AI can read it')).toBeVisible();
+
+    await go(page, 'Studio');
+    await page.getByRole('tab', { name: /^Automations/ }).click();
+    await page.getByRole('button', { name: /New automation|Start from scratch|Build your own/ }).first().click();
+    const trigger = page.getByLabel('Trigger');
+    await expect(trigger.locator('optgroup[label="Date & time"]')).toHaveCount(1);
+    await trigger.selectOption('schedule.weekly');
+    await expect(page.getByLabel('Day of the week')).toBeVisible();
+    await page.getByRole('button', { name: 'Add a condition' }).click();
+    const field = page.getByLabel('Condition 1 field');
+    await field.selectOption('tag');
+    await expect(page.getByLabel('Condition 1 value')).toContainText('Blue');
+    await field.selectOption('quote_date');
+    await expect(page.getByLabel('Condition 1 comparison')).toContainText('is after');
+    await expect(page.getByLabel(/Describe it, and Bloomgard AI fills in the form/)).toBeVisible();
+  });
 });

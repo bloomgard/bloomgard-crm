@@ -28,7 +28,7 @@ test.describe('In-app help', () => {
       await expect(hint).toHaveAttribute('href', DOCS + href);
     }
     const screens: Array<[string, string]> = [
-      ['Your Profile', 'configuration/settings/#your-profile'], ['Master Data', 'sales/master-data/'],
+      ['Your Profile', 'configuration/settings/#your-profile'], ['Company data', 'sales/master-data/'],
       ['User Access', 'configuration/settings/#user-access'], ['Field Configurator', 'configuration/settings/#field-configurator'],
       ['Email Settings', 'email/email-setup/'], ['Personalization', 'configuration/settings/#personalization'],
       ['AI Settings', 'ai/ai-assistant/#ai-settings-managersadmins'], ['Quote Template', 'configuration/settings/#quote-template'],

@@ -40,7 +40,7 @@ test.describe.serial('Workspace platform', () => {
     await expect(page.getByLabel('Ready-made automations')).toBeVisible({ timeout: 20_000 });
     await openSetting(page, 'Plugins');
     await expect(page.getByText('Webhook', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/needs your own account|Needs your account/i).first()).toBeVisible();
+    await expect(page.getByText('WhatsApp')).toHaveCount(0);
     expect(errors, errors.join('\n')).toEqual([]);
   });
 

@@ -36,6 +36,9 @@ export type OutboundData = {
   files?: MailFile[];
   resend_id?: string | null;
   ai_drafted?: boolean;                 // sent as the AI wrote it, unedited
+  edited?: boolean;                     // started from an AI draft and changed before sending
+  draft_text?: string;                  // that draft, when there was one
+  excluded?: boolean;                   // the person asked the AI not to learn from this one
 };
 
 export type InboundFileData = MailFile & { email_id: string; direction: 'in' };

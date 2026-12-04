@@ -26,17 +26,15 @@ test.describe.serial('Plugins', () => {
     if (saved.length) await admin().from('master_data').insert(saved);
   });
 
-  test('the catalogue lists every plugin, and WhatsApp and Calls say they need an account', async ({ request }) => {
+  test('the catalogue lists the plugins that work today, and nothing that needs an outside account', async ({ request }) => {
     const res = await request.get(url('/api/plugins'), { headers: authed(token) });
     expect(res.status(), await res.text()).toBe(200);
     const out = await res.json();
-    expect(out.plugins.map((p: any) => p.type)).toEqual(expect.arrayContaining(['webhook', 'slack', 'inbound_api', 'accounting_export', 'whatsapp', 'calls']));
-    expect(out.plugins.find((p: any) => p.type === 'whatsapp').needsAccount).toBe(true);
+    expect(out.plugins.map((p: any) => p.type).sort()).toEqual(['accounting_export', 'inbound_api', 'slack', 'webhook']);
     expect(out.events.length).toBeGreaterThan(3);
 
     const wa = await request.post(url('/api/plugins'), { headers: authed(token), data: { type: 'whatsapp', enabled: true } });
     expect(wa.status()).toBe(400);
-    expect((await wa.json()).error).toMatch(/needs your own account/i);
 
     const anon = await request.get(url('/api/plugins'), { headers: protectionHeaders() });
     expect(anon.status()).toBe(401);
@@ -232,5 +230,21 @@ test.describe.serial('Website orders and colour tags', () => {
     expect((await admin().from('quotations').select('custom_fields').eq('id', qid).single()).data!.custom_fields.color_tag).toBe('purple');
     const bad = await request.post(url('/api/agent/execute'), { headers: authed(token), data: { kind: 'set_quote_tag', payload: { qns: [q!.qn_number], color: 'pink' } } });
     expect(bad.status()).toBeGreaterThanOrEqual(400);
+  });
+
+  test('another system starts an automation at its own address with the API token', async ({ request }) => {
+    const wf = await request.post(url('/api/workflows'), { headers: authed(token), data: { name: `E2E ${tag} called`, workflow: { trigger: { type: 'webhook.in' }, conditions: [], actions: [{ type: 'notify', params: { to: 'managers', title: `E2E ${tag} order {{order_no}} for {{customer}}` } }] } } });
+    expect(wf.status(), await wf.text()).toBe(200);
+    const id = (await wf.json()).workflow.id;
+    made.workflows.push(id);
+    const call = (auth: string, body: any) => request.post(url(`/api/public/automations/${id}`), { headers: { ...protectionHeaders(), Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' }, data: body });
+    expect((await call('bgk_not-a-real-token-at-all-xxxxxx', {})).status()).toBe(401);
+    const res = await call(apiToken, { order_no: 'A-77', customer: 'Acme' });
+    expect(res.status(), await res.text()).toBe(200);
+    expect((await res.json()).ran).toBe(1);
+    const { data: notes } = await store('notification').like('label', `E2E ${tag} order A-77 for Acme%`);
+    expect(notes!.length).toBeGreaterThanOrEqual(1);
+    const missing = await request.post(url(`/api/public/automations/00000000-0000-0000-0000-000000000000`), { headers: { ...protectionHeaders(), Authorization: `Bearer ${apiToken}`, 'Content-Type': 'application/json' }, data: {} });
+    expect(missing.status()).toBe(404);
   });
 });

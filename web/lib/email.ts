@@ -58,6 +58,8 @@ export type SendLog = {
   qn?: string | null;
   files?: Array<{ filename: string; content_type: string; size: number; path: string }>;
   aiDrafted?: boolean;
+  /** the AI's draft this started from, if any: kept beside what was actually sent */
+  draft?: string | null;
 };
 
 /** Record what was sent, with the Message-ID the provider gave it, so replies find their conversation. */
@@ -74,8 +76,17 @@ async function keepCopy(o: any, resendId: string) {
     message_id: messageId || `resend:${resendId}`,
     in_reply_to: log.inReplyTo ? String(log.inReplyTo).replace(/^<|>$/g, '') : null, references: refs,
     thread_key: log.inReplyTo ? threadKeyOf({ inReplyTo: log.inReplyTo, references: refs }) : (messageId || `resend:${resendId}`),
-    quote_id: log.quoteId || null, qn: log.qn || null, files: log.files || [], resend_id: resendId, ai_drafted: !!log.aiDrafted,
+    quote_id: log.quoteId || null, qn: log.qn || null, files: log.files || [], resend_id: resendId,
+    ...draftVsFinal(log, o.text || String(o.html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '')),
   });
+}
+
+/** Sent as the AI wrote it, or changed first? A changed draft teaches the AI what this person prefers. */
+function draftVsFinal(log: SendLog, finalText: string) {
+  const squash = (t: string) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!log.draft) return { ai_drafted: !!log.aiDrafted, edited: false };
+  const same = squash(log.draft) === squash(finalText);
+  return { ai_drafted: same, edited: !same, draft_text: String(log.draft).slice(0, 8000) };
 }
 
 const deliver = async (mailOptions: any) => {

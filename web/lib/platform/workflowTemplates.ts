@@ -2,51 +2,93 @@
  * Ready-made automations for a quote desk, and the plain-English sentence for any workflow.
  * Pure data and string helpers: safe to import from the browser (AutomationsView) and the server.
  */
-import type { ActionType, Condition, ConditionOp, Trigger, TriggerType, WorkflowAction, WorkflowData } from './types';
+import type { StatMetric, ActionType, Condition, ConditionOp, Trigger, TriggerType, WorkflowAction, WorkflowData } from './types';
 
 /* ------------------------------------------------------------------ vocabulary */
 
-export const TRIGGER_OPTIONS: Array<{ type: TriggerType; label: string; quoteBound: boolean }> = [
-  { type: 'quote.created', label: 'A quote is created', quoteBound: true },
-  { type: 'quote.status_changed', label: 'A quote changes stage', quoteBound: true },
-  { type: 'quote.quiet', label: 'A quote goes quiet', quoteBound: true },
-  { type: 'quote.due', label: "A quote's follow-up date arrives", quoteBound: true },
-  { type: 'log.added', label: 'A log entry is added', quoteBound: true },
-  { type: 'email.received', label: 'A client email arrives', quoteBound: false },
-  { type: 'comment.added', label: 'A team note is added', quoteBound: true },
-  { type: 'schedule.daily', label: 'Every morning at 9', quoteBound: false },
-  { type: 'manual', label: 'Only when run by hand', quoteBound: true },
+/** What can start an automation, in classes. quoteBound: the run is about one quote. */
+export const TRIGGER_GROUPS = ['Quote', 'Email', 'Date & time', 'API', 'Stats', 'Manual'] as const;
+export const TRIGGER_OPTIONS: Array<{ type: TriggerType; label: string; quoteBound: boolean; group: (typeof TRIGGER_GROUPS)[number] }> = [
+  { type: 'quote.created', label: 'A quote is created', quoteBound: true, group: 'Quote' },
+  { type: 'quote.status_changed', label: 'A quote changes stage', quoteBound: true, group: 'Quote' },
+  { type: 'quote.quiet', label: 'A quote goes quiet', quoteBound: true, group: 'Quote' },
+  { type: 'quote.due', label: "A quote's follow-up date arrives", quoteBound: true, group: 'Quote' },
+  { type: 'log.added', label: 'A log entry is added', quoteBound: true, group: 'Quote' },
+  { type: 'comment.added', label: 'A team note is added', quoteBound: true, group: 'Quote' },
+  { type: 'email.received', label: 'A client email arrives', quoteBound: false, group: 'Email' },
+  { type: 'schedule.daily', label: 'Every morning at 9', quoteBound: false, group: 'Date & time' },
+  { type: 'schedule.weekly', label: 'Every week, on a day', quoteBound: false, group: 'Date & time' },
+  { type: 'schedule.monthly', label: 'Every month, on a date', quoteBound: false, group: 'Date & time' },
+  { type: 'api.received', label: 'An order or enquiry arrives through the Inbound API', quoteBound: true, group: 'API' },
+  { type: 'webhook.in', label: 'Another system calls this automation', quoteBound: false, group: 'API' },
+  { type: 'stats.threshold', label: 'A number crosses a line (checked each morning)', quoteBound: false, group: 'Stats' },
+  { type: 'manual', label: 'Only when run by hand', quoteBound: true, group: 'Manual' },
 ];
 
-export const ACTION_OPTIONS: Array<{ type: ActionType; label: string; needsQuote: boolean; clientFacing?: boolean; approvable?: boolean }> = [
-  { type: 'ai_follow_up', label: 'Draft an AI follow-up to the client', needsQuote: true, clientFacing: true },
-  { type: 'send_email', label: 'Draft an email', needsQuote: false, clientFacing: true },
-  { type: 'change_status', label: 'Move the quote to a stage', needsQuote: true, approvable: true },
-  { type: 'add_log_entry', label: 'Add a log entry', needsQuote: true, approvable: true },
-  { type: 'create_task', label: 'Create a task', needsQuote: false },
-  { type: 'notify', label: 'Notify people in the app', needsQuote: false },
-  { type: 'assign', label: 'Hand the quote to someone', needsQuote: true },
-  { type: 'add_note', label: 'Add a team note to the quote', needsQuote: true },
-  { type: 'set_tag', label: 'Set the colour tag', needsQuote: true },
-  { type: 'send_quote_link', label: 'Email the client a link to the quote', needsQuote: true, clientFacing: true },
-  { type: 'slack', label: 'Post to Slack', needsQuote: false },
-  { type: 'webhook', label: 'Call your webhook', needsQuote: false },
+export const STAT_METRICS: Array<{ key: StatMetric; label: string; money?: boolean }> = [
+  { key: 'pipeline', label: 'Open pipeline value (₹)', money: true },
+  { key: 'open_quotes', label: 'Open quotes' },
+  { key: 'quiet_quotes', label: 'Quotes quiet for 5+ days' },
+  { key: 'created_week', label: 'Quotes created in the last 7 days' },
+  { key: 'won_month', label: 'Quotes won this month' },
+  { key: 'won_value_month', label: 'Value won this month (₹)', money: true },
+  { key: 'unread_emails', label: 'Unread client emails' },
+  { key: 'new_leads', label: 'New leads not yet handled' },
+];
+export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** What an automation can do, in classes. */
+export const ACTION_GROUPS = ['Quote', 'Email', 'Team', 'AI', 'API', 'Stats'] as const;
+export const ACTION_OPTIONS: Array<{ type: ActionType; label: string; needsQuote: boolean; clientFacing?: boolean; approvable?: boolean; group: (typeof ACTION_GROUPS)[number] }> = [
+  { type: 'change_status', label: 'Move the quote to a stage', needsQuote: true, approvable: true, group: 'Quote' },
+  { type: 'add_log_entry', label: 'Add a log entry', needsQuote: true, approvable: true, group: 'Quote' },
+  { type: 'set_tag', label: 'Set the colour tag', needsQuote: true, group: 'Quote' },
+  { type: 'assign', label: 'Hand the quote to someone', needsQuote: true, group: 'Quote' },
+  { type: 'add_note', label: 'Add a team note to the quote', needsQuote: true, group: 'Quote' },
+  { type: 'send_email', label: 'Send an email', needsQuote: false, clientFacing: true, group: 'Email' },
+  { type: 'send_quote_link', label: 'Email the client a link to the quote', needsQuote: true, clientFacing: true, group: 'Email' },
+  { type: 'create_task', label: 'Create a task', needsQuote: false, group: 'Team' },
+  { type: 'notify', label: 'Notify people in the app', needsQuote: false, group: 'Team' },
+  { type: 'ai_follow_up', label: 'AI writes a follow-up to the client', needsQuote: true, clientFacing: true, group: 'AI' },
+  { type: 'ai_reply', label: 'AI replies to the email, using company data', needsQuote: false, clientFacing: true, group: 'AI' },
+  { type: 'ai_summary', label: 'AI summarises it for the team', needsQuote: false, group: 'AI' },
+  { type: 'ai_tag', label: 'AI picks the colour tag by your rule', needsQuote: true, group: 'AI' },
+  { type: 'webhook', label: 'Call your webhook (Plugins)', needsQuote: false, group: 'API' },
+  { type: 'slack', label: 'Post to Slack', needsQuote: false, group: 'API' },
+  { type: 'http_request', label: 'Call a web address (any https API)', needsQuote: false, group: 'API' },
+  { type: 'stats_report', label: 'Send the numbers (pipeline, wins, quiet quotes)', needsQuote: false, group: 'Stats' },
 ];
 
-export const CLIENT_FACING: ReadonlySet<ActionType> = new Set(['send_email', 'ai_follow_up', 'send_quote_link']);
-export const APPROVABLE: ReadonlySet<ActionType> = new Set(['change_status', 'add_log_entry', 'send_email', 'ai_follow_up', 'send_quote_link']);
+export const CLIENT_FACING: ReadonlySet<ActionType> = new Set(['send_email', 'ai_follow_up', 'send_quote_link', 'ai_reply']);
+export const APPROVABLE: ReadonlySet<ActionType> = new Set(['change_status', 'add_log_entry', 'send_email', 'ai_follow_up', 'send_quote_link', 'ai_reply']);
 
-export const BASE_FIELDS: Array<{ key: string; label: string; type: 'text' | 'number' }> = [
-  { key: 'status', label: 'Stage', type: 'text' },
-  { key: 'amount', label: 'Amount (₹)', type: 'number' },
-  { key: 'client', label: 'Client', type: 'text' },
-  { key: 'created_by', label: 'Owner (email)', type: 'text' },
-  { key: 'days_quiet', label: 'Days quiet', type: 'number' },
-  { key: 'qn', label: 'Quote number', type: 'text' },
-  { key: 'tag', label: 'Colour tag', type: 'text' },
-  { key: 'source', label: 'Came from (website, email, manual)', type: 'text' },
-  { key: 'reference', label: 'Reference (e.g. website order no.)', type: 'text' },
+/**
+ * What conditions can test, in classes. `source` says which list the value comes from in the
+ * builder (a dropdown); `type` picks the input and the comparisons that make sense.
+ */
+export type FieldDef = { key: string; label: string; type: 'text' | 'number' | 'date' | 'select'; group: string; source?: 'stages' | 'members' | 'tags' | 'sources' | 'products' | 'clients' | 'weekdays' };
+export const BASE_FIELDS: FieldDef[] = [
+  { key: 'status', label: 'Stage', type: 'select', group: 'Quote', source: 'stages' },
+  { key: 'amount', label: 'Amount (₹)', type: 'number', group: 'Quote' },
+  { key: 'client', label: 'Client', type: 'text', group: 'Quote', source: 'clients' },
+  { key: 'created_by', label: 'Owner', type: 'select', group: 'Quote', source: 'members' },
+  { key: 'qn', label: 'Quote number', type: 'text', group: 'Quote' },
+  { key: 'tag', label: 'Colour tag', type: 'select', group: 'Quote', source: 'tags' },
+  { key: 'source', label: 'Came from', type: 'select', group: 'Quote', source: 'sources' },
+  { key: 'reference', label: 'Reference (e.g. website order no.)', type: 'text', group: 'Quote' },
+  { key: 'product', label: 'Has the product', type: 'text', group: 'Quote', source: 'products' },
+  { key: 'items', label: 'Number of line items', type: 'number', group: 'Quote' },
+  { key: 'quote_date', label: 'Quote date', type: 'date', group: 'Quote' },
+  { key: 'follow_up_date', label: 'Follow-up date', type: 'date', group: 'Quote' },
+  { key: 'days_quiet', label: 'Days quiet', type: 'number', group: 'Quote' },
+  { key: 'email_from', label: 'Email is from', type: 'text', group: 'Email' },
+  { key: 'email_subject', label: 'Email subject', type: 'text', group: 'Email' },
+  { key: 'email_body', label: 'Email text', type: 'text', group: 'Email' },
+  { key: 'weekday', label: 'Today is', type: 'select', group: 'Date & time', source: 'weekdays' },
+  { key: 'month_day', label: 'Day of the month', type: 'number', group: 'Date & time' },
 ];
+/** Condition fields that do not need a quote (an email or a schedule can be tested on its own). */
+export const QUOTE_FREE_FIELDS = new Set(['email_from', 'email_subject', 'email_body', 'weekday', 'month_day']);
 
 export const OP_OPTIONS: Array<{ op: ConditionOp; label: string; needsValue: boolean; numeric?: boolean }> = [
   { op: 'eq', label: 'is', needsValue: true },
@@ -92,6 +134,15 @@ export function describeTrigger(t: Trigger): string {
     case 'email.received': return 'When a client email arrives';
     case 'comment.added': return 'When a team note is added';
     case 'schedule.daily': return 'Every morning at 9';
+    case 'schedule.weekly': return `Every ${WEEKDAYS[t.weekday ?? 1]} morning`;
+    case 'schedule.monthly': return `On day ${t.day || 1} of every month`;
+    case 'api.received': return 'When an order or enquiry arrives through the Inbound API';
+    case 'webhook.in': return 'When another system calls this automation';
+    case 'stats.threshold': {
+      const m = STAT_METRICS.find((x) => x.key === t.metric);
+      const sign = ({ gt: 'goes over', gte: 'reaches', lt: 'drops below', lte: 'is at most' } as any)[t.op || 'gt'];
+      return `When ${m ? m.label.replace(/ \(₹\)$/, '').toLowerCase() : 'a number'} ${sign} ${m?.money ? inr(t.value || 0) : t.value ?? 0}`;
+    }
     case 'manual': return 'When run by hand';
     default: return 'When something happens';
   }
@@ -122,6 +173,11 @@ export function describeAction(a: WorkflowAction): string {
     case 'add_note': s = 'add a team note'; break;
     case 'set_tag': s = `tag it ${p.color || '…'}`; break;
     case 'send_quote_link': s = 'email the client a link to the quote'; break;
+    case 'http_request': s = `call ${p.url ? String(p.url).replace(/^https?:\/\//, '').split('/')[0] : 'a web address'}`; break;
+    case 'ai_reply': s = `have the AI reply${p.datasheet ? ` using "${p.datasheet}"` : ''}`; break;
+    case 'ai_summary': s = 'have the AI summarise it for the team'; break;
+    case 'ai_tag': s = 'have the AI pick the colour tag'; break;
+    case 'stats_report': s = `send the numbers to ${p.to === 'slack' ? 'Slack' : who(p.to) || 'the managers'}`; break;
     case 'slack': s = 'post to Slack'; break;
     case 'webhook': s = 'call your webhook'; break;
     default: s = String(a.type);

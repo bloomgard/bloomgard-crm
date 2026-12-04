@@ -121,6 +121,7 @@ async function aiRead(tenantId: string, email: { from: string; subject: string; 
   const catalogue = await buildMasterDataContext(tenantId, `${email.subject}\n${email.body}`).catch(() => '');
   // the reply is drafted the way its owner writes, when we have their emails to learn from
   const style = signer.email ? await (await import('@/lib/mail/style')).writingStyle(tenantId, signer.email, signer.name).catch(() => '') : '';
+  const sheets = await (await import('@/lib/datasheets')).sheetsFor(tenantId, `${email.subject}\n${email.body}`, 4000).catch(() => '');
   const system = `You triage inbound email for a B2B sales desk. Read one email and return ONLY a JSON object:
 {
   "kind": "enquiry" | "reply" | "spam" | "newsletter" | "other",   // enquiry = someone wants a price, quote, sample or to buy
@@ -138,6 +139,7 @@ ${[signer.name, signer.title, signer.company].filter(Boolean).join('\n') || 'The
 
 CATALOGUE (for matching only):
 ${catalogue || 'No catalogue configured.'}
+${sheets ? `\nCOMPANY DATA (for the reply):\n${sheets}` : ''}
 ${style ? `\nFor reply_draft only:\n${style}` : ''}`;
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',

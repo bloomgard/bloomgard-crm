@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     const g = await guard(request, body?.tenantId || body?.parsedTenantId || null);
     if (!g.ok) return g.response;
     body.tenantId = g.tenantId;
-    const { tenantId, emailId, to, subject, htmlBody, parsedTenantId, cc, files, outboundId, aiDrafted } = body;
+    const { tenantId, emailId, to, subject, htmlBody, parsedTenantId, cc, files, outboundId, aiDrafted, draft } = body;
 
     if (!tenantId || !to || !subject || !htmlBody) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
       attachments: attachments.length ? attachments : undefined,
       log: {
         tenantId, sentBy: g.ctx?.email || null, source: 'inbox', inReplyTo, references,
-        qn: (String(subject).match(/QN-\d{4}-\d{3}(?:-Rev-\d+)?/) || [])[0] || null, files: sentFiles, aiDrafted: !!aiDrafted,
+        qn: (String(subject).match(/QN-\d{4}-\d{3}(?:-Rev-\d+)?/) || [])[0] || null, files: sentFiles, aiDrafted: !!aiDrafted, draft: typeof draft === 'string' ? draft : null,
       },
     });
 

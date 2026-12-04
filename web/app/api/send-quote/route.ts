@@ -96,7 +96,7 @@ export async function POST(req: Request) {
       log: {
         tenantId, sentBy: agentEmail || null, source: body.quoteId ? 'quote' : 'compose',
         quoteId: body.quoteId || null, qn: (String(subject).match(/QN-\d{4}-\d{3}(?:-Rev-\d+)?/) || [])[0] || null,
-        files: sentFiles, aiDrafted: !!body.aiDrafted,
+        files: sentFiles, aiDrafted: !!body.aiDrafted, draft: typeof body.draft === 'string' ? body.draft : null,
       },
     };
     

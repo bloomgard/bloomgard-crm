@@ -8,7 +8,7 @@ export type Kind =
   | 'task' | 'workflow' | 'workflow_run' | 'notification' | 'comment'
   | 'plugin' | 'changeset' | 'view' | 'skill' | 'share' | 'lead'
   | 'board' | 'card' | 'channel' | 'message' | 'chat_read'
-  | 'outbound_email' | 'email_file';
+  | 'outbound_email' | 'email_file' | 'reply_example' | 'style_profile' | 'datasheet' | 'upload';
 
 export type Rec<T = any> = { id: string; tenant_id: string; kind: Kind; title: string; data: T; created_at: string };
 
@@ -55,7 +55,12 @@ export type EventType =
   | 'task.completed'
   | 'quote.quiet'          // from the scheduler: no contact for N days
   | 'quote.due'            // from the scheduler: follow-up due date reached
-  | 'schedule.daily';      // from the scheduler, once a day
+  | 'schedule.daily'       // from the scheduler, once a day
+  | 'schedule.weekly'      // from the scheduler, on one weekday
+  | 'schedule.monthly'     // from the scheduler, on one day of the month
+  | 'stats.threshold'      // from the scheduler, when a workspace number crosses a line
+  | 'api.received'         // a quote or order came in through the Inbound API
+  | 'webhook.in';          // another system called one automation's own address
 
 export type PlatformEvent = {
   type: EventType;
@@ -68,7 +73,10 @@ export type PlatformEvent = {
 };
 
 export type TriggerType = 'quote.created' | 'quote.status_changed' | 'quote.quiet' | 'quote.due'
-  | 'log.added' | 'email.received' | 'comment.added' | 'schedule.daily' | 'manual';
+  | 'log.added' | 'email.received' | 'comment.added' | 'schedule.daily' | 'manual'
+  | 'schedule.weekly' | 'schedule.monthly' | 'stats.threshold' | 'api.received' | 'webhook.in';
+
+export type StatMetric = 'pipeline' | 'open_quotes' | 'quiet_quotes' | 'created_week' | 'won_month' | 'won_value_month' | 'unread_emails' | 'new_leads';
 
 export type Trigger = {
   type: TriggerType;
@@ -76,16 +84,22 @@ export type Trigger = {
   from?: string;        // quote.status_changed: only out of this status
   days?: number;        // quote.quiet: quiet for at least this many days
   module?: string;      // log.added: only this log module
+  weekday?: number;     // schedule.weekly: 0 Sunday … 6 Saturday
+  day?: number;         // schedule.monthly: 1 … 28
+  metric?: StatMetric;  // stats.threshold: which number
+  op?: 'gt' | 'gte' | 'lt' | 'lte';
+  value?: number;
 };
 
 export type ConditionOp = 'eq' | 'neq' | 'gt' | 'gte' | 'lt' | 'lte' | 'contains' | 'not_contains' | 'empty' | 'not_empty' | 'in';
-/** field: status | amount | client | created_by | days_quiet | qn | tag | source | reference | or "Section.field_key" for any form field */
+/** field: a BASE_FIELDS key (quote, email, date and time) or "Section.field_key" for any form field */
 export type Condition = { field: string; op: ConditionOp; value?: any };
 
 export type ActionType =
   | 'change_status' | 'add_log_entry' | 'create_task' | 'notify' | 'send_email'
   | 'ai_follow_up' | 'assign' | 'webhook' | 'slack' | 'add_note'
-  | 'set_tag' | 'send_quote_link';
+  | 'set_tag' | 'send_quote_link'
+  | 'http_request' | 'ai_reply' | 'ai_summary' | 'ai_tag' | 'stats_report';
 
 export type WorkflowAction = {
   type: ActionType;

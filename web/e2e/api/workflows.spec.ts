@@ -190,4 +190,26 @@ test.describe.serial('Automations (workflows)', () => {
     expect(del.status()).toBe(200);
     expect((await request.get(`${ENV.baseUrl}/api/workflows/${id}`, { headers: authed(token) })).status()).toBe(400);
   });
+
+  test('the newer triggers, conditions and steps are checked, and unsafe web addresses refused', async ({ request }) => {
+    const save = (name: string, workflow: any) => post(request, '/api/workflows', { name: `E2E ${tag} ${name}`, workflow });
+    const ok = async (name: string, workflow: any) => { const r = await save(name, workflow); expect(r.status(), await r.text()).toBe(200); const w = (await r.json()).workflow; made.push(w.id); return w; };
+
+    const weekly = await ok('weekly', { trigger: { type: 'schedule.weekly', weekday: 1 }, conditions: [], actions: [{ type: 'stats_report', params: { to: 'managers' } }] });
+    expect(weekly.trigger).toEqual({ type: 'schedule.weekly', weekday: 1 });
+    expect((await save('bad day', { trigger: { type: 'schedule.monthly', day: 31 }, conditions: [], actions: [{ type: 'notify', params: { to: 'managers', title: 'x' } }] })).status()).toBe(400);
+    expect((await save('bad metric', { trigger: { type: 'stats.threshold', metric: 'mood', op: 'gt', value: 1 }, conditions: [], actions: [{ type: 'notify', params: { to: 'managers', title: 'x' } }] })).status()).toBe(400);
+    for (const bad of ['http://example.com/x', 'https://localhost/x', 'https://10.0.0.5/x', 'https://192.168.1.2/x', 'https://169.254.169.254/latest']) {
+      const r = await save('bad url', { trigger: { type: 'manual' }, conditions: [], actions: [{ type: 'http_request', params: { url: bad } }] });
+      expect(r.status(), bad).toBe(400);
+    }
+    // date and product conditions keep their meaning
+    const dated = await ok('dated', { trigger: { type: 'quote.created' }, conditions: [{ field: 'quote_date', op: 'gt', value: '2026-01-01' }, { field: 'product', op: 'contains', value: 'flange' }], actions: [{ type: 'set_tag', params: { color: 'green' } }] });
+    expect(dated.conditions[0]).toEqual({ field: 'quote_date', op: 'gt', value: '2026-01-01' });
+
+    // a numbers trigger, tried without running: it reports what it would send
+    const dry = await post(request, '/api/workflows/draft/dry-run', { name: 'Numbers', workflow: { trigger: { type: 'stats.threshold', metric: 'open_quotes', op: 'gte', value: 0 }, conditions: [{ field: 'weekday', op: 'neq', value: 'Nowday' }], actions: [{ type: 'stats_report', params: { to: 'managers' } }] } });
+    expect(dry.status(), await dry.text()).toBe(200);
+    expect((await dry.json()).samples[0].steps[0].detail).toMatch(/^Would send: Pipeline/);
+  });
 });

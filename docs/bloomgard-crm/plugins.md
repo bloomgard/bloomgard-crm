@@ -16,7 +16,6 @@ them on; everyone can see what is connected.
 | **Slack** | Posts a one-line note to a channel when a quote is created or changes status. |
 | **Inbound API** | Lets your website enquiry form or another system create quotes here. |
 | **Accounting export** | Approved quotes, line by line, as CSV for Tally, Zoho Books or a spreadsheet. |
-| **WhatsApp**, **Calls** | Listed, but need your own WhatsApp Business (Meta-verified, via Gupshup or WATI) and Bland AI accounts before they can be switched on. |
 
 ## Webhook
 

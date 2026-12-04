@@ -64,8 +64,13 @@ function buildRows(columns: MasterDataEntry[]): Cell[][] {
   return expand(0, null);
 }
 
-export default function MasterDataUI({ tenantId, schemaFields }: MasterDataUIProps) {
-  const [activeTab, setActiveTab] = useState<"manual" | "auto">("manual");
+export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly: readOnlyProp }: MasterDataUIProps & {
+  /** one sheet of Company data (its tab_type); without it the old Manual / Auto-captured tabs show */
+  tabType?: string;
+  readOnly?: boolean;
+}) {
+  const [ownTab, setActiveTab] = useState<string>("manual");
+  const activeTab = tabType || ownTab;
   const { masterTree, isLoading, refreshTree } = useMasterDataFields(tenantId, activeTab);
 
   const [busy, setBusy] = useState(false);
@@ -233,7 +238,7 @@ export default function MasterDataUI({ tenantId, schemaFields }: MasterDataUIPro
   const doubts = importState ? importState.mapping.filter((m) => m.ai?.question && !m.resolved).length : 0;
 
   // ---- render -----------------------------------------------------------
-  const readOnly = activeTab === "auto";
+  const readOnly = readOnlyProp ?? activeTab === "auto";
 
   const renderGrid = (grid: Grid, gi: number) => {
     const rows = buildRows(grid.columns);
@@ -386,7 +391,7 @@ export default function MasterDataUI({ tenantId, schemaFields }: MasterDataUIPro
     <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden flex flex-col h-[800px]">
       {/* Tabs + toolbar */}
       <div className="flex items-center border-b border-gray-200 bg-gray-50 px-4 pt-3 gap-2">
-        {(["manual", "auto"] as const).map((t) => (
+        {!tabType && (["manual", "auto"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setActiveTab(t)}
@@ -398,7 +403,7 @@ export default function MasterDataUI({ tenantId, schemaFields }: MasterDataUIPro
         ))}
         <div className="ml-auto flex items-center gap-2 pb-2">
           {busy && <span className="text-xs text-gray-400">Saving…</span>}
-          {activeTab === "manual" && (
+          {!readOnly && (
             <>
               <button
                 onClick={() => { setAddColFor(""); setNewKey(schemaFields[0] || ""); }}
@@ -423,11 +428,11 @@ export default function MasterDataUI({ tenantId, schemaFields }: MasterDataUIPro
 
       <div className="p-6 flex-1 overflow-auto bg-[#fafafa]">
         {isLoading ? (
-          <div className="text-gray-400 text-center mt-20 font-medium">Loading Master Data…</div>
+          <div className="text-gray-400 text-center mt-20 font-medium">Loading…</div>
         ) : grids.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-gray-400 gap-3">
-            <p className="font-medium">No master data keys yet.</p>
-            {activeTab === "manual" && (
+            <p className="font-medium">No columns yet.</p>
+            {!readOnly && (
               <button onClick={() => { setAddColFor(""); setNewKey(schemaFields[0] || ""); }} className="text-sm font-semibold text-[#436bf9] flex items-center gap-1.5">
                 <Plus size={16} /> Add your first key
               </button>

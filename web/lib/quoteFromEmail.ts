@@ -246,6 +246,8 @@ export async function createQuoteFromAnalysis(o: {
     try {
       const { emit } = await import('@/lib/platform/events');
       await emit({ type: 'quote.created', tenantId, quoteId, actorEmail: agentEmail || null, data: { qn: qn, source: inbound ? 'email' : o.source === 'inbound_api' ? 'website' : 'api', tag, status } });
+      // automations that only care about orders and enquiries from the website / another system
+      if (o.source === 'inbound_api') await emit({ type: 'api.received', tenantId, quoteId, actorEmail: null, data: { qn, reference: o.reference || null, tag, status } });
     } catch { /* the quote exists; automations are best effort */ }
 
     // someone may have taken the same number a moment ago: keep numbers unique

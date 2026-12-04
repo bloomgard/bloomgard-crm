@@ -174,7 +174,7 @@ export default function MailView({ onCompose, onOpenLead, onOpenQuote, focusEmai
           subject: `Re: ${subject}`,
           htmlBody: escapeHtml(reply).replace(/\n/g, "<br/>"),
           files: uploads.filter((u) => u.state === "ready").map((u) => ({ path: u.path, filename: u.name })),
-          aiDrafted: !!aiDraft && reply.trim() === aiDraft.trim(),
+          draft: aiDraft || null,
         },
       });
       setReply(""); setAiDraft(""); setUploads([]);

@@ -143,6 +143,9 @@ export async function processAiAutoReply(
     const { writingStyle } = await import('@/lib/mail/style');
     const personalStyle = await writingStyle(tenant.id, (identity as any).email || quote?.created_by_email, identity.name);
     const styleBlock = personalStyle || toneExamples;
+    // company datasheets whose "use when" fits this conversation (a price list, a spec sheet…)
+    const { sheetsFor } = await import('@/lib/datasheets');
+    const sheetBlock = await sheetsFor(tenant.id, `${lastEmail.subject || ''}\n${lastEmail.body_text || ''}`).catch(() => '');
 
     const masterDataBlock = masterData
       ? `${masterData}\n\nSTRICT RULE: Only mention products, codes, specs or prices that literally appear above. If the client asks about something not listed, do NOT invent a name, spec or price — say you'll confirm and follow up.`
@@ -179,7 +182,7 @@ ${identityBlock}
 
 ${instructions ? `COMPANY INSTRUCTIONS FOR YOU (follow strictly):\n${instructions}\n` : ''}
 ${masterDataBlock}
-
+${sheetBlock ? `\n${sheetBlock}\n` : ''}
 ${styleBlock ? styleBlock + '\n' : ''}
 ${quoteContext}${routingHint}
 
