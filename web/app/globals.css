@@ -882,8 +882,6 @@ html:has(.jaali.dark) body { background-color: #0b0e1a !important; }
 .wn__card { position: relative; width: 100%; max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: auto;
   background: var(--color-white); color: var(--color-gray-800); border: 1px solid var(--color-gray-200); border-radius: 18px;
   box-shadow: var(--shadow-2xl); padding: 28px 28px 20px; animation: wn-rise .25s ease-out; }
-.wn__x { position: absolute; top: 14px; right: 14px; padding: 6px; border-radius: 999px; color: var(--color-gray-400); }
-.wn__x:hover { color: var(--color-gray-700); background: var(--color-gray-100); }
 .wn__kicker { font-family: var(--font-mono), ui-monospace, monospace; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-gray-500); }
 .wn__title { font-family: var(--font-display), Georgia, serif; font-weight: 400; font-size: 2rem; line-height: 1.1; letter-spacing: -0.01em; color: var(--color-gray-900); margin: 4px 0 18px; }
 .wn__topics { display: grid; gap: 16px; }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { LayoutDashboard, Sparkles, Workflow, ExternalLink, X } from "lucide-react";
+import { LayoutDashboard, Sparkles, Workflow, ExternalLink } from "lucide-react";
 
 import { WHATS_NEW_KEY } from "@/lib/whatsNew";
 
@@ -46,14 +46,8 @@ export default function WhatsNew({ docsUrl }: { docsUrl: string }) {
     try { if (localStorage.getItem(WHATS_NEW_KEY) !== "1") setOpen(true); } catch { setOpen(true); }
   }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    continueRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, dontShow]);
+  // no close button, no Escape, no click outside: it is read, then closed with Continue or Open docs
+  useEffect(() => { if (open) continueRef.current?.focus(); }, [open]);
 
   const close = () => {
     try {
@@ -65,9 +59,8 @@ export default function WhatsNew({ docsUrl }: { docsUrl: string }) {
 
   if (!open) return null;
   return (
-    <div className="wn" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div className="wn" role="presentation">
       <div className="wn__card" role="dialog" aria-modal="true" aria-labelledby="wn-title">
-        <button type="button" className="wn__x" onClick={close} aria-label="Close"><X className="w-4 h-4" aria-hidden /></button>
         <p className="wn__kicker">Bloomgard CMA</p>
         <h2 id="wn-title" className="wn__title">What&rsquo;s new</h2>
         <div className="wn__topics">

@@ -3,7 +3,8 @@ import { WHATS_NEW_KEY } from '../../lib/whatsNew';
 
 /**
  * What's new: three topics, a line pointing to the docs, Open docs and Continue. It comes back on
- * every visit until "Don't show again" is ticked; after that, never on this device.
+ * every visit until "Don't show again" is ticked; after that, never on this device. Only Continue or
+ * Open docs close it.
  */
 test.describe("What's new", () => {
   test.beforeEach(async ({ page }) => {
@@ -35,11 +36,15 @@ test.describe("What's new", () => {
     expect(await page.evaluate((k) => localStorage.getItem(k), WHATS_NEW_KEY)).toBe('1');
   });
 
-  test('Escape closes it like Continue', async ({ page }) => {
+  test('it can only be closed with Continue or Open docs: no close button, Escape or click outside', async ({ page }) => {
     await page.goto('/dashboard');
     const dialog = page.getByRole('dialog', { name: /What.s new/ });
     await expect(dialog).toBeVisible({ timeout: 30_000 });
+    await expect(dialog.getByRole('button', { name: 'Close' })).toHaveCount(0);
     await page.keyboard.press('Escape');
+    await page.mouse.click(10, 10);
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
     await expect(dialog).toBeHidden();
   });
 });
