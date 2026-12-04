@@ -33,6 +33,7 @@ import LeadsView from '@/components/platform/LeadsView';
 import InboxLeadPanel from '@/components/platform/InboxLeadPanel';
 import { api as platformApi, emitClientEvent } from '@/lib/platform/client';
 import { installAuthFetch } from '@/lib/authFetch';
+import WhatsNew from '@/components/WhatsNew';
 
 // every /api call from the workspace carries the user's session (see lib/authFetch.ts)
 installAuthFetch();
@@ -4135,6 +4136,8 @@ Command: ${dashCommand}`;
           </div>
         )}
       </main>
+
+      <WhatsNew docsUrl={DOCS_URL} />
 
       {selectedRecord && (
         <div

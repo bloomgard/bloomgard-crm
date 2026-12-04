@@ -1,0 +1,45 @@
+import { test, expect } from '@playwright/test';
+import { WHATS_NEW_KEY } from '../../lib/whatsNew';
+
+/**
+ * What's new: three topics, a line pointing to the docs, Open docs and Continue. It comes back on
+ * every visit until "Don't show again" is ticked; after that, never on this device.
+ */
+test.describe("What's new", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript((k) => { if (!sessionStorage.getItem('wn-test-started')) { localStorage.removeItem(k); sessionStorage.setItem('wn-test-started', '1'); } }, WHATS_NEW_KEY);
+  });
+
+  test('shows the three topics and the docs, and returns until told not to', async ({ page }) => {
+    await page.goto('/dashboard');
+    const dialog = page.getByRole('dialog', { name: /What.s new/ });
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+    for (const t of ['A new feel', 'AI capabilities', 'Automation and team features']) await expect(dialog.getByRole('heading', { name: t })).toBeVisible();
+    await expect(dialog).toContainText('Explore more on the docs');
+    await expect(dialog.getByRole('link', { name: /Open docs/ })).toHaveAttribute('href', /docs\.bloomgard\.co\/crm/);
+    await expect(dialog.getByRole('link', { name: /Open docs/ })).toHaveAttribute('target', '_blank');
+
+    // Continue without ticking: it shows again next time
+    await dialog.getByRole('button', { name: 'Continue' }).click();
+    await expect(dialog).toBeHidden();
+    await page.reload();
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+
+    // tick "Don't show again": gone for good
+    await dialog.getByLabel(/Don.t show again/).check();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
+    await expect(dialog).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: /Good (morning|afternoon|evening)|Working late/ })).toBeVisible({ timeout: 30_000 });
+    await expect(dialog).toBeHidden();
+    expect(await page.evaluate((k) => localStorage.getItem(k), WHATS_NEW_KEY)).toBe('1');
+  });
+
+  test('Escape closes it like Continue', async ({ page }) => {
+    await page.goto('/dashboard');
+    const dialog = page.getByRole('dialog', { name: /What.s new/ });
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
+});

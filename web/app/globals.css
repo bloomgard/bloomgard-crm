@@ -873,3 +873,38 @@ html:has(.jaali.dark) body { background-color: #0b0e1a !important; }
 .nav-brand { display: inline-flex; align-items: center; border: 0; padding: 2px; margin: -2px; background: none; color: inherit; cursor: pointer; border-radius: 6px; }
 .nav-brand:focus-visible { outline: 2px solid var(--neelam, #2747d8); outline-offset: 2px; }
 @media (max-width: 767px) { .nav-brand { cursor: default; } }
+
+/* ------------------------------------------------------------------
+   What's new (components/WhatsNew.tsx)
+   ------------------------------------------------------------------ */
+.wn { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: rgba(21, 18, 14, 0.45); backdrop-filter: blur(4px); animation: wn-fade .2s ease-out; }
+.wn__card { position: relative; width: 100%; max-width: 560px; max-height: calc(100dvh - 32px); overflow-y: auto;
+  background: var(--color-white); color: var(--color-gray-800); border: 1px solid var(--color-gray-200); border-radius: 18px;
+  box-shadow: var(--shadow-2xl); padding: 28px 28px 20px; animation: wn-rise .25s ease-out; }
+.wn__x { position: absolute; top: 14px; right: 14px; padding: 6px; border-radius: 999px; color: var(--color-gray-400); }
+.wn__x:hover { color: var(--color-gray-700); background: var(--color-gray-100); }
+.wn__kicker { font-family: var(--font-mono), ui-monospace, monospace; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--color-gray-500); }
+.wn__title { font-family: var(--font-display), Georgia, serif; font-weight: 400; font-size: 2rem; line-height: 1.1; letter-spacing: -0.01em; color: var(--color-gray-900); margin: 4px 0 18px; }
+.wn__topics { display: grid; gap: 16px; }
+.wn__topic { display: grid; grid-template-columns: 32px 1fr; gap: 12px; }
+.wn__icon { width: 32px; height: 32px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--neelam); background: color-mix(in srgb, var(--neelam) 9%, transparent); }
+.wn__topic h3 { font-size: 14px; font-weight: 600; color: var(--color-gray-900); margin: 5px 0 4px; }
+.wn__topic ul { display: grid; gap: 3px; }
+.wn__topic li { font-size: 13px; line-height: 1.5; color: var(--color-gray-600); padding-left: 12px; position: relative; }
+.wn__topic li::before { content: ""; position: absolute; left: 0; top: .62em; width: 4px; height: 4px; border-radius: 999px; background: var(--color-gray-300); }
+.wn__more { margin: 18px 0 0; font-size: 12.5px; color: var(--color-gray-500); }
+.wn__foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--color-gray-100); }
+.wn__check { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--color-gray-500); cursor: pointer; user-select: none; }
+.wn__check input { width: 13px; height: 13px; accent-color: var(--neelam); }
+.wn__actions { display: flex; gap: 8px; margin-left: auto; }
+.wn__btn { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; padding: 8px 16px; border-radius: 999px; transition: background .15s, border-color .15s; }
+.wn__btn--ghost { border: 1px solid var(--color-gray-200); color: var(--color-gray-700); }
+.wn__btn--ghost:hover { border-color: var(--color-gray-400); }
+.wn__btn--primary { background: var(--color-gray-900); color: var(--color-white); }
+.wn__btn--primary:hover { opacity: .9; }
+.dark .wn__icon { color: #7f9bff; background: rgba(127, 155, 255, 0.12); }
+@keyframes wn-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes wn-rise { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .wn, .wn__card { animation: none; } }
