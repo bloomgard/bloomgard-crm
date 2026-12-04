@@ -20,7 +20,7 @@ hold, do these steps*. Managers and admins create and change them; everyone can 
 | New enquiry | A client email that matches no quote becomes a task. |
 | Lost → ask why | Asks the owner to note why the quote was lost. |
 | Follow-up due | Tells the owner when a follow-up date arrives. |
-| Daily digest | Every morning, a summary for managers. |
+| Daily digest | Every day at a time you choose (9 am to start), a summary for managers. |
 
 ## Describe it in words
 
@@ -35,9 +35,10 @@ check it, change anything, then save. You can ask for the same in the Home chat.
 |---|---|
 | **Quote** | a quote is created · it changes stage (from or to a stage) · it goes quiet for N days · its follow-up date arrives · a log entry is added · a team note is added |
 | **Email** | a client email arrives |
-| **Date & time** | every morning · every week on a day · every month on a date (all at 9 in the morning) |
+| **Date & time** | every day at a time · every week on a day and time · every month on a date and time · every few hours (1 to 12) · once, on a date and time. Times are India time, to the minute. |
 | **API** | an order or enquiry arrives through the [Inbound API](/crm/platform/plugins#inbound-api) · another system calls this automation |
-| **Stats** | a number crosses a line, checked each morning: open pipeline value, open quotes, quiet quotes, quotes created this week, won this month (count or value), unread emails, new leads |
+| **Stats** | a number crosses a line, checked daily at a time you choose: open pipeline value, open quotes, quiet quotes, quotes created this week, won this month (count or value), unread emails, new leads |
+| **Team** | a to-do or approval is done |
 | **Manual** | only when run by hand |
 
 **Another system calls this automation:** once saved, the automation has its own address,
@@ -62,7 +63,7 @@ Each condition picks a field, a comparison that suits it and a value, from lists
 | **Quote** | move it to a stage · add a log entry · set the colour tag · hand it to someone · add a team note |
 | **Email** | send an email · email the client a link to the quote (their page to view, accept or ask for changes) |
 | **Team** | create a task · notify people in the app |
-| **AI** | write a follow-up to the client · **reply to the email using company data** (pick a [datasheet](/crm/sales/master-data), or let it use whichever applies) · summarise it for the team · pick the colour tag by your rule ("red if over ₹5 lakh, green for repeat clients") |
+| **AI** | write a follow-up to the client · **reply to the email using company data** (pick a [datasheet](/crm/sales/master-data), or let it use whichever applies) · summarise it for the team · pick the colour tag by your rule ("red if over ₹5 lakh, green for repeat clients") · **check something** and stop if not ("the email asks for a price") · **AI does it**: any instruction in your words |
 | **API** | call your webhook · post to Slack · **call any https web address** with what you choose to send |
 | **Stats** | send the numbers (pipeline, open and quiet quotes, new this week, won this month, unread emails, new leads) to the managers, a person or Slack |
 
@@ -70,6 +71,20 @@ AI replies and follow-ups are written the way the quote's owner writes (see [How
 for you](/crm/ai/ai-home#your-writing-style)). Text can use `{{client}}`, `{{contact}}`, `{{qn}}`,
 `{{amount}}`, `{{status}}`, `{{days_quiet}}`, `{{owner}}`, `{{tag}}` and `{{reference}}`; email triggers
 add `{{from}}` and `{{subject}}`.
+
+### When no ready-made step fits: AI does it
+
+**AI does it** takes an instruction in plain words, such as "find this week's quotes with no reply,
+write each client a short follow-up in our usual tone, and give me a task with the list". Bloomgard
+AI carries it out with the same tools as the Home chat (quotes, emails, company data, tasks, notes,
+tags, leads), makes at most 6 changes per run, and cannot change users, settings, the quote form or
+the catalogue. Turn on **Wait for an OK** to have each change approved on the OK list first.
+
+**AI checks something** is an "only if" for things the condition fields cannot test, like what an
+email is about. On a no, the steps after it are skipped.
+
+When you describe an automation in words, Bloomgard AI uses these two for any part that the
+ready-made steps don't cover, so nothing you ask for is dropped.
 
 ### Example: orders from your website
 
@@ -94,7 +109,7 @@ are planned.
 - **No loops.** A rule never runs twice in one chain of events, and a chain stops after three hops.
 - **Every run is recorded**, step by step, under **Recent runs**.
 
-Time-based rules (quiet, due, every morning) run once a day at 09:00 IST.
+Timed rules run at the time you set (India time) while anyone in the workspace has Bloomgard CMA open, and otherwise at the daily 9 am check. Each time slot runs once. Quiet-quote, follow-up-date and stats checks run once a day at their time.
 
 You can also describe one to Bloomgard AI ("when a quote over 5 lakh is created, ask a manager to
 check the price"); it drafts it in [Studio](/crm/platform/studio) for you to apply.

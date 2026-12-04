@@ -848,3 +848,21 @@ html:has(.jaali.dark) body { background-color: #0b0e1a !important; }
 .agent-file em { font-style: normal; font-size: 11px; color: var(--color-gray-500); }
 .agent-file button { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; color: var(--color-gray-500); }
 .agent-file button:hover { background: var(--color-gray-100); }
+
+/* ---- collapsible sidebar ---- */
+/* the Bloomgard mark, top left, when the sidebar is collapsed: ink on light, white on dark */
+.nav-mark { position: fixed; top: 18px; left: 16px; z-index: 95; width: 34px; height: 34px; align-items: center; justify-content: center;
+  border: 0; padding: 0; background: transparent; border-radius: 10px; cursor: pointer; color: #000; transition: background-color .15s ease, transform .15s ease; }
+.dark .nav-mark { color: #fff; }
+.nav-mark:hover { background: rgba(0, 0, 0, 0.06); }
+.dark .nav-mark:hover { background: rgba(255, 255, 255, 0.08); }
+.nav-mark:active { transform: scale(0.94); }
+.nav-mark:focus-visible { outline: 2px solid var(--neelam, #2747d8); outline-offset: 2px; }
+.nav-mark__glyph { display: block; width: 22px; height: 22px; background: currentColor;
+  -webkit-mask: url(/brand/mark.png) center / contain no-repeat; mask: url(/brand/mark.png) center / contain no-repeat; }
+/* the strip along the left edge that opens the sidebar while the pointer is on it */
+.nav-edge { position: fixed; top: 0; bottom: 0; left: 0; width: 10px; z-index: 94; }
+/* the wordmark in the sidebar is the collapse button */
+.nav-brand { display: inline-flex; align-items: center; border: 0; padding: 2px; margin: -2px; background: none; color: inherit; cursor: pointer; border-radius: 6px; }
+.nav-brand:focus-visible { outline: 2px solid var(--neelam, #2747d8); outline-offset: 2px; }
+@media (max-width: 767px) { .nav-brand { cursor: default; } }

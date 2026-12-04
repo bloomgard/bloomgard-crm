@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { db, AgentCtx, quoteValue, clientName, metaPlan, daysSince } from '@/lib/agent/core';
 import { prepare, executeAction } from '@/lib/agent/tools';
-import { listRecs, getRec, createRec, updateRec, teamMembers } from './store';
+import { listRecs, getRec, createRec, updateRec, teamMembers, claimRec } from './store';
 import { systemCtx } from './ctx';
 import { notify } from './notify';
 import { createTask } from './tasks';
@@ -10,7 +10,8 @@ import { sendPluginMessage } from './plugins';
 import { addComment } from './comments';
 import { ACTION_OPTIONS, APPROVABLE, OP_OPTIONS, TRIGGER_OPTIONS, inr } from './workflowTemplates';
 import { TAGS, tagOf, toTag } from '@/lib/tags';
-import { QUOTE_FREE_FIELDS, STAT_METRICS, WEEKDAYS } from './workflowTemplates';
+import { DEFAULT_TIME, QUOTE_FREE_FIELDS, STAT_METRICS, WEEKDAYS } from './workflowTemplates';
+import { IST, normTime, onceAt, slotDue } from './schedule';
 import type { StatMetric } from './types';
 import { FAST_MODEL, parseModelJson } from '@/lib/ai/models';
 import type {
@@ -129,9 +130,12 @@ function sourceLabel(src: any) {
 
 /** Today in India, for the date-and-time conditions. */
 const istParts = () => {
-  const d = new Date(Date.now() + 5.5 * 3600 * 1000);
+  const d = new Date(Date.now() + IST);
   return { weekday: d.getUTCDay(), day: d.getUTCDate(), date: d.toISOString().slice(0, 10) };
 };
+
+const SCHEDULED = new Set(['quote.quiet', 'quote.due', 'schedule.daily', 'schedule.weekly', 'schedule.monthly', 'schedule.hourly', 'schedule.once', 'stats.threshold']);
+const isSchedule = (type: string) => type.startsWith('schedule.');
 
 function fieldValue(q: any, field: string, ev?: PlatformEvent | null) {
   const d = ev?.data || {};
@@ -256,6 +260,21 @@ export function validateWorkflow(w: any, env: ValidationEnv = {}): WorkflowData 
     if (!(days >= 1 && days <= 365)) throw new Error('Quiet for how many days? Use a number from 1 to 365.');
     trigger.days = days;
   }
+  // a time of day for everything the scheduler runs (India time); the old ones ran at 9
+  if (['schedule.daily', 'schedule.weekly', 'schedule.monthly', 'quote.quiet', 'quote.due', 'stats.threshold'].includes(t.type)) {
+    trigger.time = normTime(t.time ?? DEFAULT_TIME) ?? undefined;
+    if (!trigger.time) throw new Error('Give the time as hours and minutes, e.g. 18:30.');
+  }
+  if (t.type === 'schedule.hourly') {
+    const h = Math.round(Number(t.hours ?? 1));
+    if (!(h >= 1 && h <= 12)) throw new Error('Every how many hours? Use a number from 1 to 12.');
+    trigger.hours = h;
+  }
+  if (t.type === 'schedule.once') {
+    const at = String(t.at || '').trim().slice(0, 16);
+    if (onceAt(at) == null) throw new Error('Pick the date and time it should run.');
+    trigger.at = at;
+  }
   if (t.type === 'schedule.weekly') {
     const wd = Math.round(Number(t.weekday ?? 1));
     if (!(wd >= 0 && wd <= 6)) throw new Error('Pick the day of the week it runs.');
@@ -349,6 +368,8 @@ export function validateWorkflow(w: any, env: ValidationEnv = {}): WorkflowData 
       case 'ai_tag': need('rules', 'the rule the AI should follow, e.g. "red if over 5 lakh, green if a repeat client"'); break;
       case 'stats_report': p.to = p.to || 'managers'; break;
       case 'slack': case 'webhook': need('text', 'a message'); break;
+      case 'ai_check': need('question', 'what the AI should check, e.g. "the email asks for a price"'); break;
+      case 'ai_task': need('instructions', 'what the AI should do, in your words'); p.instructions = String(p.instructions).slice(0, 2000); break;
     }
     const approval = APPROVABLE.has(a.type) ? !!a.approval : false;
     return { type: a.type, params: p, approval };
@@ -362,6 +383,7 @@ export function validateWorkflow(w: any, env: ValidationEnv = {}): WorkflowData 
     source: w.source || 'user',
     runs: Number(w.runs || 0),
     last_run_at: w.last_run_at ?? null,
+    ...(w.last_checked_at ? { last_checked_at: w.last_checked_at } : {}),
   };
 }
 
@@ -438,7 +460,23 @@ type RunEnv = {
   depth: number;
   chain: string[];
   ctx: () => Promise<AgentCtx>;
+  stop?: boolean;   // set by an AI check that said no: the remaining steps are skipped
 };
+
+/** Tools the AI step may not use: account, form and catalogue changes stay with people. */
+const AI_TASK_BLOCKED = new Set(['add_user', 'update_settings', 'change_form', 'update_master_item', 'add_master_item', 'propose_changes', 'list_changes', 'dry_run_automation', 'diagnose_workspace', 'export_quotes', 'make_chart', 'check_email_domain']);
+const AI_TASK_MAX_CHANGES = 6;
+
+/** What set the automation off, in words, for the AI steps. */
+async function contextFor(env: RunEnv) {
+  const { tenantId, q, ev, vars } = env;
+  if (q) return await quoteBrief(tenantId, q);
+  if (ev.type === 'email.received') return `A client email.\nFrom: ${vars.from}\nSubject: ${vars.subject}\n\n${String(ev.data?.body || '').slice(0, 4000)}`;
+  if (ev.type === 'task.completed') return `A to-do was completed: "${ev.data?.title || ''}"${ev.actorEmail ? ` by ${ev.actorEmail}` : ''}.`;
+  if (ev.type === 'webhook.in' || ev.type === 'stats.threshold') return `${ev.type === 'webhook.in' ? 'Another system sent' : 'The number that set it off'}: ${JSON.stringify(ev.data || {}).slice(0, 3000)}`;
+  if (isSchedule(ev.type)) return `It is the scheduled time (${istParts().date}, India). Today's numbers: ${vars.open_quotes ?? '?'} open quotes, ${vars.quiet_quotes ?? '?'} quiet, ${vars.pipeline ?? '?'} in the pipeline.`;
+  return `Event: ${ev.type}.`;
+}
 
 async function runStep(a: WorkflowAction, env: RunEnv): Promise<StepOut> {
   const { tenantId, rec, q, vars, dry, ev } = env;
@@ -626,6 +664,74 @@ ${emailText}`, 900);
         const subject = ev.type === 'email.received' ? (/^re:/i.test(vars.subject) ? vars.subject : `Re: ${vars.subject || 'your enquiry'}`) : `Re: ${qn}`;
         return await doOrQueue('send_email', { to, subject, body, quote_qn: qn || null }, !!a.approval, `reply to ${to}`, q ? await resolveMember(tenantId, 'owner', q, w) : null);
       }
+      case 'ai_check': {
+        const question = render(p.question, vars);
+        if (dry) return step('done', `Would ask the AI whether ${question}, and stop here if not.`);
+        const answer = await askAI(`Answer YES or NO only. Is this true: ${question}?\n\n${await contextFor(env)}`, 10);
+        const yes = /^\W*yes/i.test(answer || ''), no = /^\W*no/i.test(answer || '');
+        if (!yes && !no) { env.stop = true; return step('failed', 'The AI did not answer (check the AI account balance); stopped here.'); }
+        if (no) { env.stop = true; return step('skipped', `The AI found it is not so (${question}); the rest was skipped.`); }
+        return step('done', `The AI found ${question}.`);
+      }
+      case 'ai_task': {
+        // anything the person can describe: the assistant works it out with its own tools. Its changes go
+        // through on their own (the automation is the permission), or onto the OK list with the switch on.
+        const instructions = render(p.instructions, vars);
+        if (dry) return step(a.approval ? 'queued' : 'done', `Would have the AI ${a.approval ? 'work out, and put its changes on the OK list:' : 'do:'} "${instructions.slice(0, 160)}".`);
+        const [{ TOOLS, runTool }, { runToolLoop }, { SMART_MODEL }] = await Promise.all([import('@/lib/agent/tools'), import('@/lib/ai/client'), import('@/lib/ai/models')]);
+        const ctx = await env.ctx();
+        const chained = { ...ctx, event: { depth: env.depth + 1, chain: [...env.chain, rec.id] } } as AgentCtx;
+        const done: string[] = [];
+        let changes = 0, queued = 0, failures = 0;
+        const system = `You are Bloomgard AI, running as one step of the automation "${name}" in ${ctx.tenant?.company_name || 'this company'}'s quotation workspace. Nobody is watching and nobody can answer questions: carry out the instruction with your tools, then reply with one or two plain sentences on what you did, or why you could not.
+The person who made this automation has already given permission, so changes you make with tools (emails, stages, tags, notes, tasks, leads) go through${a.approval ? ' onto the OK list for a person to approve' : ' on their own'}. Make at most ${AI_TASK_MAX_CHANGES} changes. Read before you change: look up the quote, email or data first. Use only facts from your tools and the context below; never invent prices, products, people or dates. If the instruction does not apply to what set it off, do nothing and say so.
+Today is ${istParts().date} (India).`;
+        const out = await runToolLoop({
+          model: SMART_MODEL, system, maxSteps: 10, maxTokens: 4000,
+          tools: TOOLS.filter((t: any) => !AI_TASK_BLOCKED.has(t.function.name)) as any,
+          history: [{ role: 'user', content: `INSTRUCTION\n${instructions}\n\nWHAT SET IT OFF\n${await contextFor(env)}` }],
+          onToolCalls: async (calls) => {
+            const results: Array<{ id: string; content: string }> = [];
+            for (const c of calls) {
+              let res: any;
+              try { res = AI_TASK_BLOCKED.has(c.name) ? { result: { error: 'Not available inside an automation.' } } : await runTool(c.name, c.args, ctx); }
+              catch (e: any) { res = { result: { error: e?.message || 'Failed.' } }; }
+              const pend = res.pending;
+              if (!pend) {
+                let content = JSON.stringify(res.result ?? null);
+                if (content.length > 12000) content = content.slice(0, 12000) + '…[truncated]';
+                results.push({ id: c.id, content });
+                continue;
+              }
+              if (++changes > AI_TASK_MAX_CHANGES) { results.push({ id: c.id, content: JSON.stringify({ error: `The limit of ${AI_TASK_MAX_CHANGES} changes per run is reached.` }) }); continue; }
+              const action = { kind: pend.kind, title: pend.title, summary: pend.summary, details: pend.details, payload: pend.payload };
+              if (a.approval) {
+                const t = await createTask(tenantId, {
+                  title: action.title + (qn ? ` · ${qn}` : ''), type: 'approval', action, note: `${label}. ${action.summary}`,
+                  source: 'workflow', source_ref: rec.id, source_label: label, quote_id: q?.id || null, qn: qn || null,
+                  assigned_to: q ? await resolveMember(tenantId, 'owner', q, w) : null, created_by: w.created_by || null,
+                });
+                queued++; done.push(`${action.summary} (waiting for an OK, task ${t.id.slice(0, 8)})`);
+                results.push({ id: c.id, content: JSON.stringify({ queued: true, note: 'On the OK list for a person to approve.' }) });
+                continue;
+              }
+              try {
+                const r = await scoped(() => executeAction(action.kind, action.payload, chained));
+                done.push(r.message);
+                results.push({ id: c.id, content: JSON.stringify({ done: true, message: r.message }) });
+              } catch (e: any) {
+                failures++;
+                results.push({ id: c.id, content: JSON.stringify({ error: e?.message || 'Failed.' }) });
+              }
+            }
+            return { results };
+          },
+        }).catch((e: any) => ({ text: null, error: e?.message || 'The AI did not answer.' }) as any);
+        if ((out as any).error) return step('failed', `${(out as any).error}${done.length ? ` Done before that: ${done.join('; ')}.` : ''}`);
+        const said = String(out.text || '').trim().replace(/\s+/g, ' ').slice(0, 400);
+        const detail = [said, done.length ? `Changes: ${done.join('; ')}.` : ''].filter(Boolean).join(' ') || 'The AI finished without changing anything.';
+        return step(failures && !done.length ? 'failed' : queued ? 'queued' : 'done', detail.slice(0, 1200));
+      }
       case 'stats_report': {
         const m = await metrics(tenantId);
         const text = `Pipeline ${inr(m.pipeline)} across ${m.open_quotes} open quotes · ${m.quiet_quotes} quiet for 5+ days · ${m.created_week} new this week · won this month: ${m.won_month} (${inr(m.won_value_month)}) · ${m.unread_emails} unread emails · ${m.new_leads} new leads`;
@@ -724,7 +830,10 @@ async function runOne(rec: Rec<WorkflowData>, ev: PlatformEvent, q: any, o: { dr
     ctx: () => (ctxP ||= systemCtx(rec.tenant_id, w.created_by)),
   };
   const steps: StepOut[] = [];
-  for (const a of w.actions || []) steps.push(await runStep(a, env));
+  for (const a of w.actions || []) {
+    if (env.stop) { steps.push({ action: a.type, outcome: 'skipped', detail: 'Skipped: an AI check above said no.' }); continue; }
+    steps.push(await runStep(a, env));
+  }
   const outcome: WorkflowRunData['outcome'] = steps.some((s) => s.outcome === 'failed') ? 'failed'
     : steps.some((s) => s.outcome === 'queued') ? 'queued' : steps.some((s) => s.outcome === 'done') ? 'done' : 'skipped';
   const run: WorkflowRunData = { ...base, outcome, steps };
@@ -793,7 +902,7 @@ export async function dryRunWorkflow(tenantId: string, workflow: WorkflowData, o
   const quoteBound = TRIGGER_OPTIONS.find((t) => t.type === w.trigger.type)?.quoteBound;
   const fakeEv: PlatformEvent = { type: (w.trigger.type === 'manual' ? 'quote.updated' : w.trigger.type) as any, tenantId, data: { to: w.trigger.to, from: w.trigger.from, module: w.trigger.module } };
   if (!quoteBound) {
-    const extra = w.trigger.type === 'schedule.daily' ? await digestVars(tenantId) : {};
+    const extra = isSchedule(w.trigger.type) ? await digestVars(tenantId) : {};
     const run = await runOne(rec, { ...fakeEv, data: { ...fakeEv.data, from: 'client@example.com', subject: 'Enquiry' } }, null, { dry: true, depth: 0, chain: [], extraVars: extra });
     return { scanned: 0, matched: 1, samples: [{ quote_id: null, qn: null, client: null, amount: null, status: null, days_quiet: null, steps: run.steps }] };
   }
@@ -827,7 +936,7 @@ export async function runWorkflowNow(tenantId: string, workflowId: string, o: { 
     if (!run.steps.length && run.outcome === 'skipped') throw new Error(`${q.qn_number} does not meet this automation's conditions.`);
     results.push(run);
   } else if (!quoteBound) {
-    results.push(await runOne(rec, ev, null, { depth: 0, chain: [], extraVars: w.trigger.type === 'schedule.daily' ? await digestVars(tenantId) : {} }));
+    results.push(await runOne(rec, ev, null, { depth: 0, chain: [], extraVars: isSchedule(w.trigger.type) ? await digestVars(tenantId) : {} }));
   } else {
     const quotes = await loadQuotes(tenantId, { limit: 1000 });
     const pool = candidatesFor(w.trigger, quotes).filter((q) => (w.conditions || []).every((c) => conditionHolds(c, q))).slice(0, 25);
@@ -846,49 +955,54 @@ async function digestVars(tenantId: string): Promise<Vars> {
 }
 
 /**
- * The daily scheduler (GET /api/cron/tick): quiet quotes, due follow-ups and morning workflows,
- * for one workspace or all of them. Each workflow acts on at most 50 quotes per tick, and never on
- * the same quote again within its own window.
+ * The scheduler: every automation that runs on a clock (any time of day, every few hours, once,
+ * the daily quiet / follow-up / stats checks), for one workspace or all of them. It is called by
+ * Vercel Cron (GET /api/cron/tick) and, while anyone has the app open, by the app itself every few
+ * minutes (POST /api/workflows/tick), so a 6:30 pm automation runs at about 6:30 pm.
+ *
+ * Each time slot runs once: the scheduler claims it by moving the automation's last_checked_at
+ * forward in one conditional update, so two ticks at the same moment cannot both run it. A slot that
+ * passed before the automation was saved does not run (the first look only sets the baseline), and a
+ * slot missed while nothing ticked runs at the next tick. Quote-bound checks act on at most 50
+ * quotes per run, and never on the same quote again within their own window.
  */
-export async function runScheduled(o: { tenantId?: string } = {}) {
+export async function runScheduled(o: { tenantId?: string; now?: number } = {}) {
   let tenantIds: string[];
   if (o.tenantId) tenantIds = [o.tenantId];
   else {
     const { data } = await db.from('tenants').select('id');
     tenantIds = (data || []).map((t: any) => t.id);
   }
+  const now = o.now ?? Date.now();
   const summary = { tenants: 0, workflows: 0, runs: 0, errors: [] as string[] };
   for (const tenantId of tenantIds) {
     try {
-      const flows = (await enabledWorkflows(tenantId)).filter((r) => ['quote.quiet', 'quote.due', 'schedule.daily', 'schedule.weekly', 'schedule.monthly', 'stats.threshold'].includes(r.data.trigger.type));
+      const flows = (await enabledWorkflows(tenantId)).filter((r) => SCHEDULED.has(r.data.trigger.type));
       if (!flows.length) continue;
       summary.tenants++;
       let quotes: any[] | null = null;
       const allQuotes = async () => (quotes ||= await loadQuotes(tenantId, { limit: 2000 }));
       for (const rec of flows) {
-        summary.workflows++;
         const t = rec.data.trigger;
-        const ranToday = !!rec.data.last_run_at && Date.now() - new Date(rec.data.last_run_at).getTime() < 20 * 3600 * 1000;
-        if (t.type === 'schedule.weekly' || t.type === 'schedule.monthly') {
-          const now = istParts();
-          if (ranToday || (t.type === 'schedule.weekly' ? now.weekday !== (t.weekday ?? 1) : now.day !== (t.day || 1))) continue;
-          await runOne(rec, { type: t.type, tenantId }, null, { depth: 0, chain: [], extraVars: await digestVars(tenantId) });
+        const prev = rec.data.last_checked_at ?? null;
+        const sinceIso = prev || rec.data.last_run_at || null;
+        const due = !!sinceIso && slotDue(t, new Date(sinceIso).getTime(), now);
+        // nothing due, or a first look: only set the baseline when there is none
+        if (!due && sinceIso) continue;
+        const claimed = await claimRec(tenantId, 'workflow', rec.id, 'last_checked_at', prev, { last_checked_at: new Date(now).toISOString() }, rec.data.updated_at ?? null);
+        if (!claimed || !due) continue;
+        summary.workflows++;
+        if (isSchedule(t.type)) {
+          await runOne(rec, { type: t.type as any, tenantId }, null, { depth: 0, chain: [], extraVars: await digestVars(tenantId) });
           summary.runs++;
           continue;
         }
         if (t.type === 'stats.threshold') {
-          if (ranToday) continue;
           const m = await metrics(tenantId);
           const v = m[t.metric as StatMetric] ?? 0, line = Number(t.value || 0);
           const holds = t.op === 'gt' ? v > line : t.op === 'gte' ? v >= line : t.op === 'lt' ? v < line : v <= line;
           if (!holds) continue;
           await runOne(rec, { type: 'stats.threshold', tenantId, data: { metric: t.metric, value: v, line } }, null, { depth: 0, chain: [], extraVars: await digestVars(tenantId) });
-          summary.runs++;
-          continue;
-        }
-        if (t.type === 'schedule.daily') {
-          if (ranToday) continue;
-          await runOne(rec, { type: 'schedule.daily', tenantId }, null, { depth: 0, chain: [], extraVars: await digestVars(tenantId) });
           summary.runs++;
           continue;
         }

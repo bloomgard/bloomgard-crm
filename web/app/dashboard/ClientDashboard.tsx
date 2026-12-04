@@ -213,6 +213,16 @@ export default function ClientDashboard() {
     return vals.filter(v => !v.parent_value_id || parentIds.includes(v.parent_value_id));
   };
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  // desktop sidebar: pinned open, or collapsed to the Bloomgard mark (it peeks while the pointer is at the left edge)
+  const [navCollapsed, setNavCollapsed] = useState(false);
+  const [navPeek, setNavPeek] = useState(false);
+  const peekTimer = useRef<any>(null);
+  useEffect(() => { try { setNavCollapsed(localStorage.getItem('bg_nav_collapsed') === '1'); } catch { /* private mode */ } }, []);
+  const setCollapsed = (v: boolean) => { setNavCollapsed(v); setNavPeek(false); try { localStorage.setItem('bg_nav_collapsed', v ? '1' : '0'); } catch { /* private mode */ } };
+  const peek = (v: boolean) => {
+    clearTimeout(peekTimer.current);
+    if (v) setNavPeek(true); else peekTimer.current = setTimeout(() => setNavPeek(false), 250);
+  };
   const [selectedRecord, setSelectedRecord] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [viewingDoc, setViewingDoc] = useState(null);
@@ -505,6 +515,16 @@ export default function ClientDashboard() {
   };
 
   const getApiUrl = (endpoint) => endpoint;
+
+  // Automations set for a time of day: while the app is open, ask the server every few minutes to run
+  // whatever is due (each slot runs once, however many people have it open).
+  useEffect(() => {
+    if (!tenantId) return;
+    const tick = () => { if (document.visibilityState !== 'hidden' || Math.random() < 0.34) fetch('/api/workflows/tick', { method: 'POST' }).catch(() => {}); };
+    const first = setTimeout(tick, 15_000);
+    const every = setInterval(tick, 4 * 60_000);
+    return () => { clearTimeout(first); clearInterval(every); };
+  }, [tenantId]);
 
   useEffect(() => {
     if (chatEndRef.current) chatEndRef.current.scrollIntoView({ behavior: "smooth" });
@@ -2112,11 +2132,27 @@ Command: ${dashCommand}`;
       )}
       {isMobileMenuOpen && <div onClick={() => setIsMobileMenuOpen(false)} className="md:hidden fixed inset-0 bg-black/50 z-[90] backdrop-blur-sm transition-opacity"></div>}
 
-      <aside className={`fixed inset-y-0 left-0 z-[100] w-60 flex flex-col border-r transition-transform duration-300 ease-in-out overflow-hidden rounded-none
-        ${isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0'}
+      {/* collapsed: the Bloomgard mark top left (click to pin the sidebar open); the left edge opens it for a peek */}
+      {navCollapsed && !navPeek && (
+        <button type="button" onClick={() => setCollapsed(false)}
+          className="nav-mark hidden md:flex" aria-label="Open the sidebar" title="Open the sidebar">
+          <span aria-hidden="true" className="nav-mark__glyph" />
+        </button>
+      )}
+      {navCollapsed && <div className="nav-edge hidden md:block" aria-hidden="true" onMouseEnter={() => peek(true)} onMouseLeave={() => peek(false)} />}
+
+      <aside data-testid="sidebar" data-state={navCollapsed ? (navPeek ? 'peek' : 'collapsed') : 'open'}
+        onMouseEnter={() => { if (navCollapsed) peek(true); }} onMouseLeave={() => { if (navCollapsed) peek(false); }}
+        className={`fixed inset-y-0 left-0 z-[100] w-60 flex flex-col border-r transition-transform duration-300 ease-in-out overflow-hidden rounded-none
+        ${isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : navCollapsed && !navPeek ? '-translate-x-full' : navCollapsed ? '-translate-x-full md:translate-x-0 md:shadow-2xl' : '-translate-x-full md:translate-x-0'}
         ${isDark ? 'bg-[#121628] border-[#262c47]' : 'bg-white border-gray-200'}`}>
         <div className="px-4 pt-6 pb-4 border-b border-gray-100">
-          <h1 className="text-gray-900"><BrandLockup height={25} /></h1>
+          <h1 className="text-gray-900">
+            <button type="button" className="nav-brand" onClick={() => { if (isMobileMenuOpen) return; setCollapsed(!navCollapsed); }}
+              aria-label={navCollapsed ? 'Keep the sidebar open' : 'Collapse the sidebar'} title={navCollapsed ? 'Keep the sidebar open' : 'Collapse the sidebar'}>
+              <BrandLockup height={25} />
+            </button>
+          </h1>
           <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest mt-1">{companyName || "Workspace"}</p>
         </div>
         <nav className="flex-1 px-3 space-y-1 mt-3 overflow-y-auto scrollbar-hide">
@@ -2169,7 +2205,7 @@ Command: ${dashCommand}`;
         </div>
       </aside>
 
-      <main className={`flex-1 min-w-0 w-full px-3 md:ml-60 md:px-6 lg:px-8 pt-[calc(env(safe-area-inset-top)+5rem)] md:pt-6 pb-[calc(env(safe-area-inset-bottom)+1rem)] min-h-screen relative z-10 transition-all duration-500 ${isGlass ? '!bg-transparent' : ''}`}>
+      <main className={`flex-1 min-w-0 w-full px-3 ${navCollapsed ? 'md:ml-0 md:pl-16 md:pr-6 lg:pr-8' : 'md:ml-60 md:px-6 lg:px-8'} pt-[calc(env(safe-area-inset-top)+5rem)] md:pt-6 pb-[calc(env(safe-area-inset-bottom)+1rem)] min-h-screen relative z-10 transition-all duration-500 ${isGlass ? '!bg-transparent' : ''}`}>
         {isGlass && (
           <>
             {isDark && <div className="fixed inset-0 z-[-1] bg-black/30 transition-opacity duration-700"></div>}

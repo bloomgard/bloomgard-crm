@@ -196,7 +196,7 @@ test.describe.serial('Automations (workflows)', () => {
     const ok = async (name: string, workflow: any) => { const r = await save(name, workflow); expect(r.status(), await r.text()).toBe(200); const w = (await r.json()).workflow; made.push(w.id); return w; };
 
     const weekly = await ok('weekly', { trigger: { type: 'schedule.weekly', weekday: 1 }, conditions: [], actions: [{ type: 'stats_report', params: { to: 'managers' } }] });
-    expect(weekly.trigger).toEqual({ type: 'schedule.weekly', weekday: 1 });
+    expect(weekly.trigger).toEqual({ type: 'schedule.weekly', weekday: 1, time: '09:00' });
     expect((await save('bad day', { trigger: { type: 'schedule.monthly', day: 31 }, conditions: [], actions: [{ type: 'notify', params: { to: 'managers', title: 'x' } }] })).status()).toBe(400);
     expect((await save('bad metric', { trigger: { type: 'stats.threshold', metric: 'mood', op: 'gt', value: 1 }, conditions: [], actions: [{ type: 'notify', params: { to: 'managers', title: 'x' } }] })).status()).toBe(400);
     for (const bad of ['http://example.com/x', 'https://localhost/x', 'https://10.0.0.5/x', 'https://192.168.1.2/x', 'https://169.254.169.254/latest']) {

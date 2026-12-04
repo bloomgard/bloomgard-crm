@@ -1,7 +1,7 @@
 import { withCtx } from '@/lib/platform/route';
 import { runWorkflowNow } from '@/lib/platform/workflows';
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 /**
  * POST (managers): run an automation now. `{ quote_id }` runs it on that quote (its conditions

@@ -87,10 +87,17 @@ const blankAction = (type: ActionType): WorkflowAction => {
     case "ai_summary": return { type, params: { to: "note", instructions: "" } };
     case "ai_tag": return { type, params: { rules: "" } };
     case "stats_report": return { type, params: { to: "managers", title: "Your numbers today" } };
+    case "ai_check": return { type, params: { question: "" } };
+    case "ai_task": return { type, params: { instructions: "" }, approval: false };
     case "slack": case "webhook": return { type, params: { text: "" } };
     default: return { type, params: {} };
   }
 };
+
+/** Triggers that run at a time of day (India time). */
+const TIMED = new Set<TriggerType>(["schedule.daily", "schedule.weekly", "schedule.monthly", "quote.quiet", "quote.due", "stats.threshold"]);
+/** An hour from now, India time, as "YYYY-MM-DDTHH:MM" for a one-off run. */
+const soon = () => new Date(Date.now() + 5.5 * 3600e3 + 3600e3).toISOString().slice(0, 14) + "00";
 
 const newDraft = (): Draft => ({ name: "", trigger: { type: "quote.quiet", days: 5 }, conditions: [], actions: [blankAction("ai_follow_up")], enabled: true });
 
@@ -291,8 +298,10 @@ function Builder(p: {
   const defOf = (key: string) => fieldDefs.find((f) => f.key === key) || { key, label: key, type: "text" as const, group: "Quote form" };
   const groups = [...new Set(fieldDefs.map((f) => f.group))];
   const setTrigger = (type: TriggerType) => p.onPatch({
-    trigger: type === "quote.quiet" ? { type, days: t.days || 5 } : type === "schedule.weekly" ? { type, weekday: 1 } : type === "schedule.monthly" ? { type, day: 1 }
-      : type === "stats.threshold" ? { type, metric: "quiet_quotes", op: "gt", value: 5 } : { type },
+    trigger: type === "quote.quiet" ? { type, days: t.days || 5, time: t.time || "09:00" } : type === "schedule.weekly" ? { type, weekday: 1, time: t.time || "09:00" }
+      : type === "schedule.monthly" ? { type, day: 1, time: t.time || "09:00" } : type === "schedule.daily" || type === "quote.due" ? { type, time: t.time || "09:00" }
+      : type === "schedule.hourly" ? { type, hours: 2 } : type === "schedule.once" ? { type, at: soon() }
+      : type === "stats.threshold" ? { type, metric: "quiet_quotes", op: "gt", value: 5, time: t.time || "09:00" } : { type },
   });
   const setCond = (i: number, patch: Partial<Condition>) => p.onPatch({ conditions: draft.conditions.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
   const [describe, setDescribe] = useState("");
@@ -376,7 +385,6 @@ function Builder(p: {
               <select value={t.weekday ?? 1} onChange={(e) => p.onPatch({ trigger: { ...t, weekday: Number(e.target.value) } })} aria-label="Day of the week">
                 {WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}
               </select>
-              <span>at 9 in the morning</span>
             </label>
           )}
           {t.type === "schedule.monthly" && (
@@ -385,7 +393,27 @@ function Builder(p: {
               <select value={t.day ?? 1} onChange={(e) => p.onPatch({ trigger: { ...t, day: Number(e.target.value) } })} aria-label="Day of the month">
                 {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>{d}</option>)}
               </select>
-              <span>at 9 in the morning</span>
+            </label>
+          )}
+          {t.type === "schedule.hourly" && (
+            <label className={s.field}>
+              <span>every</span>
+              <select value={t.hours ?? 1} onChange={(e) => p.onPatch({ trigger: { ...t, hours: Number(e.target.value) } })} aria-label="Every how many hours">
+                {[1, 2, 3, 4, 6, 8, 12].map((h) => <option key={h} value={h}>{h}</option>)}
+              </select>
+              <span>{(t.hours ?? 1) === 1 ? "hour" : "hours"}</span>
+            </label>
+          )}
+          {t.type === "schedule.once" && (
+            <label className={s.field}>
+              <span>on</span>
+              <input type="datetime-local" value={t.at || ""} onChange={(e) => p.onPatch({ trigger: { ...t, at: e.target.value } })} aria-label="Date and time" />
+            </label>
+          )}
+          {TIMED.has(t.type) && (
+            <label className={s.field}>
+              <span>{t.type.startsWith("schedule.") ? "at" : "checked daily at"}</span>
+              <input type="time" value={t.time || "09:00"} onChange={(e) => p.onPatch({ trigger: { ...t, time: e.target.value || "09:00" } })} aria-label="Time of day" className={s.time} />
             </label>
           )}
           {t.type === "stats.threshold" && (
@@ -753,6 +781,20 @@ function ActionParams({ a, i, meta, onChange }: { a: WorkflowAction; i: number; 
           </label>
           {text("title", "Title", "Your numbers today")}
           <p className={s.hint}>Pipeline value, open and quiet quotes, new this week, won this month, unread emails and new leads.</p>
+        </div>
+      );
+    case "ai_check":
+      return (
+        <div className={s.params}>
+          {text("question", "Go on only if", "e.g. the email asks for a price or a quotation", true)}
+          <p className={s.hint}>The AI reads what set this off (the quote, the email or the data) and answers yes or no. On a no, the steps below are skipped.</p>
+        </div>
+      );
+    case "ai_task":
+      return (
+        <div className={s.params}>
+          {text("instructions", "What should the AI do?", "e.g. Find quotes sent this week with no reply, write each client a short follow-up in our usual tone, and give me a task with the list", true)}
+          <p className={s.hint}>For anything the other steps don't cover. Bloomgard AI works it out with the same tools as the chat (quotes, emails, company data, tasks, notes, tags), makes at most 6 changes per run, and can't change users, settings, the form or the catalogue. Turn on “Wait for an OK” below to have each change approved first.</p>
         </div>
       );
     case "send_quote_link":

@@ -7,21 +7,24 @@ import type { StatMetric, ActionType, Condition, ConditionOp, Trigger, TriggerTy
 /* ------------------------------------------------------------------ vocabulary */
 
 /** What can start an automation, in classes. quoteBound: the run is about one quote. */
-export const TRIGGER_GROUPS = ['Quote', 'Email', 'Date & time', 'API', 'Stats', 'Manual'] as const;
+export const TRIGGER_GROUPS = ['Quote', 'Email', 'Date & time', 'API', 'Stats', 'Team', 'Manual'] as const;
 export const TRIGGER_OPTIONS: Array<{ type: TriggerType; label: string; quoteBound: boolean; group: (typeof TRIGGER_GROUPS)[number] }> = [
   { type: 'quote.created', label: 'A quote is created', quoteBound: true, group: 'Quote' },
   { type: 'quote.status_changed', label: 'A quote changes stage', quoteBound: true, group: 'Quote' },
-  { type: 'quote.quiet', label: 'A quote goes quiet', quoteBound: true, group: 'Quote' },
-  { type: 'quote.due', label: "A quote's follow-up date arrives", quoteBound: true, group: 'Quote' },
+  { type: 'quote.quiet', label: 'A quote goes quiet (checked daily)', quoteBound: true, group: 'Quote' },
+  { type: 'quote.due', label: "A quote's follow-up date arrives (checked daily)", quoteBound: true, group: 'Quote' },
   { type: 'log.added', label: 'A log entry is added', quoteBound: true, group: 'Quote' },
   { type: 'comment.added', label: 'A team note is added', quoteBound: true, group: 'Quote' },
   { type: 'email.received', label: 'A client email arrives', quoteBound: false, group: 'Email' },
-  { type: 'schedule.daily', label: 'Every morning at 9', quoteBound: false, group: 'Date & time' },
-  { type: 'schedule.weekly', label: 'Every week, on a day', quoteBound: false, group: 'Date & time' },
-  { type: 'schedule.monthly', label: 'Every month, on a date', quoteBound: false, group: 'Date & time' },
+  { type: 'schedule.daily', label: 'Every day, at a time', quoteBound: false, group: 'Date & time' },
+  { type: 'schedule.weekly', label: 'Every week, on a day and time', quoteBound: false, group: 'Date & time' },
+  { type: 'schedule.monthly', label: 'Every month, on a date and time', quoteBound: false, group: 'Date & time' },
+  { type: 'schedule.hourly', label: 'Every few hours', quoteBound: false, group: 'Date & time' },
+  { type: 'schedule.once', label: 'Once, on a date and time', quoteBound: false, group: 'Date & time' },
   { type: 'api.received', label: 'An order or enquiry arrives through the Inbound API', quoteBound: true, group: 'API' },
   { type: 'webhook.in', label: 'Another system calls this automation', quoteBound: false, group: 'API' },
-  { type: 'stats.threshold', label: 'A number crosses a line (checked each morning)', quoteBound: false, group: 'Stats' },
+  { type: 'stats.threshold', label: 'A number crosses a line (checked daily)', quoteBound: false, group: 'Stats' },
+  { type: 'task.completed', label: 'A to-do or approval is done', quoteBound: false, group: 'Team' },
   { type: 'manual', label: 'Only when run by hand', quoteBound: true, group: 'Manual' },
 ];
 
@@ -53,6 +56,8 @@ export const ACTION_OPTIONS: Array<{ type: ActionType; label: string; needsQuote
   { type: 'ai_reply', label: 'AI replies to the email, using company data', needsQuote: false, clientFacing: true, group: 'AI' },
   { type: 'ai_summary', label: 'AI summarises it for the team', needsQuote: false, group: 'AI' },
   { type: 'ai_tag', label: 'AI picks the colour tag by your rule', needsQuote: true, group: 'AI' },
+  { type: 'ai_check', label: 'AI checks something; stop here if not', needsQuote: false, group: 'AI' },
+  { type: 'ai_task', label: 'AI does it: any instruction, in your words', needsQuote: false, approvable: true, group: 'AI' },
   { type: 'webhook', label: 'Call your webhook (Plugins)', needsQuote: false, group: 'API' },
   { type: 'slack', label: 'Post to Slack', needsQuote: false, group: 'API' },
   { type: 'http_request', label: 'Call a web address (any https API)', needsQuote: false, group: 'API' },
@@ -60,7 +65,22 @@ export const ACTION_OPTIONS: Array<{ type: ActionType; label: string; needsQuote
 ];
 
 export const CLIENT_FACING: ReadonlySet<ActionType> = new Set(['send_email', 'ai_follow_up', 'send_quote_link', 'ai_reply']);
-export const APPROVABLE: ReadonlySet<ActionType> = new Set(['change_status', 'add_log_entry', 'send_email', 'ai_follow_up', 'send_quote_link', 'ai_reply']);
+export const APPROVABLE: ReadonlySet<ActionType> = new Set(['change_status', 'add_log_entry', 'send_email', 'ai_follow_up', 'send_quote_link', 'ai_reply', 'ai_task']);
+
+/** Times of day are India time, "HH:MM". */
+export const DEFAULT_TIME = '09:00';
+export function timeLabel(hhmm?: string | null) {
+  const m = String(hhmm || DEFAULT_TIME).match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return '9:00 am';
+  const h = Number(m[1]), min = m[2];
+  return `${h % 12 || 12}:${min} ${h < 12 ? 'am' : 'pm'}`;
+}
+export function dateTimeLabel(at?: string | null) {
+  const m = String(at || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/);
+  if (!m) return 'a date and time';
+  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1];
+  return `${Number(m[3])} ${month} ${m[1]} at ${timeLabel(m[4])}`;
+}
 
 /**
  * What conditions can test, in classes. `source` says which list the value comes from in the
@@ -128,20 +148,23 @@ export function describeTrigger(t: Trigger): string {
     case 'quote.created': return 'When a quote is created';
     case 'quote.status_changed':
       return `When a quote moves${t.from ? ` out of ${t.from}` : ''}${t.to ? ` to ${t.to}` : ' to any stage'}`;
-    case 'quote.quiet': return `When a quote goes quiet for ${t.days || 5} day${(t.days || 5) === 1 ? '' : 's'}`;
-    case 'quote.due': return "When a quote's follow-up date arrives";
+    case 'quote.quiet': return `When a quote goes quiet for ${t.days || 5} day${(t.days || 5) === 1 ? '' : 's'} (checked daily at ${timeLabel(t.time)})`;
+    case 'quote.due': return `When a quote's follow-up date arrives (checked daily at ${timeLabel(t.time)})`;
     case 'log.added': return `When an entry is added to ${t.module || 'any log'}`;
     case 'email.received': return 'When a client email arrives';
     case 'comment.added': return 'When a team note is added';
-    case 'schedule.daily': return 'Every morning at 9';
-    case 'schedule.weekly': return `Every ${WEEKDAYS[t.weekday ?? 1]} morning`;
-    case 'schedule.monthly': return `On day ${t.day || 1} of every month`;
+    case 'schedule.daily': return `Every day at ${timeLabel(t.time)}`;
+    case 'schedule.weekly': return `Every ${WEEKDAYS[t.weekday ?? 1]} at ${timeLabel(t.time)}`;
+    case 'schedule.monthly': return `On day ${t.day || 1} of every month at ${timeLabel(t.time)}`;
+    case 'schedule.hourly': return (t.hours || 1) === 1 ? 'Every hour' : `Every ${t.hours} hours`;
+    case 'schedule.once': return `Once, on ${dateTimeLabel(t.at)}`;
+    case 'task.completed': return 'When a to-do or approval is done';
     case 'api.received': return 'When an order or enquiry arrives through the Inbound API';
     case 'webhook.in': return 'When another system calls this automation';
     case 'stats.threshold': {
       const m = STAT_METRICS.find((x) => x.key === t.metric);
       const sign = ({ gt: 'goes over', gte: 'reaches', lt: 'drops below', lte: 'is at most' } as any)[t.op || 'gt'];
-      return `When ${m ? m.label.replace(/ \(₹\)$/, '').toLowerCase() : 'a number'} ${sign} ${m?.money ? inr(t.value || 0) : t.value ?? 0}`;
+      return `When ${m ? m.label.replace(/ \(₹\)$/, '').toLowerCase() : 'a number'} ${sign} ${m?.money ? inr(t.value || 0) : t.value ?? 0} (checked daily at ${timeLabel(t.time)})`;
     }
     case 'manual': return 'When run by hand';
     default: return 'When something happens';
@@ -177,6 +200,8 @@ export function describeAction(a: WorkflowAction): string {
     case 'ai_reply': s = `have the AI reply${p.datasheet ? ` using "${p.datasheet}"` : ''}`; break;
     case 'ai_summary': s = 'have the AI summarise it for the team'; break;
     case 'ai_tag': s = 'have the AI pick the colour tag'; break;
+    case 'ai_check': s = `go on only if the AI finds ${p.question ? `"${String(p.question).slice(0, 80)}"` : '…'}`; break;
+    case 'ai_task': s = `have the AI ${p.instructions ? `"${String(p.instructions).slice(0, 100)}"` : 'do it'}`; break;
     case 'stats_report': s = `send the numbers to ${p.to === 'slack' ? 'Slack' : who(p.to) || 'the managers'}`; break;
     case 'slack': s = 'post to Slack'; break;
     case 'webhook': s = 'call your webhook'; break;

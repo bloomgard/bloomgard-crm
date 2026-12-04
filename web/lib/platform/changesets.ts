@@ -1,6 +1,7 @@
 import { db, AgentCtx } from '@/lib/agent/core';
 import { mirrorStatusIntoMetadata, STATUS_LOG_TITLE } from '@/lib/statusLog';
 import { createRec, deleteRec, getRec, listRecs, replaceRec, restoreRec, updateRec } from './store';
+import { describeTrigger } from './workflowTemplates';
 import type { ChangeOp, ChangesetData, Kind, Rec, SkillData, ViewData, WorkflowData } from './types';
 
 /**
@@ -66,20 +67,10 @@ async function validateWorkflowSafe(tenantId: string, w: WorkflowData) {
 
 const fmtRule = (w: WorkflowData) => {
   const t = w.trigger || ({} as any);
-  const when = ({
-    'quote.created': 'a quote is created',
-    'quote.status_changed': `a quote moves${t.from ? ` from ${t.from}` : ''}${t.to ? ` to ${t.to}` : ''}`,
-    'quote.quiet': `a quote is quiet for ${t.days || 5} days`,
-    'quote.due': 'a follow-up date is reached',
-    'log.added': `an entry is added${t.module ? ` to ${t.module}` : ' to a log'}`,
-    'email.received': 'a client email arrives',
-    'comment.added': 'someone adds a team note',
-    'schedule.daily': 'every morning',
-    manual: 'run by hand',
-  } as Record<string, string>)[t.type] || t.type;
+  const when = describeTrigger(t).replace(/^When /, '');
   const ifs = (w.conditions || []).map((c) => `${c.field} ${c.op}${c.value != null ? ` ${c.value}` : ''}`).join(' and ');
   const thens = (w.actions || []).map((a) => `${a.type.replace(/_/g, ' ')}${a.approval ? ' (needs OK)' : ['send_email', 'ai_follow_up'].includes(a.type) ? ' (sends on its own)' : ''}`).join(', ');
-  return `When ${when}${ifs ? `, if ${ifs}` : ''} → ${thens}`;
+  return `${/^(Every|Once|On day)/.test(when) ? '' : 'When '}${when}${ifs ? `, if ${ifs}` : ''} → ${thens}`;
 };
 
 /** Turn what the AI sent into checked, concrete operations and one plain line per change. */

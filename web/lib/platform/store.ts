@@ -57,6 +57,26 @@ export async function updateRec<T = any>(
   return toRec<T>(row);
 }
 
+/**
+ * Compare-and-set on one key of a record's data: merge `patch` only if `key` still holds `expected`
+ * (and, when given, `updated_at` still holds `updatedAt`, so a person's edit in between is never
+ * overwritten). One UPDATE, so of two callers at the same moment only one wins. Returns whether it did.
+ */
+export async function claimRec(
+  tenantId: string, kind: Kind, id: string, key: string, expected: string | null, patch: Record<string, any>, updatedAt?: string | null,
+): Promise<boolean> {
+  const cur = await getRec<any>(tenantId, kind, id);
+  if (!cur || (cur.data?.[key] ?? null) !== expected) return false;
+  if (updatedAt !== undefined && (cur.data?.updated_at ?? null) !== updatedAt) return false;
+  const safe = key.replace(/[^a-z0-9_]/gi, '');
+  let q = db.from(TABLE).update({ metadata: { ...cur.data, ...patch } }).eq('tenant_id', tenantId).eq('category', kind).eq('id', id);
+  q = expected == null ? q.is(`metadata->>${safe}`, null) : q.eq(`metadata->>${safe}`, expected);
+  if (updatedAt !== undefined) q = updatedAt == null ? q.is('metadata->>updated_at', null) : q.eq('metadata->>updated_at', updatedAt);
+  const { data, error } = await q.select('id');
+  if (error) throw new Error(error.message);
+  return !!data?.length;
+}
+
 /** Replace the record's data entirely (used by Roll back). */
 export async function replaceRec<T = any>(tenantId: string, kind: Kind, id: string, data: T, title?: string) {
   const upd: any = { metadata: data };

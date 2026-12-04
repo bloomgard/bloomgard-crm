@@ -58,6 +58,8 @@ export type EventType =
   | 'schedule.daily'       // from the scheduler, once a day
   | 'schedule.weekly'      // from the scheduler, on one weekday
   | 'schedule.monthly'     // from the scheduler, on one day of the month
+  | 'schedule.hourly'      // from the scheduler, every few hours
+  | 'schedule.once'        // from the scheduler, once at a date and time
   | 'stats.threshold'      // from the scheduler, when a workspace number crosses a line
   | 'api.received'         // a quote or order came in through the Inbound API
   | 'webhook.in';          // another system called one automation's own address
@@ -74,7 +76,8 @@ export type PlatformEvent = {
 
 export type TriggerType = 'quote.created' | 'quote.status_changed' | 'quote.quiet' | 'quote.due'
   | 'log.added' | 'email.received' | 'comment.added' | 'schedule.daily' | 'manual'
-  | 'schedule.weekly' | 'schedule.monthly' | 'stats.threshold' | 'api.received' | 'webhook.in';
+  | 'schedule.weekly' | 'schedule.monthly' | 'schedule.hourly' | 'schedule.once' | 'stats.threshold'
+  | 'api.received' | 'webhook.in' | 'task.completed';
 
 export type StatMetric = 'pipeline' | 'open_quotes' | 'quiet_quotes' | 'created_week' | 'won_month' | 'won_value_month' | 'unread_emails' | 'new_leads';
 
@@ -86,6 +89,9 @@ export type Trigger = {
   module?: string;      // log.added: only this log module
   weekday?: number;     // schedule.weekly: 0 Sunday … 6 Saturday
   day?: number;         // schedule.monthly: 1 … 28
+  time?: string;        // schedules, quiet/due checks and stats: "HH:MM", India time (default 09:00)
+  hours?: number;       // schedule.hourly: every 1 … 12 hours
+  at?: string;          // schedule.once: "YYYY-MM-DDTHH:MM", India time
   metric?: StatMetric;  // stats.threshold: which number
   op?: 'gt' | 'gte' | 'lt' | 'lte';
   value?: number;
@@ -99,7 +105,8 @@ export type ActionType =
   | 'change_status' | 'add_log_entry' | 'create_task' | 'notify' | 'send_email'
   | 'ai_follow_up' | 'assign' | 'webhook' | 'slack' | 'add_note'
   | 'set_tag' | 'send_quote_link'
-  | 'http_request' | 'ai_reply' | 'ai_summary' | 'ai_tag' | 'stats_report';
+  | 'http_request' | 'ai_reply' | 'ai_summary' | 'ai_tag' | 'stats_report'
+  | 'ai_task' | 'ai_check';
 
 export type WorkflowAction = {
   type: ActionType;
@@ -117,6 +124,7 @@ export type WorkflowData = {
   source?: 'user' | 'ai' | 'template';
   runs?: number;
   last_run_at?: string | null;
+  last_checked_at?: string | null; // the scheduler's last look at it: each time slot runs once
   updated_at?: string;
 };
 

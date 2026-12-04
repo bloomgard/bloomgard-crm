@@ -23,7 +23,7 @@ export const PATCH = withCtx(async (ctx, _req, body, params) => {
   const cur = rec.data;
   let next: WorkflowData = { ...cur };
   if (body?.workflow) {
-    next = validateWorkflow({ ...body.workflow, enabled: body.workflow.enabled ?? cur.enabled, created_by: cur.created_by, source: cur.source, runs: cur.runs, last_run_at: cur.last_run_at }, await validationEnv(ctx.tenantId));
+    next = validateWorkflow({ ...body.workflow, enabled: body.workflow.enabled ?? cur.enabled, created_by: cur.created_by, source: cur.source, runs: cur.runs, last_run_at: cur.last_run_at, last_checked_at: cur.last_checked_at }, await validationEnv(ctx.tenantId));
   }
   if (typeof body?.enabled === 'boolean') next.enabled = body.enabled;
   next.updated_at = new Date().toISOString();
