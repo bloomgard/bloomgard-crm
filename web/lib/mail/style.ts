@@ -85,8 +85,6 @@ async function profileRec(tenantId: string, email: string) {
 
 /** Ask the AI to describe how this person writes, from their library. */
 async function summarise(entries: LibraryEntry[], name: string) {
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key) return '';
   const { FAST_MODEL } = await import('@/lib/ai/models');
   const own = entries.filter((e) => e.kind !== 'edited').slice(0, 12).map((e, i) => `--- reply ${i + 1} ---\n${clip(e.text, 900)}`);
   const pairs = entries.filter((e) => e.kind === 'edited' && e.draft).slice(0, 6).map((e, i) => `--- change ${i + 1} ---\nAI draft:\n${clip(e.draft!, 600)}\nWhat ${name} sent instead:\n${clip(e.text, 600)}`);
@@ -95,15 +93,9 @@ async function summarise(entries: LibraryEntry[], name: string) {
 ${own.join('\n')}
 ${pairs.length ? `\nAI DRAFTS THEY CHANGED\n${pairs.join('\n')}` : ''}`;
   try {
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: FAST_MODEL, max_tokens: 500, temperature: 0.2, messages: [{ role: 'user', content: prompt }] }),
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!res.ok) return '';
-    const out = await res.json();
-    return String(out?.choices?.[0]?.message?.content || '').trim().slice(0, 2000);
+    const { aiComplete } = await import('@/lib/ai/client');
+    const { text } = await aiComplete({ model: FAST_MODEL, prompt, maxTokens: 700, signal: AbortSignal.timeout(20_000) });
+    return text.slice(0, 2000);
   } catch { return ''; }
 }
 

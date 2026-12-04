@@ -16,8 +16,8 @@ export async function POST(req: Request) {
     const companyName = ctx.tenant?.company_name || body.companyName || '';
     const agent = { name: ctx.profile?.full_name || '', title: ctx.profile?.job_title || '', phone: ctx.profile?.phone || '' };
 
-    const apiKey = process.env.OPENROUTER_API_KEY;
-    if (!apiKey) {
+    const { aiChatCompat, aiConfigured } = await import('@/lib/ai/client');
+    if (!aiConfigured(SMART_MODEL)) {
       return NextResponse.json({ error: "System offline. Please contact support." }, { status: 500, headers: corsHeaders });
     }
 
@@ -72,25 +72,13 @@ Return ONLY valid JSON. No markdown wrappers.`;
     // one retry: a model occasionally returns an empty or malformed answer
     let result: any = null;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${apiKey.trim()}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://bloomgard.vercel.app",
-        "X-Title": "Bloomgard AI Inbox"
-      },
-      body: JSON.stringify({
-        model: SMART_MODEL,
+      result = await aiChatCompat({
+        model: SMART_MODEL, max_tokens: 3000,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: `Email Subject: ${email.subject}\nSender: ${email.sender_email}\nBody:\n${email.body_text || email.body_html}` }
         ],
-        temperature: 0.1, max_tokens: 2500
-      })
-    });
-
-      result = await response.json().catch(() => null);
+      });
       const content = result?.choices?.[0]?.message?.content;
       try { if (content && parseModelJson(content)) break; } catch { /* retry */ }
     }
@@ -113,7 +101,9 @@ Return ONLY valid JSON. No markdown wrappers.`;
 
   } catch (error: any) {
     console.error("Analyze Email Crash:", error.message);
-    return NextResponse.json({ error: "Internal server error analyzing email." }, { status: 500, headers: corsHeaders });
+    // the AI's own problems (no credit, busy, not configured) are worth showing as they are
+    const aiProblem = /out of credit|AI is busy|not configured|API key|AI service returned/i.test(String(error?.message || ''));
+    return NextResponse.json({ error: aiProblem ? error.message : "Internal server error analyzing email." }, { status: aiProblem ? 503 : 500, headers: corsHeaders });
   }
 }
 

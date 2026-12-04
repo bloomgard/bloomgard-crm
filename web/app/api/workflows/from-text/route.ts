@@ -5,6 +5,7 @@ import { validateWorkflow, validationEnv } from '@/lib/platform/workflows';
 import { ACTION_OPTIONS, BASE_FIELDS, STAT_METRICS, TRIGGER_OPTIONS, WEEKDAYS, describeWorkflow } from '@/lib/platform/workflowTemplates';
 import { TAGS } from '@/lib/tags';
 import { SMART_MODEL, parseModelJson } from '@/lib/ai/models';
+import { aiComplete, aiConfigured } from '@/lib/ai/client';
 
 export const maxDuration = 60;
 
@@ -15,7 +16,7 @@ export const maxDuration = 60;
 export const POST = withCtx(async (ctx, _req, body) => {
   const text = String(body.text || '').trim().slice(0, 1500);
   if (text.length < 8) throw new Error('Describe what should happen, and when.');
-  if (!process.env.OPENROUTER_API_KEY) throw new Error('AI is not configured.');
+  if (!aiConfigured(SMART_MODEL)) throw new Error('AI is not configured.');
   const [plan, members, env] = await Promise.all([metaPlan(ctx.tenantId), teamMembers(ctx.tenantId), validationEnv(ctx.tenantId)]);
   const { listSheets } = await import('@/lib/datasheets');
   const sheets = (await listSheets(ctx.tenantId).catch(() => [])).filter((s) => s.tab_type !== 'auto').map((s) => s.name);
@@ -46,15 +47,8 @@ Use only stages, people, modules and datasheets that exist above. If the request
 
 REQUEST: ${text}`;
 
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: SMART_MODEL, max_tokens: 1500, temperature: 0.1, messages: [{ role: 'user', content: prompt }] }),
-    signal: AbortSignal.timeout(45_000),
-  });
-  if (res.status === 402) throw new Error('The AI account is out of credit. An admin needs to top up the OpenRouter balance.');
-  if (!res.ok) throw new Error(`The AI service returned ${res.status}.`);
-  const out = parseModelJson((await res.json())?.choices?.[0]?.message?.content);
+  const { text: answer } = await aiComplete({ model: SMART_MODEL, prompt, maxTokens: 2500, signal: AbortSignal.timeout(55_000) });
+  const out = parseModelJson(answer);
   const workflow = validateWorkflow({ enabled: true, source: 'ai', ...(out.workflow || {}) }, env);
   return { name: String(out.name || 'New automation').slice(0, 80), workflow, notes: String(out.notes || '').slice(0, 400), sentence: describeWorkflow(workflow) };
 });

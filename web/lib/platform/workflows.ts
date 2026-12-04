@@ -391,8 +391,7 @@ async function draftFollowUp(tenantId: string, q: any, extra: string): Promise<{
     subject: `Following up on our quotation ${f.qn}`,
     body: `Dear ${f.contact || f.client || 'Sir/Madam'},\n\nI am following up on our quotation ${f.qn}${f.amount ? ` for ${inr(f.amount)}` : ''}. Please let me know if you have any questions, or if you would like us to revise anything.\n\nRegards`,
   };
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key) return fallback;
+  if (!process.env.OPENROUTER_API_KEY && !process.env.ANTHROPIC_API_KEY) return fallback;
   try {
     const { data: schema } = await db.from('tenant_schemas').select('schema_config').eq('tenant_id', tenantId).maybeSingle();
     const ai = (schema?.schema_config || []).find((s: any) => s?.is_ai_settings) || {};
@@ -410,15 +409,9 @@ ${extra ? `Extra instructions for this follow-up: ${String(extra).slice(0, 500)}
 Rules: use only the facts above; never invent prices, products or dates; no placeholders like [Name]; at most 120 words; sign off with just "Regards".
 ${style}
 Return JSON only: {"subject": "...", "body": "..."}`;
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://bloomgard.vercel.app' },
-      body: JSON.stringify({ model: FAST_MODEL, max_tokens: 1500, messages: [{ role: 'user', content: prompt }] }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!res.ok) return fallback;
-    const out = await res.json();
-    const parsed = parseModelJson(out?.choices?.[0]?.message?.content || '{}');
+    const { aiComplete } = await import('@/lib/ai/client');
+    const { text } = await aiComplete({ model: FAST_MODEL, prompt, maxTokens: 1500, signal: AbortSignal.timeout(25_000) });
+    const parsed = parseModelJson(text || '{}');
     const subject = String(parsed.subject || '').trim(), body = String(parsed.body || '').trim();
     return subject && body ? { subject, body } : fallback;
   } catch {
@@ -676,17 +669,10 @@ export function safeUrl(raw: any): string | null {
 }
 
 async function askAI(prompt: string, maxTokens: number) {
-  const key = process.env.OPENROUTER_API_KEY;
-  if (!key) return '';
   try {
     const { FAST_MODEL } = await import('@/lib/ai/models');
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: FAST_MODEL, max_tokens: maxTokens, temperature: 0.2, messages: [{ role: 'user', content: prompt }] }),
-      signal: AbortSignal.timeout(25_000),
-    });
-    if (!res.ok) return '';
-    return String((await res.json())?.choices?.[0]?.message?.content || '').trim();
+    const { aiComplete } = await import('@/lib/ai/client');
+    return (await aiComplete({ model: FAST_MODEL, prompt, maxTokens: Math.max(maxTokens, 64), signal: AbortSignal.timeout(30_000) })).text;
   } catch { return ''; }
 }
 

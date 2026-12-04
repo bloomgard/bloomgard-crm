@@ -7,7 +7,7 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://dummy.supab
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || 'dummy_key';
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-const AI_API_KEY = process.env.OPENROUTER_API_KEY || '';
+const AI_API_KEY = process.env.ANTHROPIC_API_KEY || process.env.OPENROUTER_API_KEY || '';
 const AI_MODEL = FAST_MODEL;
 
 export async function POST(request: Request) {
@@ -101,32 +101,11 @@ export async function POST(request: Request) {
     - Keep it under 3 paragraphs.
     - Output ONLY the email body. Do not include subject lines or conversational filler.`;
 
-    // OpenRouter occasionally answers 429/5xx under load; retry those briefly before giving up.
-    let aiResponse: Response | null = null;
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      aiResponse = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${AI_API_KEY}`,
-          "Content-Type": "application/json",
-          "HTTP-Referer": "https://bloomgard.vercel.app",
-        },
-        body: JSON.stringify({
-          model: AI_MODEL,
-          messages: [{ role: "system", content: systemPrompt }]
-        })
-      });
-      if (aiResponse.ok || (aiResponse.status < 500 && aiResponse.status !== 429)) break;
-      console.error(`trigger-agent: OpenRouter ${aiResponse.status} (attempt ${attempt})`);
-      await new Promise((r) => setTimeout(r, attempt * 1500));
-    }
-
-    if (!aiResponse || !aiResponse.ok) {
-      const detail = aiResponse ? `${aiResponse.status} ${(await aiResponse.text()).slice(0, 200)}` : 'no response';
-      console.error('trigger-agent: AI generation failed:', detail);
-      throw new Error(`AI Generation failed (${detail})`);
-    }
-    const aiData = await aiResponse.json();
+    // retries, and the backup provider, are handled in lib/ai/client.ts
+    const { aiChatCompat } = await import('@/lib/ai/client');
+    let aiData: any;
+    try { aiData = await aiChatCompat({ model: AI_MODEL, max_tokens: 1500, messages: [{ role: "system", content: systemPrompt }] }); }
+    catch (e: any) { console.error('trigger-agent: AI generation failed:', e.message); throw new Error(`AI Generation failed (${e.message})`); }
     
     if (aiData.usage) {
       const { logAiUsage } = await import('@/utils/usageLogger');

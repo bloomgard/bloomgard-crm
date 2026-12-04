@@ -7,7 +7,7 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://dummy.supab
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || 'dummy_key'; 
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-const AI_API_KEY = process.env.OPENROUTER_API_KEY || '';
+const AI_API_KEY = process.env.ANTHROPIC_API_KEY || process.env.OPENROUTER_API_KEY || '';
 const AI_MODEL = FAST_MODEL;
 
 export async function POST(request: Request) {
@@ -185,21 +185,9 @@ export async function POST(request: Request) {
           - Follow the core instructions and tone strictly.
           - Output ONLY the email body. Do not include subject lines or conversational filler.`;
 
-          const aiResponse = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              "Authorization": `Bearer ${AI_API_KEY}`,
-              "Content-Type": "application/json",
-              "HTTP-Referer": "https://bloomgard.vercel.app", 
-            },
-            body: JSON.stringify({
-              model: AI_MODEL,
-              messages: [{ role: "system", content: systemPrompt }]
-            })
-          });
-
-          if (aiResponse.ok) {
-            const aiData = await aiResponse.json();
+          const { aiChatCompat } = await import('@/lib/ai/client');
+          const aiData: any = await aiChatCompat({ model: AI_MODEL, max_tokens: 1500, messages: [{ role: "system", content: systemPrompt }] }).catch((e) => { console.error('agent-coordinator AI:', e.message); return null; });
+          if (aiData) {
             
             // Log AI usage
             if (aiData.usage) {

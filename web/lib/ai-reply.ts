@@ -6,7 +6,7 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-const AI_API_KEY = process.env.OPENROUTER_API_KEY || '';
+const AI_API_KEY = process.env.ANTHROPIC_API_KEY || process.env.OPENROUTER_API_KEY || '';
 const AI_MODEL = FAST_MODEL;
 
 /** The human identity the AI should write and sign as — never a bracket placeholder. */
@@ -197,18 +197,8 @@ RULES:
 
     if (process.env.DEBUG_AI_PROMPT) console.log('--- AI REPLY SYSTEM PROMPT ---\n' + systemPrompt + '\n--- END ---');
 
-    const aiResponse = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${AI_API_KEY}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://bloomgard.vercel.app',
-      },
-      body: JSON.stringify({ model: AI_MODEL, messages: [{ role: 'system', content: systemPrompt }] }),
-    });
-    if (!aiResponse.ok) throw new Error('Failed to generate AI response');
-
-    const aiData = await aiResponse.json();
+    const { aiChatCompat } = await import('@/lib/ai/client');
+    const aiData: any = await aiChatCompat({ model: AI_MODEL, max_tokens: 1500, messages: [{ role: 'system', content: systemPrompt }] });
     if (aiData.usage) {
       const { logAiUsage } = await import('@/utils/usageLogger');
       await logAiUsage(tenant.id, agentId, 'ai-auto-reply', aiData.usage);

@@ -1,6 +1,7 @@
 import { authenticate, AgentCtx } from '@/lib/agent/core';
 import { TOOLS, TOOL_LABELS, runTool, isWriteTool } from '@/lib/agent/tools';
 import { logAiUsage } from '@/utils/usageLogger';
+import { aiConfigured, runToolLoop } from '@/lib/ai/client';
 
 export const maxDuration = 120;
 
@@ -83,31 +84,10 @@ Rules:
 - ${ctx.isManager ? 'This user is a manager/admin and may change catalogue and AI settings.' : 'This user is a sales agent: they only see their own quotes and cannot change the catalogue or workspace AI settings.'}
 ${style ? `\nWhen you write an email or message for this person, write it the way they write.\n${style}` : ''}`;
 
-async function callModel(messages: any[]) {
-  let last: Response | null = null;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    last = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.OPENROUTER_API_KEY || ''}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://cma.bloomgard.co',
-        'X-Title': 'Bloomgard CMA',
-      },
-      body: JSON.stringify({ model: MODEL, messages, tools: [...TOOLS, ...UI_TOOLS], tool_choice: 'auto', temperature: 0.2, max_tokens: 4000 }),
-    });
-    if (last.ok || (last.status < 500 && last.status !== 429)) break;
-    await new Promise((r) => setTimeout(r, attempt * 1200));
-  }
-  if (last?.status === 402) throw new Error('The AI account is out of credit. An admin needs to top up the OpenRouter balance.');
-  if (!last || !last.ok) throw new Error(`The AI service returned ${last?.status ?? 'no response'}.`);
-  return last.json();
-}
-
 export async function POST(request: Request) {
   const ctx = await authenticate(request);
   if (!ctx) return Response.json({ error: 'Not signed in' }, { status: 401 });
-  if (!process.env.OPENROUTER_API_KEY) return Response.json({ error: 'AI is not configured' }, { status: 503 });
+  if (!aiConfigured(MODEL)) return Response.json({ error: 'AI is not configured' }, { status: 503 });
 
   let body: any;
   try { body = await request.json(); } catch { return Response.json({ error: 'Bad request' }, { status: 400 }); }
@@ -130,61 +110,52 @@ export async function POST(request: Request) {
           (await import('@/lib/datasheets')).listSheets(ctx.tenantId).catch(() => []),
         ]);
         const sheets = sheetList.filter((x) => x.ai_access && x.tab_type !== 'auto').map((x) => `"${x.name}" (${x.rows} rows${x.use_when ? `; use when ${x.use_when}` : ''})`).join(', ');
-        const messages: any[] = [{ role: 'system', content: [{ type: 'text', text: systemPrompt(ctx, style, sheets), cache_control: { type: 'ephemeral' } }] }, ...history];
-        let finished = false;
-        for (let step = 0; step < MAX_STEPS && !finished; step++) {
-          const res = await callModel(messages);
-          const u = res.usage || {};
-          usage.prompt_tokens += u.prompt_tokens || 0; usage.completion_tokens += u.completion_tokens || 0; usage.total_tokens += u.total_tokens || 0;
-          const msg = res.choices?.[0]?.message;
-          if (!msg) throw new Error('Empty response from the AI service.');
-
-          if (msg.tool_calls?.length) {
-            messages.push({ role: 'assistant', content: msg.content || null, tool_calls: msg.tool_calls });
-            if (msg.content) send({ t: 'note', content: msg.content });
+        // Anthropic directly when its key is set (OpenRouter otherwise, or if Anthropic is down): lib/ai/client.ts
+        const out = await runToolLoop({
+          model: MODEL, system: systemPrompt(ctx, style, sheets), history, tools: [...TOOLS, ...UI_TOOLS] as any,
+          maxSteps: MAX_STEPS, maxTokens: 8000,
+          onNote: (content) => send({ t: 'note', content }),
+          onToolCalls: async (calls) => {
+            const results: Array<{ id: string; content: string }> = [];
             let asked = false;
-            await Promise.all(msg.tool_calls.map(async (tc: any) => {
-              const name = tc.function?.name;
-              let args: any = {};
-              try { args = JSON.parse(tc.function?.arguments || '{}'); } catch { /* model sent bad JSON */ }
+            await Promise.all(calls.map(async ({ id, name, args }) => {
               if (UI_TOOL_NAMES.has(name)) {
                 if (name === 'show_plan') {
                   const steps = (Array.isArray(args.steps) ? args.steps : []).slice(0, 8)
                     .map((x: any) => ({ label: String(x?.label || '').slice(0, 80), status: ['todo', 'doing', 'done', 'skipped', 'failed'].includes(x?.status) ? x.status : 'todo' }))
                     .filter((x: any) => x.label);
                   send({ t: 'plan', plan: { title: String(args.title || '').slice(0, 80), steps } });
-                  messages.push({ role: 'tool', tool_call_id: tc.id, content: '{"shown":true}' });
+                  results.push({ id, content: '{"shown":true}' });
                 } else {
                   asked = true;
                   const options = (Array.isArray(args.options) ? args.options : []).slice(0, 6)
                     .map((o: any) => ({ label: String(o?.label || '').slice(0, 120), description: o?.description ? String(o.description).slice(0, 200) : undefined }))
                     .filter((o: any) => o.label);
                   const input = args.input && typeof args.input === 'object' ? { kind: ['text', 'number', 'date', 'email'].includes(args.input.kind) ? args.input.kind : 'text', placeholder: String(args.input.placeholder || '').slice(0, 80) } : (!options.length ? { kind: 'text', placeholder: '' } : undefined);
-                  send({ t: 'ask', ask: { id: tc.id, question: String(args.question || 'Which one?').slice(0, 300), options, multiple: !!args.multiple, input, allow_other: !!args.allow_other } });
-                  messages.push({ role: 'tool', tool_call_id: tc.id, content: '{"asked":true,"answer":"arrives as the next user message"}' });
+                  send({ t: 'ask', ask: { id, question: String(args.question || 'Which one?').slice(0, 300), options, multiple: !!args.multiple, input, allow_other: !!args.allow_other } });
+                  results.push({ id, content: '{"asked":true,"answer":"arrives as the next user message"}' });
                 }
                 return;
               }
               const started = Date.now();
-              send({ t: 'step', id: tc.id, name, label: TOOL_LABELS[name] || name, write: isWriteTool(name), status: 'running', args });
-              let out;
-              try { out = await runTool(name, args, ctx); }
-              catch (e: any) { out = { result: { error: e.message } }; }
-              const failed = !!out.result?.error;
-              send({ t: 'step', id: tc.id, name, label: TOOL_LABELS[name] || name, write: isWriteTool(name), status: failed ? 'error' : 'done', ms: Date.now() - started, note: failed ? out.result.error : undefined });
-              (out.blocks || []).forEach((b: any) => send({ t: 'block', block: b }));
-              if (out.pending) send({ t: 'action', action: out.pending });
-              let content = JSON.stringify(out.result);
+              send({ t: 'step', id, name, label: TOOL_LABELS[name] || name, write: isWriteTool(name), status: 'running', args });
+              let res;
+              try { res = await runTool(name, args, ctx); }
+              catch (e: any) { res = { result: { error: e.message } }; }
+              const failed = !!res.result?.error;
+              send({ t: 'step', id, name, label: TOOL_LABELS[name] || name, write: isWriteTool(name), status: failed ? 'error' : 'done', ms: Date.now() - started, note: failed ? res.result.error : undefined });
+              (res.blocks || []).forEach((b: any) => send({ t: 'block', block: b }));
+              if (res.pending) send({ t: 'action', action: res.pending });
+              let content = JSON.stringify(res.result);
               if (content.length > 14000) content = content.slice(0, 14000) + '…[truncated]';
-              messages.push({ role: 'tool', tool_call_id: tc.id, content });
+              results.push({ id, content });
             }));
-            if (asked) { finished = true; break; }   // wait for the person's answer
-            continue;
-          }
-          send({ t: 'message', content: msg.content || '' });
-          finished = true;
-        }
-        if (!finished) send({ t: 'message', content: 'I hit my step limit before finishing. Try asking for a narrower slice.' });
+            return { results, stop: asked };   // a question to the person ends the turn
+          },
+        });
+        Object.assign(usage, out.usage);
+        if (out.text != null) send({ t: 'message', content: out.text });
+        else if (out.hitStepLimit) send({ t: 'message', content: 'I hit my step limit before finishing. Try asking for a narrower slice.' });
       } catch (e: any) {
         send({ t: 'error', error: e.message || 'Something went wrong.' });
       } finally {

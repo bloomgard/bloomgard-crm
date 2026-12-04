@@ -18,8 +18,8 @@ export async function POST(req: Request) {
     if (g.ctx) body.userId = g.ctx.userId;
     const { query, data, context, tenantId, userId } = body;
 
-    const apiKey = process.env.OPENROUTER_API_KEY;
-    if (!apiKey) {
+    const { aiChatCompat, aiConfigured } = await import('@/lib/ai/client');
+    if (!aiConfigured(FAST_MODEL)) {
       return NextResponse.json({ answer: "System offline. Please contact support." }, { status: 200, headers: corsHeaders });
     }
 
@@ -62,26 +62,13 @@ USER QUESTION:
 ${query || "Give me a summary of client follow-ups and recent inbox emails."}`;
     }
 
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${apiKey.trim()}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://bloomgard.vercel.app",
-        "X-Title": "Bloomgard"
-      },
-      body: JSON.stringify({
-        model: FAST_MODEL,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt }
-        ],
-        temperature: isChartIntentRequest ? 0.1 : 0.4,
-        max_tokens: 1500
-      })
+    const result: any = await aiChatCompat({
+      model: FAST_MODEL, max_tokens: 2000,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ],
     });
-
-    const result = await response.json();
     
     // Log AI Usage if tenantId is provided
     if (tenantId && result.usage) {

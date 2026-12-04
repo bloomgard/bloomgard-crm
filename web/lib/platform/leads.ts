@@ -141,18 +141,9 @@ CATALOGUE (for matching only):
 ${catalogue || 'No catalogue configured.'}
 ${sheets ? `\nCOMPANY DATA (for the reply):\n${sheets}` : ''}
 ${style ? `\nFor reply_draft only:\n${style}` : ''}`;
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${process.env.OPENROUTER_API_KEY || ''}`, 'Content-Type': 'application/json', 'HTTP-Referer': 'https://cma.bloomgard.co', 'X-Title': 'Bloomgard leads' },
-    body: JSON.stringify({
-      model: MODEL, temperature: 0.1, max_tokens: 1500,
-      messages: [{ role: 'system', content: system }, { role: 'user', content: `From: ${email.from}\nSubject: ${email.subject}\n\n${email.body.slice(0, 8000)}` }],
-    }),
-  });
-  if (!res.ok) throw new Error(`The AI service returned ${res.status}.`);
-  const j = await res.json();
-  if (j.usage) { try { const { logAiUsage } = await import('@/utils/usageLogger'); await logAiUsage(tenantId, null, 'lead-triage', j.usage); } catch { /* usage is best effort */ } }
-  const text = String(j?.choices?.[0]?.message?.content || '');
+  const { aiComplete } = await import('@/lib/ai/client');
+  const { text, usage } = await aiComplete({ model: MODEL, system, prompt: `From: ${email.from}\nSubject: ${email.subject}\n\n${email.body.slice(0, 8000)}`, maxTokens: 2000 });
+  if (usage.total_tokens) { try { const { logAiUsage } = await import('@/utils/usageLogger'); await logAiUsage(tenantId, null, 'lead-triage', usage); } catch { /* usage is best effort */ } }
   const m = text.match(/\{[\s\S]*\}/);
   if (!m) throw new Error('The AI did not return a reading.');
   return JSON.parse(m[0]);
