@@ -30,8 +30,8 @@ test.beforeEach(async ({ page }) => {
   await boot(page);
 });
 
-test('scene 01 — Master Data grid', async ({ page }) => {
-  await openSetting(page, 'Master Data');
+test('scene 01 — Company data grid', async ({ page }) => {
+  await openSetting(page, 'Company data');
   await expect(page.getByText(/Manual Data|Import Excel/i).first()).toBeVisible();
   await page.waitForTimeout(2500); // let the reviewer read the grid
 });

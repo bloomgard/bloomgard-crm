@@ -43,7 +43,7 @@ test.describe('Workspace shell', () => {
     const errors = pageErrors(page);
     await openApp(page);
     await go(page, 'Settings');
-    const items = ['Your Profile', 'Master Data', 'User Access', 'Field Configurator', 'Email Settings', 'Personalization', 'AI Settings', 'Quote Template'];
+    const items = ['Your Profile', 'Company data', 'User Access', 'Field Configurator', 'Email Settings', 'Personalization', 'AI Settings', 'Quote Template'];
     for (const title of items) {
       await expect(page.getByRole('button', { name: new RegExp(`^${title}`) }).first(), `${title} missing from the settings list`).toBeVisible();
     }
