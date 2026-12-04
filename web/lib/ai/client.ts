@@ -119,6 +119,9 @@ export async function aiComplete(o: CompleteOptions): Promise<{ text: string; us
   }
   const out = await openRouter({
     model: o.model, max_tokens: o.maxTokens,
+    // Non-Claude reasoning models would spend a short budget thinking and return no answer; one-shot
+    // jobs run without thinking, as on the Anthropic path (quietThinking).
+    ...(anthropicModelId(o.model) ? {} : { reasoning: { enabled: false } }),
     ...(o.temperature != null ? { temperature: o.temperature } : {}),
     messages: [...(o.system ? [{ role: 'system', content: o.system }] : []), ...messages],
   }, o.signal);

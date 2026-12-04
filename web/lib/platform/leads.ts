@@ -1,4 +1,5 @@
 import { db, AgentCtx } from '@/lib/agent/core';
+import { likeExact } from '@/lib/sql';
 import { domainOfEmail, isFreeEmailDomain } from '@/lib/emailDomain';
 import { createRec, getRec, listRecs, updateRec, teamMembers } from './store';
 import { notify } from './notify';
@@ -152,8 +153,8 @@ ${style ? `\nFor reply_draft only:\n${style}` : ''}`;
 async function findExistingClient(tenantId: string, fromEmail: string, company?: string) {
   const addr = (String(fromEmail).match(/[^\s<>"']+@[^\s<>"']+/)?.[0] || '').toLowerCase();
   let client: any = null;
-  if (addr) ({ data: client } = await db.from('clients').select('id, company_name').eq('tenant_id', tenantId).ilike('email_id', addr).limit(1).maybeSingle());
-  if (!client && company && company.length > 2) ({ data: client } = await db.from('clients').select('id, company_name').eq('tenant_id', tenantId).ilike('company_name', company.trim()).limit(1).maybeSingle());
+  if (addr) ({ data: client } = await db.from('clients').select('id, company_name').eq('tenant_id', tenantId).ilike('email_id', likeExact(addr)).limit(1).maybeSingle());
+  if (!client && company && company.length > 2) ({ data: client } = await db.from('clients').select('id, company_name').eq('tenant_id', tenantId).ilike('company_name', likeExact(company.trim())).limit(1).maybeSingle());
   if (!client) return null;
   const { data: qs } = await db.from('quotations').select('qn_number, created_at').eq('tenant_id', tenantId).eq('client_id', client.id).order('created_at', { ascending: false });
   return { id: client.id, name: client.company_name, last_qn: qs?.[0]?.qn_number || null, quotes: qs?.length || 0 };

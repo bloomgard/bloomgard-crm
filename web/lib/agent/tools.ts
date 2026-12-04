@@ -1,4 +1,5 @@
 import { db, AgentCtx, buildOverview, visibleQuotes, quoteCard, quoteValue, clientName, temperature, daysSince, metaPlan } from './core';
+import { likeExact } from '@/lib/sql';
 import { TAGS, tagOf, toTag } from '@/lib/tags';
 import { sendEmail } from '@/lib/email';
 import { logEmailSent } from '@/utils/usageLogger';
@@ -923,7 +924,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         if (role === 'admin' && ctx.role !== 'admin') throw new Error('Only an Admin can add another Admin.');
         const email = String(a.email || '').trim().toLowerCase();
         if (!EMAIL_RE.test(email)) throw new Error(`"${a.email}" is not a valid email address.`);
-        const { data: taken } = await db.from('profiles').select('id').ilike('email', email).maybeSingle();
+        const { data: taken } = await db.from('profiles').select('id').ilike('email', likeExact(email)).maybeSingle();
         if (taken) throw new Error(`${email} already has a Bloomgard account.`);
         action = {
           kind: 'add_user', title: 'Add a user', risk: 'access',
@@ -1015,7 +1016,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
           if (!keys.length || keys.some((k) => !PROFILE_FIELDS.includes(k))) throw new Error(`Profile fields: ${PROFILE_FIELDS.join(', ')}.`);
           if (changes.inbound_email) {
             if (!/^[a-z0-9._-]+@inbound\.bloomgard\.co$/i.test(changes.inbound_email)) throw new Error('A forwarding address must look like name@inbound.bloomgard.co.');
-            const { data: taken } = await db.from('profiles').select('id').ilike('inbound_email', changes.inbound_email).neq('id', ctx.userId).maybeSingle();
+            const { data: taken } = await db.from('profiles').select('id').ilike('inbound_email', likeExact(changes.inbound_email)).neq('id', ctx.userId).maybeSingle();
             if (taken) throw new Error('That forwarding address is already used by someone else.');
           }
         } else if (a.scope === 'ai') {

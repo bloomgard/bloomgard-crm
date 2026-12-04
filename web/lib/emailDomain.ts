@@ -1,4 +1,5 @@
 import { promises as dns } from 'dns';
+import { likeExact } from '@/lib/sql';
 import { db } from './agent/core';
 
 /*
@@ -123,7 +124,7 @@ export async function ensureRoutingId(tenantId: string, companyName: string) {
   for (let i = 0; i < 20; i++) {
     const slug = i === 0 ? base : `${base}-${i + 1}`;
     const { data: clash } = await db.from('tenants').select('id').or(`inbound_routing_id.eq.${slug},routing_slug.eq.${slug}`).maybeSingle();
-    const { data: personal } = await db.from('profiles').select('id').ilike('inbound_email', `${slug}@inbound.bloomgard.co`).maybeSingle();
+    const { data: personal } = await db.from('profiles').select('id').ilike('inbound_email', likeExact(`${slug}@inbound.bloomgard.co`)).maybeSingle();
     if (!clash && !personal) {
       await db.from('tenants').update({ inbound_routing_id: slug }).eq('id', tenantId);
       return slug;

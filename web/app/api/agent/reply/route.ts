@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { likeExact } from '@/lib/sql';
 import { guard } from '@/lib/requireTenant';
 import { createClient } from '@supabase/supabase-js';
 import { getDynamicSender, sendEmail } from '@/lib/email';
@@ -37,7 +38,8 @@ export async function POST(request: Request) {
       const { data: inboundEmails } = await supabase
         .from('inbound_emails')
         .select('sender_email')
-        .ilike('subject', `%${quote.qn_number}%`)
+        .eq('tenant_id', tenantId)                       // only this workspace's mail
+        .ilike('subject', `%${likeExact(quote.qn_number)}%`)
         .order('created_at', { ascending: false })
         .limit(1);
 
@@ -61,7 +63,7 @@ export async function POST(request: Request) {
     // Fetch Agent Details
     let agent = null;
     if (agentId) {
-      const { data } = await supabase.from('profiles').select('email, full_name, inbound_email').eq('id', agentId).single();
+      const { data } = await supabase.from('profiles').select('email, full_name, inbound_email').eq('tenant_id', tenantId).eq('id', agentId).maybeSingle();
       agent = data;
     }
 
@@ -119,7 +121,7 @@ export async function POST(request: Request) {
       triage_status: 'outgoing',
       ai_draft_text: null,
       last_updated: now
-    }).eq('id', threadId);
+    }).eq('tenant_id', tenantId).eq('id', threadId);
 
     return NextResponse.json({ success: true, message: 'Reply sent successfully' });
 

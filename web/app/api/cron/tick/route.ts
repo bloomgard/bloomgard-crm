@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { runScheduled } from '@/lib/platform/workflows';
 
 export const maxDuration = 300;
@@ -12,7 +13,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
   if (!secret) return Response.json({ error: 'The scheduler is not configured: set CRON_SECRET in the environment.' }, { status: 503 });
-  if ((request.headers.get('authorization') || '') !== `Bearer ${secret}`) return Response.json({ error: 'Not allowed.' }, { status: 401 });
+  const got = Buffer.from(request.headers.get('authorization') || ''), want = Buffer.from(`Bearer ${secret}`);
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return Response.json({ error: 'Not allowed.' }, { status: 401 });
   const tenant = new URL(request.url).searchParams.get('tenant') || undefined;
   try {
     return Response.json(await runScheduled({ tenantId: tenant }));

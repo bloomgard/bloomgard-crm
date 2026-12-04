@@ -36,7 +36,7 @@ export async function POST(req: Request) {
     // Fetch Agent Details
     let agent = null;
     if (agentId) {
-      const { data } = await supabase.from('profiles').select('email, full_name, inbound_email').eq('id', agentId).single();
+      const { data } = await supabase.from('profiles').select('email, full_name, inbound_email').eq('tenant_id', tenantId).eq('id', agentId).maybeSingle();
       agent = data;
     }
 

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { likeExact } from '@/lib/sql';
 import { guard } from '@/lib/requireTenant';
 import { createClient } from '@supabase/supabase-js';
 import { getDynamicSender, sendEmail } from '@/lib/email';
@@ -18,7 +19,12 @@ export async function POST(request: Request) {
     if (!g.ok) return g.response;
     body.tenantId = g.tenantId;
     if (g.ctx) body.agentEmail = g.ctx.email;
-    const { quoteId, tenantId, agentEmail, agentId, customMessage } = body;
+    const { quoteId, tenantId, agentEmail, customMessage } = body;
+    // a signed-in person sends as themselves; another caller may name an agent of this workspace
+    const agentId = g.ctx?.userId || body.agentId || null;
+    // the message a person approved on the Follow ups page goes out exactly as they left it
+    const personal = !!(g.ctx && typeof customMessage === 'string' && customMessage.trim().length > 10);
+    const draft = typeof body.draft === 'string' ? body.draft : null;
 
     if (!quoteId || !tenantId) {
       return NextResponse.json({ success: false, error: 'Missing quoteId or tenantId' }, { status: 400 });
@@ -43,7 +49,8 @@ export async function POST(request: Request) {
       const { data: inboundEmails } = await supabase
         .from('inbound_emails')
         .select('sender_email')
-        .ilike('subject', `%${quote.qn_number}%`)
+        .eq('tenant_id', tenantId)                       // only this workspace's mail
+        .ilike('subject', `%${likeExact(quote.qn_number)}%`)
         .order('created_at', { ascending: false })
         .limit(1);
 
@@ -79,6 +86,9 @@ export async function POST(request: Request) {
       }
     }
 
+    let emailBody = '';
+    if (personal) emailBody = customMessage.trim();
+    else {
     const systemPrompt = `You are an automated sales assistant named Bloomgard AI, working on behalf of ${agentEmail}. 
     Your task is to write a follow-up email to a client who hasn't responded to a quote.
     
@@ -112,7 +122,8 @@ export async function POST(request: Request) {
       await logAiUsage(tenantId, null, 'trigger-agent', aiData.usage);
     }
     
-    const emailBody = aiData.choices[0].message.content.trim();
+    emailBody = aiData.choices[0].message.content.trim();
+    }
 
     // Transporter removed in favor of native Resend
 
@@ -121,7 +132,7 @@ export async function POST(request: Request) {
     // Fetch Agent Details
     let agent = null;
     if (agentId) {
-      const { data } = await supabase.from('profiles').select('email, full_name, inbound_email').eq('id', agentId).single();
+      const { data } = await supabase.from('profiles').select('email, full_name, inbound_email').eq('tenant_id', tenantId).eq('id', agentId).maybeSingle();
       agent = data;
     }
 
@@ -143,7 +154,9 @@ export async function POST(request: Request) {
       replyTo: replyTo,
       subject: `Following up on Quote ${quote.qn_number}`,
       text: emailBody,
-      log: { tenantId: tenantId, sentBy: null, source: 'agent' as const, quoteId: quote.id, qn: quote.qn_number, aiDrafted: true },
+      log: personal
+        ? { tenantId, sentBy: g.ctx!.email, source: 'followup' as const, quoteId: quote.id, qn: quote.qn_number, draft, aiDrafted: false }
+        : { tenantId, sentBy: null, source: 'agent' as const, quoteId: quote.id, qn: quote.qn_number, aiDrafted: true },
     };
 
     const sentData = await sendEmail(mailOptions);
@@ -171,7 +184,7 @@ export async function POST(request: Request) {
     }
 
     await supabase.from('quotations').update({ follow_up_status: 'Agent Dispatched', last_contact_date: now, custom_metadata: meta }).eq('id', quoteId);
-    await supabase.from('status_logs').insert([{ quotation_id: quoteId, old_status: quote.status, new_status: quote.status, comments: `AI Agent dispatched automated follow-up email. Triggered by ${agentEmail}.` }]);
+    await supabase.from('status_logs').insert([{ quotation_id: quoteId, old_status: quote.status, new_status: quote.status, comments: personal ? `Follow-up email sent by ${agentEmail}.` : `AI Agent dispatched automated follow-up email. Triggered by ${agentEmail}.` }]);
 
     // Create or update email_threads
     if (agentId) {

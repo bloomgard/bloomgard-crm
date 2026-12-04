@@ -1,4 +1,5 @@
 import { db } from '@/lib/agent/core';
+import { likeExact } from '@/lib/sql';
 import { findTenantByInboundToken } from '@/lib/platform/plugins';
 import { getRec } from '@/lib/platform/store';
 import type { WorkflowData } from '@/lib/platform/types';
@@ -37,7 +38,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   for (const [k, v] of Object.entries(body).slice(0, 50)) if (/^\w{1,40}$/.test(k) && v != null && typeof v !== 'object') data[k] = String(v).slice(0, 2000);
   let quoteId: string | null = null;
   if (data.qn) {
-    const { data: q } = await db.from('quotations').select('id').eq('tenant_id', tenantId).ilike('qn_number', String(data.qn)).maybeSingle();
+    const { data: q } = await db.from('quotations').select('id').eq('tenant_id', tenantId).ilike('qn_number', likeExact(String(data.qn))).maybeSingle();
     quoteId = q?.id || null;
   }
   const { runWorkflowsForEvent } = await import('@/lib/platform/workflows');

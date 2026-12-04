@@ -104,7 +104,7 @@ test.describe('Bloomgard AI home', () => {
     await openApp(page);
     await input(page).fill('How many quotes do I have in total? Just the number and a one line comment.');
     await input(page).press('Enter');
-    await expect(page.locator('.agent-step').first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator('.agent-log').first()).toBeVisible({ timeout: 60_000 }); // the steps it took (folded into "Worked through …" once done)
     const { count } = await admin().from('quotations').select('id', { count: 'exact', head: true }).eq('tenant_id', actor.tenantId).neq('status', 'Lead');
     await expect(page.getByRole('region', { name: 'Bloomgard AI' })).toContainText(String(count), { timeout: 90_000 });
     await page.getByRole('button', { name: 'New chat' }).click();
@@ -138,24 +138,24 @@ test.describe('Bloomgard AI home', () => {
     await openApp(page);
     await page.getByRole('button', { name: 'New chat' }).click().catch(() => {});
 
-    await input(page).fill(`Change the status of ${q.qn} to Pending.`);
+    await input(page).fill(`Change the status of ${q.qn} to Quotation Given.`);
     await input(page).press('Enter');
     const card = page.locator('.agent-action').last();
     await expect(card).toContainText('Change quote status', { timeout: 90_000 });
-    await expect(card).toContainText(`Inquiry → Pending`);
+    await expect(card).toContainText(`Inquiry → Quotation Given`);
     expect(await status()).toBe('Inquiry');
 
     await card.getByRole('button', { name: 'Dismiss' }).click();
     await expect(card).toContainText('Nothing was changed');
     expect(await status()).toBe('Inquiry');
 
-    await input(page).fill(`Change the status of ${q.qn} to Pending.`);
+    await input(page).fill(`Change the status of ${q.qn} to Quotation Given.`);
     await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled({ timeout: 90_000 }); // previous answer finished
     await input(page).press('Enter');
     const card2 = page.locator('.agent-action').last();
     await expect(card2.getByRole('button', { name: 'Confirm' })).toBeVisible({ timeout: 90_000 });
     await card2.getByRole('button', { name: 'Confirm' }).click();
-    await expect(card2).toContainText(`${q.qn} is now Pending`, { timeout: 30_000 });
-    expect(await status()).toBe('Pending');
+    await expect(card2).toContainText(`${q.qn} is now Quotation Given`, { timeout: 30_000 });
+    expect(await status()).toBe('Quotation Given');
   });
 });

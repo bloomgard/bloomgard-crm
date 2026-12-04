@@ -19,6 +19,24 @@ const nextConfig: NextConfig = {
 
   trailingSlash: false,
 
+  // Browser-side protections on every response: no framing by other sites (clickjacking), no MIME
+  // sniffing, HTTPS only, no referrer leaking quote links, and only the device features the app uses
+  // (the microphone, for voice input in the assistant).
+  async headers() {
+    return [{
+      source: '/:path*',
+      headers: [
+        { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+        { key: 'Content-Security-Policy', value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'" },
+        { key: 'X-Content-Type-Options', value: 'nosniff' },
+        { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
+        { key: 'Permissions-Policy', value: 'camera=(), geolocation=(), payment=(), usb=(), microphone=(self)' },
+        { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
+      ],
+    }];
+  },
+
   // Force Next.js to ignore all errors so the build NEVER fails
   typescript: {
     ignoreBuildErrors: true,

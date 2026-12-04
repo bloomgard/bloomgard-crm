@@ -36,7 +36,7 @@ import { installAuthFetch } from '@/lib/authFetch';
 
 // every /api call from the workspace carries the user's session (see lib/authFetch.ts)
 installAuthFetch();
-import { CheckSquare, UsersRound, Wand2, Workflow, Plug, ArrowDownUp, Download, Upload, LayoutGrid, Rows3 } from 'lucide-react';
+import { CheckSquare, UsersRound, Wand2, Workflow, Plug, ArrowDownUp, Download, Upload, LayoutGrid, Rows3, RefreshCw } from 'lucide-react';
 import { QUOTE_TEMPLATES } from '@/lib/quoteTemplates';
 import { CURRENCIES, currencyCode, money } from '@/lib/currency';
 
@@ -257,6 +257,10 @@ export default function ClientDashboard() {
   const [dynamicData, setDynamicData] = useState({});
   const [statusFilter, setStatusFilter] = useState("");
   const [editedSnippets, setEditedSnippets] = useState({});
+  // AI follow-up drafts per quote: { options: [{label, text}], best, reason } (lib/mail/followup.ts)
+  const [fuDrafts, setFuDrafts] = useState<Record<string, any>>({});
+  const [fuPick, setFuPick] = useState<Record<string, number>>({});
+  const [fuBusy, setFuBusy] = useState<Record<string, boolean>>({});
   const [userPreferences, setUserPreferences] = useState({ theme: 'light' });
   const [isSavingPrefs, setIsSavingPrefs] = useState(false);
   const [isSavingRecord, setIsSavingRecord] = useState(false);
@@ -877,6 +881,40 @@ export default function ClientDashboard() {
     })
     .sort((a, b) => TEMP_META[quoteTemperature(a)].rank - TEMP_META[quoteTemperature(b)].rank);
 
+  // Drafts for the quotes on screen, written in the signed-in person's own style. Kept drafts come
+  // back without asking the AI again, so reopening the page is free.
+  const fuWanted = triageTab === 'due' && currentView === 'alerts' ? sortedPendingAlerts.slice(0, 12).map((r) => r.id).filter((id) => !fuDrafts[id] && fuBusy[id] === undefined) : [];
+  const fuWantedKey = fuWanted.join(',');
+  useEffect(() => {
+    if (!fuWanted.length) return;
+    setFuBusy((b) => ({ ...b, ...Object.fromEntries(fuWanted.map((id) => [id, true])) }));
+    fetch(getApiUrl('/api/followups/drafts'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quote_ids: fuWanted }) })
+      .then((r) => r.json()).then((d) => { if (d?.drafts) setFuDrafts((x) => ({ ...x, ...d.drafts })); })
+      .catch(() => {})
+      .finally(() => setFuBusy((b) => ({ ...b, ...Object.fromEntries(fuWanted.map((id) => [id, false])) })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fuWantedKey]);
+
+  const redraftFollowUp = async (id: string) => {
+    setFuBusy((b) => ({ ...b, [id]: true }));
+    try {
+      const d = await (await fetch(getApiUrl('/api/followups/drafts'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quote_ids: [id], refresh: id }) })).json();
+      if (d?.error) throw new Error(d.error);
+      if (d?.drafts?.[id]) {
+        setFuDrafts((x) => ({ ...x, [id]: d.drafts[id] }));
+        setFuPick((p) => { const n = { ...p }; delete n[id]; return n; });
+        setEditedSnippets((e) => { const n: any = { ...e }; delete n[id]; return n; });
+      }
+    } catch (e: any) { alert(e.message || 'Could not write new drafts.'); }
+    finally { setFuBusy((b) => ({ ...b, [id]: false })); }
+  };
+  /** The draft text shown for a quote: the chosen option, else the AI's pick. */
+  const fuDraftText = (r: any) => {
+    const d = fuDrafts[r.id];
+    if (!d?.options?.length) return null;
+    return d.options[fuPick[r.id] ?? d.best ?? 0]?.text || null;
+  };
+
   const extractMasterStatuses = () => {
     let options = new Set();
     blueprint.forEach(section => {
@@ -1255,7 +1293,8 @@ export default function ClientDashboard() {
   const handleTriggerAgent = async (quote) => {
     setDispatchingId(quote.id);
     const defaultSnippet = `Hi ${extractValue(quote, 'contact_person', 'Client Information') || 'there'}, just following up on our recent quote (${quote.qn_number || quote.qn}). Let me know if you have any questions or need further clarification.`;
-    const finalMessage = editedSnippets[quote.id] !== undefined ? editedSnippets[quote.id] : defaultSnippet;
+    const aiDraft = fuDraftText(quote);
+    const finalMessage = editedSnippets[quote.id] !== undefined ? editedSnippets[quote.id] : (aiDraft || defaultSnippet);
 
     try {
       const res = await fetch(getApiUrl('/api/trigger-agent'), {
@@ -1265,7 +1304,8 @@ export default function ClientDashboard() {
           quoteId: quote.id,
           tenantId: tenantId,
           agentEmail: user?.email,
-          customMessage: finalMessage
+          customMessage: finalMessage,
+          draft: aiDraft,
         })
       });
 
@@ -2376,7 +2416,9 @@ Command: ${dashCommand}`;
                   <div className="fu-list">
                     {sortedPendingAlerts.map(r => {
                       const defaultSnippet = `Hi ${extractValue(r, 'contact_person', 'Client Information') || 'there'}, just following up on our recent quote (${r.qn_number || r.qn}). Let me know if you have any questions or need further clarification.`;
-                      const currentVal = editedSnippets[r.id] !== undefined ? editedSnippets[r.id] : defaultSnippet;
+                      const fu = fuDrafts[r.id];
+                      const picked = fuPick[r.id] ?? fu?.best ?? 0;
+                      const currentVal = editedSnippets[r.id] !== undefined ? editedSnippets[r.id] : (fuDraftText(r) || defaultSnippet);
                       const temp = quoteTemperature(r);
                       const due = r.follow_up_due_date || r.custom_metadata?.follow_up_due_date;
 
@@ -2395,7 +2437,23 @@ Command: ${dashCommand}`;
                                 value={currentVal}
                                 onChange={(e) => setEditedSnippets({ ...editedSnippets, [r.id]: e.target.value })}
                               />
-                              <p><span>Suggested message — edit it before you send</span></p>
+                              <p>
+                                <span>{fuBusy[r.id] ? 'Writing a reply for this quote in your style…' : fu ? (fu.reason || 'Written for this quote, in your style') : 'Suggested message — edit it before you send'}</span>
+                                <button type="button" className="fu-redraft" onClick={() => redraftFollowUp(r.id)} disabled={!!fuBusy[r.id]} aria-label={`Write new drafts for ${r.qn_number || r.qn}`}>
+                                  <RefreshCw className={`w-3 h-3 ${fuBusy[r.id] ? 'animate-spin' : ''}`} aria-hidden /> New drafts
+                                </button>
+                              </p>
+                              {fu?.options?.length > 1 && (
+                                <div className="fu-options" role="group" aria-label="Other drafts">
+                                  {fu.options.map((o: any, i: number) => (
+                                    <button key={i} type="button" aria-pressed={i === picked}
+                                      className={`fu-option ${i === picked ? 'fu-option--on' : ''}`}
+                                      onClick={() => { setFuPick((p) => ({ ...p, [r.id]: i })); setEditedSnippets((e) => { const n: any = { ...e }; delete n[r.id]; return n; }); }}>
+                                      {o.label}{i === fu.best ? ' · best fit' : ''}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           </div>
                           <div className="fu-row__side">

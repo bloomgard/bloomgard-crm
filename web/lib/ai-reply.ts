@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { likeExact } from '@/lib/sql';
 import { buildMasterDataContext } from '@/lib/masterDataContext';
 import { FAST_MODEL } from '@/lib/ai/models';
 
@@ -10,11 +11,11 @@ const AI_API_KEY = process.env.ANTHROPIC_API_KEY || process.env.OPENROUTER_API_K
 const AI_MODEL = FAST_MODEL;
 
 /** The human identity the AI should write and sign as — never a bracket placeholder. */
-async function resolveAgentIdentity(agentId: string | null, tenant: any, fallbackEmail?: string | null) {
+export async function resolveAgentIdentity(agentId: string | null, tenant: any, fallbackEmail?: string | null) {
   let name = '', title = '', phone = '', signature = '', email = tenant.custom_email_sender || '';
   if (!agentId && fallbackEmail) {
     const { data: byEmail } = await supabase
-      .from('profiles').select('id').eq('tenant_id', tenant.id).ilike('email', fallbackEmail).maybeSingle();
+      .from('profiles').select('id').eq('tenant_id', tenant.id).ilike('email', likeExact(fallbackEmail)).maybeSingle();
     if (byEmail) agentId = byEmail.id;
   }
   if (agentId) {
@@ -82,6 +83,7 @@ export async function processAiAutoReply(
     const { data: targetEmails } = await supabase
       .from('inbound_emails')
       .select('*')
+      .eq('tenant_id', tenant.id)
       .eq('thread_id', threadId)
       .order('created_at', { ascending: true });
 
@@ -128,7 +130,7 @@ export async function processAiAutoReply(
     // Resolve the quote for context (explicit id wins).
     let quote: any = null;
     if (quoteId) {
-      ({ data: quote } = await supabase.from('quotations').select('*, quotation_items(*)').eq('id', quoteId).single());
+      ({ data: quote } = await supabase.from('quotations').select('*, quotation_items(*)').eq('tenant_id', tenant.id).eq('id', quoteId).maybeSingle());
     } else if (qnMatch) {
       ({ data: quote } = await supabase.from('quotations').select('*, quotation_items(*)').eq('tenant_id', tenant.id).eq('qn_number', qnMatch[0]).single());
     }
@@ -210,11 +212,11 @@ RULES:
     if (agentId) draftPayload.agent_id = agentId;
 
     if (threadRowId) {
-      await supabase.from('email_threads').update(draftPayload).eq('id', threadRowId);
+      await supabase.from('email_threads').update(draftPayload).eq('tenant_id', tenant.id).eq('id', threadRowId);
     } else if (quote) {
-      const { data: existing } = await supabase.from('email_threads').select('id').eq('quote_id', quote.id).maybeSingle();
+      const { data: existing } = await supabase.from('email_threads').select('id').eq('tenant_id', tenant.id).eq('quote_id', quote.id).maybeSingle();
       if (existing) {
-        await supabase.from('email_threads').update(draftPayload).eq('id', existing.id);
+        await supabase.from('email_threads').update(draftPayload).eq('tenant_id', tenant.id).eq('id', existing.id);
       } else {
         await supabase.from('email_threads').insert({ tenant_id: tenant.id, quote_id: quote.id, ...draftPayload });
       }

@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { likeExact } from '@/lib/sql';
 import { db } from '@/lib/agent/core';
 import { DEFAULT_SCHEMA } from '@/lib/defaultSchema';
 import { QUOTE_TEMPLATES } from '@/lib/quoteTemplates';
@@ -26,7 +27,7 @@ export async function createWorkspaceUser(o: { tenantId: string; email: string; 
   const password = o.password || generatePassword();
   if (password.length < 8) throw new Error('A password needs at least 8 characters.');
 
-  const { data: taken } = await db.from('profiles').select('id').ilike('email', email).maybeSingle();
+  const { data: taken } = await db.from('profiles').select('id').ilike('email', likeExact(email)).maybeSingle();
   if (taken) throw new Error(`${email} already has a Bloomgard account.`);
   const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: o.fullName || '' } });
   if (error || !data?.user) throw new Error(/registered|exists/i.test(error?.message || '') ? `${email} already has a Bloomgard account.` : (error?.message || 'Could not create the user.'));
@@ -54,7 +55,7 @@ export async function provisionWorkspace(o: { companyName: string; fullName: str
   if (!personal) {
     const [{ data: claimed }, { data: colleague }] = await Promise.all([
       db.from('tenants').select('id').eq('features_jsonb->email_domain->>name', domain).limit(1),
-      db.from('profiles').select('id').ilike('email', `%@${domain}`).limit(1),
+      db.from('profiles').select('id').ilike('email', `%@${likeExact(domain)}`).limit(1),
     ]);
     if ((claimed && claimed.length) || (colleague && colleague.length)) {
       throw new Error(`A Bloomgard workspace for ${domain} already exists. Ask your admin to add you.`);

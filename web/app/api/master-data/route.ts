@@ -82,6 +82,7 @@ export async function POST(request: Request) {
     };
     const notFound = () => NextResponse.json({ error: 'Not found in this workspace.' }, { status: 404 });
     if (['addValueOption', 'bulkAddValues'].includes(action) && !(await entryOwned(payload.entry_id))) return notFound();
+    if (['addValueOption', 'bulkAddValues'].includes(action) && payload.parent_value_id && !(await valueOwned(payload.parent_value_id))) return notFound();
     if (['editValueOption', 'deleteValueOption'].includes(action) && !(await valueOwned(payload.id))) return notFound();
     if (['editMasterKeyName', 'updateAIDescription', 'toggleAutoExtractable', 'deleteMasterKey'].includes(action) && !(await entryOwned(payload.id))) return notFound();
     if (action === 'createMasterKey' && payload.parent_id && !(await entryOwned(payload.parent_id))) return notFound();

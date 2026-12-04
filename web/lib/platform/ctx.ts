@@ -1,4 +1,5 @@
 import { db, AgentCtx } from '@/lib/agent/core';
+import { likeExact } from '@/lib/sql';
 
 /**
  * The identity automation acts as. A workflow runs as the person who made it (so the audit trail
@@ -9,7 +10,7 @@ export async function systemCtx(tenantId: string, actingEmail?: string | null): 
   const { data: tenant } = await db.from('tenants').select('*').eq('id', tenantId).maybeSingle();
   if (!tenant) throw new Error('Workspace not found.');
   let profile: any = null;
-  if (actingEmail) ({ data: profile } = await db.from('profiles').select('*').eq('tenant_id', tenantId).ilike('email', actingEmail).maybeSingle());
+  if (actingEmail) ({ data: profile } = await db.from('profiles').select('*').eq('tenant_id', tenantId).ilike('email', likeExact(actingEmail)).maybeSingle());
   if (!profile) {
     const { data: admins } = await db.from('profiles').select('*').eq('tenant_id', tenantId).in('role', ['admin', 'manager']).order('created_at', { ascending: true }).limit(1);
     profile = admins?.[0] || null;

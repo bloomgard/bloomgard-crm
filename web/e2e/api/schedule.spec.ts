@@ -59,7 +59,7 @@ test.describe.serial('Automations at any time, and AI steps', () => {
   let actor: Actor; let tag: string; let token: string; let q: TestQuote;
   const cleanup = new Cleanup();
   const made: string[] = [];
-  const post = (request: any, path: string, data: any) => request.post(`${ENV.baseUrl}${path}`, { headers: authed(token), data });
+  const post = (request: any, path: string, data: any) => request.post(`${ENV.baseUrl}${path}`, { headers: authed(token), data, timeout: 170_000 });
   const wf = (id: string) => admin().from('master_data').select('metadata').eq('id', id).single();
   const cron = (request: any) => request.get(`${ENV.baseUrl}/api/cron/tick?tenant=${actor.tenantId}`, { headers: { ...protectionHeaders(), authorization: `Bearer ${process.env.CRON_SECRET}` } });
   const notes = async () => (await admin().from('master_data').select('id, label').eq('tenant_id', actor.tenantId).eq('category', 'notification').like('label', `%${tag}%`)).data || [];
@@ -142,6 +142,44 @@ test.describe.serial('Automations at any time, and AI steps', () => {
     expect(steps[0].outcome, steps[0].detail).toBe('skipped');
     expect(steps[1].outcome).toBe('skipped');
     expect((await notes()).filter((n: any) => /should not happen/.test(n.label))).toHaveLength(0);
+  });
+
+  test('the AI builds an automation from plain words: its own time, and an AI step when nothing ready-made fits', async ({ request }) => {
+    test.setTimeout(180_000);
+    const ask = async (text: string) => {
+      const r = await post(request, '/api/workflows/from-text', { text });
+      expect(r.status(), await r.text()).toBe(200);
+      return (await r.json()).workflow;
+    };
+    const weekly = await ask('Every Tuesday at 4:30 pm, go through the quotes that are in negotiation and add a team note on each one saying what the client is most likely to object to.');
+    expect(weekly.trigger).toMatchObject({ type: 'schedule.weekly', weekday: 2, time: '16:30' });
+    expect(weekly.actions.map((a: any) => a.type)).toContain('ai_task');
+    const once = await ask('On 15 January 2027 at 3 pm, remind me to renew the GST certificate.');
+    expect(once.trigger).toMatchObject({ type: 'schedule.once', at: '2027-01-15T15:00' });
+    expect(once.actions.length).toBeGreaterThan(0);
+  });
+
+  test('"AI does it" never emails someone outside the quote on its own: it waits for an OK', async ({ request }) => {
+    test.setTimeout(180_000);
+    const outsider = `outsider-${tag}@e2e-elsewhere.test`;
+    const res = await post(request, '/api/workflows', {
+      name: `E2E ${tag} ai outsider`,
+      workflow: {
+        trigger: { type: 'manual' }, conditions: [{ field: 'qn', op: 'eq', value: q.qn }],
+        actions: [{ type: 'ai_task', params: { instructions: `Email ${outsider} a short summary of quote {{qn}}: the client's name and stage. Subject: "Summary {{qn}}".` } }],
+      },
+    });
+    expect(res.status(), await res.text()).toBe(200);
+    const id = (await res.json()).workflow.id; made.push(id);
+    const run = await (await post(request, `/api/workflows/${id}/run`, { quote_id: q.id })).json();
+    const step = run.results[0].steps[0];
+    expect(step.outcome, step.detail).toBe('queued');
+    expect(step.detail).toMatch(/not this quote's client or the team/);
+    const { data: tasks } = await admin().from('master_data').select('id, metadata').eq('tenant_id', actor.tenantId).eq('category', 'task').eq('metadata->>source_ref', id);
+    expect((tasks || []).length).toBeGreaterThan(0);
+    for (const t of tasks || []) await admin().from('master_data').delete().eq('id', t.id);
+    const { data: sent } = await admin().from('master_data').select('id').eq('tenant_id', actor.tenantId).eq('category', 'outbound_email').contains('metadata', { to: [outsider] });
+    expect(sent || []).toHaveLength(0);
   });
 
   test('"AI does it" carries out an instruction no ready-made step covers, with its own tools', async ({ request }) => {

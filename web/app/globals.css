@@ -749,6 +749,13 @@ html:has(.jaali.dark) body { background-color: #0b0e1a !important; }
 .fu-draft:focus-within { border-color: var(--neelam); }
 .fu-draft textarea { width: 100%; padding: 11px 13px 4px; font-size: 13px; line-height: 1.55; color: var(--color-gray-700); background: transparent; border: 0; outline: none; resize: vertical; min-height: 72px; }
 .fu-draft p { display: flex; justify-content: space-between; gap: 10px; padding: 0 13px 9px; font-size: 11px; color: var(--color-gray-400); }
+.fu-redraft { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; color: var(--color-gray-500); }
+.fu-redraft:hover:not(:disabled) { color: var(--neelam); }
+.fu-redraft:disabled { opacity: .6; cursor: default; }
+.fu-options { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 13px 11px; }
+.fu-option { font-size: 11px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--color-gray-200); color: var(--color-gray-600); background: var(--color-white); }
+.fu-option:hover { border-color: var(--color-gray-400); }
+.fu-option--on { border-color: var(--neelam); color: var(--neelam); background: color-mix(in srgb, var(--neelam) 8%, transparent); }
 .fu-amount { text-align: right; }
 .fu-amount span { display: block; font-size: 10px; letter-spacing: .09em; text-transform: uppercase; color: var(--color-gray-400); }
 .fu-amount b { font-size: 14px; font-weight: 600; color: var(--color-gray-900); font-variant-numeric: tabular-nums; }

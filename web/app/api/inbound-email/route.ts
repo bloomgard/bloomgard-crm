@@ -1,4 +1,5 @@
 import { NextResponse, after } from 'next/server';
+import { likeExact, filterSafe } from '@/lib/sql';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import crypto from 'crypto';
@@ -20,7 +21,9 @@ export const maxDuration = 60;
  */
 function signatureOk(raw: string, headers: Headers) {
   const secret = process.env.RESEND_WEBHOOK_SECRET;
-  if (!secret) return true;
+  // Deployed, an unsigned webhook is never trusted: without the secret anyone could post mail into
+  // any workspace. Locally (tests, development) it is optional.
+  if (!secret) return !process.env.VERCEL;
   const id = headers.get('svix-id'), ts = headers.get('svix-timestamp'), sig = headers.get('svix-signature');
   if (!id || !ts || !sig) return false;
   if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false; // replayed or stale
@@ -72,7 +75,7 @@ export async function POST(request: Request) {
     const { data: profile } = await supabase
       .from('profiles')
       .select('id, tenant_id')
-      .ilike('inbound_email', exactEmail)
+      .ilike('inbound_email', likeExact(exactEmail))
       .maybeSingle();
 
     if (profile) {
@@ -81,7 +84,7 @@ export async function POST(request: Request) {
     }
 
     // Second try: workspace-level routing (local-part matches a tenant routing id / slug)
-    if (!tenantId && parsedTenantId) {
+    if (!tenantId && parsedTenantId && filterSafe(parsedTenantId)) {
       const { data: routedTenant } = await supabase
         .from('tenants')
         .select('id')
@@ -211,7 +214,7 @@ export async function POST(request: Request) {
         const senderAddress = (String(clientEmail).match(/[^\s<>"']+@[^\s<>"']+/)?.[0] || '').toLowerCase();
         if (senderAddress) {
           const { data: clients } = await supabase.from('clients').select('id')
-            .eq('tenant_id', tenant.id).ilike('email_id', `%${senderAddress}%`);
+            .eq('tenant_id', tenant.id).ilike('email_id', `%${likeExact(senderAddress)}%`);
           if (clients && clients.length > 0) {
             const { data } = await supabase.from('quotations').select('*')
               .eq('tenant_id', tenant.id).in('client_id', clients.map((c: any) => c.id))
