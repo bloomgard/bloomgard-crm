@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { LayoutDashboard, Sparkles, Workflow, ExternalLink } from "lucide-react";
 
-import { WHATS_NEW_KEY } from "@/lib/whatsNew";
+import { WHATS_NEW_FORCE_KEY, WHATS_NEW_KEY } from "@/lib/whatsNew";
 
 /** "What's new" after a release: on every visit until "Don't show again" is ticked (lib/whatsNew.ts). */
 
@@ -43,7 +43,10 @@ export default function WhatsNew({ docsUrl }: { docsUrl: string }) {
   const continueRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    try { if (localStorage.getItem(WHATS_NEW_KEY) !== "1") setOpen(true); } catch { setOpen(true); }
+    try {
+      if (navigator.webdriver && localStorage.getItem(WHATS_NEW_FORCE_KEY) !== "1") return;
+      if (localStorage.getItem(WHATS_NEW_KEY) !== "1") setOpen(true);
+    } catch { setOpen(true); }
   }, []);
 
   // no close button, no Escape, no click outside: it is read, then closed with Continue or Open docs

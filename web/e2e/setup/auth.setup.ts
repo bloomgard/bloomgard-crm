@@ -14,10 +14,6 @@ setup('authenticate', async ({ page }) => {
   await page.getByRole('button', { name: /^log in$/i }).click();
   await page.waitForURL(/\/(dashboard|boss)/, { timeout: 40_000 });
   await expect(page).not.toHaveURL(/\/login/);
-  // the What's new pop-up has been dismissed for good on this test browser, so it does not cover
-  // the screens other tests use (e2e/ui/whats-new.spec.ts tests the pop-up itself)
-  const { WHATS_NEW_KEY } = await import('../../lib/whatsNew');
-  await page.evaluate((k) => localStorage.setItem(k, '1'), WHATS_NEW_KEY);
   fs.mkdirSync('e2e/.auth', { recursive: true });
   await page.context().storageState({ path: AUTH_FILE });
 });

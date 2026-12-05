@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { WHATS_NEW_KEY } from '../../lib/whatsNew';
+import { WHATS_NEW_FORCE_KEY, WHATS_NEW_KEY } from '../../lib/whatsNew';
 
 /**
  * What's new: three topics, a line pointing to the docs, Open docs and Continue. It comes back on
@@ -8,7 +8,11 @@ import { WHATS_NEW_KEY } from '../../lib/whatsNew';
  */
 test.describe("What's new", () => {
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript((k) => { if (!sessionStorage.getItem('wn-test-started')) { localStorage.removeItem(k); sessionStorage.setItem('wn-test-started', '1'); } }, WHATS_NEW_KEY);
+    // test browsers don't see the pop-up unless asked (lib/whatsNew.ts); start each test with it not yet dismissed
+    await page.addInitScript(([k, force]) => {
+      localStorage.setItem(force, '1');
+      if (!sessionStorage.getItem('wn-test-started')) { localStorage.removeItem(k); sessionStorage.setItem('wn-test-started', '1'); }
+    }, [WHATS_NEW_KEY, WHATS_NEW_FORCE_KEY]);
   });
 
   test('shows the three topics and the docs, and returns until told not to', async ({ page }) => {
