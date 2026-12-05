@@ -26,6 +26,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
     }
 
+    // only your own mail can be answered (or the shared pile, which answering makes yours)
+    if (g.ctx && (emailId || outboundId)) {
+      const { mailAccess } = await import('@/lib/mail/threads');
+      const access = await mailAccess(g.ctx);
+      if ((emailId && !access.canSeeEmail(String(emailId))) || (!emailId && outboundId && !access.canSeeSent(String(outboundId))))
+        return NextResponse.json({ error: 'That email is not yours.' }, { status: 404 });
+    }
+
     // the message this answers, so the reply joins its conversation in the client's mail and ours
     let inReplyTo: string | null = null;
     let references: string[] = [];

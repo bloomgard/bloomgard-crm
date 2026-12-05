@@ -251,7 +251,8 @@ export async function scanInbox(ctx: AgentCtx, o: { limit?: number; days?: numbe
   const since = new Date(Date.now() - (o.days ?? 30) * 86400000).toISOString();
   const { data: emails } = await db.from('inbound_emails').select('id, subject').eq('tenant_id', ctx.tenantId).gte('created_at', since).or('is_deleted.is.null,is_deleted.eq.false').order('created_at', { ascending: false }).limit(200);
   const done = new Set((await listRecs<LeadData>(ctx.tenantId, 'lead', { limit: 1000 })).map((r) => r.data.email_id).filter(Boolean));
-  const todo = (emails || []).filter((e: any) => !done.has(e.id) && !/QN-\d{4}-\d{3}/.test(String(e.subject || ''))).slice(0, limit);
+  const access = await accessFor(ctx);   // only this person's own mail
+  const todo = (emails || []).filter((e: any) => access.canSeeEmail(e.id) && !done.has(e.id) && !/QN-\d{4}-\d{3}/.test(String(e.subject || ''))).slice(0, limit);
   const signer = { name: ctx.profile?.full_name, title: ctx.profile?.job_title, company: ctx.tenant?.company_name, email: ctx.email };
   const results: Array<Rec<LeadData>> = [];
   const errors: string[] = [];
@@ -270,10 +271,21 @@ export async function scanInbox(ctx: AgentCtx, o: { limit?: number; days?: numbe
 
 /* ------------------------------------------------------------------ working a lead */
 
-export const canSee = (ctx: AgentCtx, l: LeadData) => ctx.isManager || !l.owner_email || norm(l.owner_email) === norm(ctx.email);
+/**
+ * A lead read from an email is that email's: only whoever may see the email sees the lead, whatever
+ * their role (lib/mail/threads.ts). Leads typed in by hand follow the old rule: managers see all.
+ */
+type Access = Awaited<ReturnType<typeof import('@/lib/mail/threads').mailAccess>>;
+export const canSee = (ctx: AgentCtx, l: LeadData, access?: Access) => {
+  const mine = !l.owner_email || norm(l.owner_email) === norm(ctx.email);
+  if (l.email_id) return access && access.owner.has(`i:${l.email_id}`) ? access.canSeeEmail(l.email_id) : mine;
+  return ctx.isManager || mine;
+};
+const accessFor = async (ctx: AgentCtx) => (await import('@/lib/mail/threads')).mailAccess(ctx);
 
 export async function listLeads(ctx: AgentCtx, o: { status?: string; temperature?: string; q?: string; email_ids?: string[] } = {}) {
-  const rows = (await listRecs<LeadData>(ctx.tenantId, 'lead', { limit: 1000 })).filter((r) => canSee(ctx, r.data));
+  const access = await accessFor(ctx);
+  const rows = (await listRecs<LeadData>(ctx.tenantId, 'lead', { limit: 1000 })).filter((r) => canSee(ctx, r.data, access));
   if (o.email_ids?.length) { const want = new Set(o.email_ids); return rows.filter((r) => r.data.email_id && want.has(r.data.email_id)); }
   return rows.filter((r) => {
     if (o.status && o.status !== 'all' && (o.status === 'open' ? ['converted', 'discarded'].includes(r.data.status) : r.data.status !== o.status)) return false;
@@ -286,7 +298,7 @@ export async function listLeads(ctx: AgentCtx, o: { status?: string; temperature
 
 export async function getLead(ctx: AgentCtx, id: string) {
   const r = await getRec<LeadData>(ctx.tenantId, 'lead', id);
-  if (!r || !canSee(ctx, r.data)) throw new Error('No such lead.');
+  if (!r || !canSee(ctx, r.data, r.data.email_id ? await accessFor(ctx) : undefined)) throw new Error('No such lead.');
   return r;
 }
 

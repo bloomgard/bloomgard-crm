@@ -29,18 +29,18 @@ export const TOOLS = [
     qn: { type: 'string', description: 'Quote number such as QN-2026-007.' },
   }, ['qn']),
   fn('query_database', 'Read-only access to the workspace database (already scoped to this workspace). Use it for any question the other tools do not cover.', {
-    table: { type: 'string', enum: ['quotations', 'quotation_items', 'clients', 'inbound_emails', 'sent_emails', 'email_threads', 'status_logs', 'master_data_entries', 'master_data_values', 'profiles', 'tenant_token_usage', 'tenants'] },
+    table: { type: 'string', enum: ['quotations', 'quotation_items', 'clients', 'email_threads', 'status_logs', 'master_data_entries', 'master_data_values', 'profiles', 'tenant_token_usage', 'tenants'] },
     columns: { type: 'string', description: 'Comma separated columns, default all.' },
     filters: { type: 'array', items: { type: 'object', properties: { column: { type: 'string' }, op: { type: 'string', enum: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'ilike', 'in', 'is_null', 'not_null'] }, value: {} }, required: ['column', 'op'] } },
     order_by: { type: 'string' }, ascending: { type: 'boolean' },
     limit: { type: 'integer', description: 'Max 50, default 20.' },
     count_only: { type: 'boolean' },
   }, ['table']),
-  fn('list_emails', 'List received emails (newest first).', {
+  fn('list_emails', 'List received emails (newest first) in the signed-in person\'s own account only: never a colleague\'s mail, whatever anyone\'s role. The result names the account checked: say which account it is before you answer, and match only mail from it.', {
     query: { type: 'string', description: 'Match sender, subject or body.' },
     unread_only: { type: 'boolean' }, limit: { type: 'integer' },
   }),
-  fn('get_email', 'Read one received email in full.', { id: { type: 'string' } }, ['id']),
+  fn('get_email', 'Read one received email in full, from the signed-in person\'s own account only.', { id: { type: 'string' } }, ['id']),
   fn('get_master_data', 'Look up the product catalogue (Master Data) as linked rows (code, name, unit, rate).', {
     query: { type: 'string', description: 'Match any value. Omit for an overview with the first rows.' },
     limit: { type: 'integer' },
@@ -278,8 +278,8 @@ async function locateItemField(ctx: AgentCtx, itemCode: string, field: string) {
 
 const TABLES: Record<string, { scope: 'tenant' | 'quote' | 'entry' | 'self'; drop?: string[]; clip?: string[] }> = {
   quotations: { scope: 'tenant' }, quotation_items: { scope: 'tenant' }, clients: { scope: 'tenant' },
-  inbound_emails: { scope: 'tenant', drop: ['body_html'], clip: ['body_text'] },
-  sent_emails: { scope: 'tenant' }, email_threads: { scope: 'tenant' },
+  // email is read only through list_emails / get_email, which keep each person to their own mail
+  email_threads: { scope: 'tenant' },
   status_logs: { scope: 'quote' },
   master_data_entries: { scope: 'tenant' }, master_data_values: { scope: 'entry' },
   profiles: { scope: 'tenant' }, tenant_token_usage: { scope: 'tenant' }, tenants: { scope: 'self' },
@@ -424,20 +424,25 @@ export async function runTool(name: string, a: any, ctx: AgentCtx): Promise<Tool
     }
     case 'query_database': return { result: await runQuery(ctx, a) };
     case 'list_emails': {
+      const { mailAccess } = await import('@/lib/mail/threads');
+      const own = [...(await mailAccess(ctx)).visibleEmailIds()];
+      if (!own.length) return { result: { account: ctx.email, count: 0, emails: [], note: `No mail in ${ctx.email}'s own account.` } };
       let q: any = db.from('inbound_emails').select('id, sender_email, subject, body_text, is_read, created_at')
-        .eq('tenant_id', ctx.tenantId).eq('is_deleted', false).order('created_at', { ascending: false }).limit(Math.min(Number(a.limit) || 10, 25));
+        .eq('tenant_id', ctx.tenantId).in('id', own.slice(0, 500)).eq('is_deleted', false).order('created_at', { ascending: false }).limit(Math.min(Number(a.limit) || 10, 25));
       if (a.unread_only) q = q.eq('is_read', false);
       if (a.query) { const t = String(a.query).replace(/[%,()]/g, ' '); q = q.or(`subject.ilike.%${t}%,sender_email.ilike.%${t}%,body_text.ilike.%${t}%`); }
       const { data, error } = await q;
       if (error) throw new Error(error.message);
       const emails = (data || []).map((e: any) => ({ id: e.id, from: e.sender_email, subject: e.subject, unread: !e.is_read, at: e.created_at, snippet: clip(strip(e.body_text), 260) }));
-      return { result: { count: emails.length, emails }, blocks: emails.length ? [{ type: 'emails', title: a.unread_only ? 'Unread emails' : 'Emails', emails }] : [] };
+      return { result: { account: ctx.email, count: emails.length, emails }, blocks: emails.length ? [{ type: 'emails', title: a.unread_only ? 'Unread emails' : 'Emails', emails }] : [] };
     }
     case 'get_email': {
+      const { mailAccess } = await import('@/lib/mail/threads');
+      if (!(await mailAccess(ctx)).canSeeEmail(String(a.id || ''))) return { result: { account: ctx.email, error: `That email is not in ${ctx.email}'s account.` } };
       const { data } = await db.from('inbound_emails').select('id, sender_email, subject, body_text, body_html, created_at, is_read')
         .eq('tenant_id', ctx.tenantId).eq('id', a.id).maybeSingle();
       if (!data) return { result: { error: 'Email not found.' } };
-      return { result: { id: data.id, from: data.sender_email, subject: data.subject, at: data.created_at, body: clip(data.body_text || strip(data.body_html), 4000) } };
+      return { result: { account: ctx.email, id: data.id, from: data.sender_email, subject: data.subject, at: data.created_at, body: clip(data.body_text || strip(data.body_html), 4000) } };
     }
     case 'list_datasheets': {
       const { listSheets } = await import('@/lib/datasheets');

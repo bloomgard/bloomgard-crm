@@ -43,6 +43,15 @@ export const sendEmail = async (mailOptions: {
     const chain = [...(mailOptions.log.references || []), mailOptions.log.inReplyTo].filter(Boolean).map(wrap);
     mailOptions = { ...mailOptions, headers: { ...(mailOptions.headers || {}), 'In-Reply-To': wrap(mailOptions.log.inReplyTo), References: [...new Set(chain)].join(' ') } };
   }
+  // Sent by a person with their own forwarding address: replies come back to it, so they stay theirs
+  if (mailOptions.log?.sentBy && mailOptions.log.tenantId) {
+    try {
+      const [{ db }, { likeExact }] = await Promise.all([import('@/lib/agent/core'), import('@/lib/sql')]);
+      const { data: me } = await db.from('profiles').select('inbound_email').eq('tenant_id', mailOptions.log.tenantId)
+        .ilike('email', likeExact(mailOptions.log.sentBy)).maybeSingle();
+      if (me?.inbound_email && /@/.test(me.inbound_email)) mailOptions = { ...mailOptions, replyTo: me.inbound_email };
+    } catch { /* keep the Reply-To the caller chose */ }
+  }
   const sent = await deliver(mailOptions);
   if (mailOptions.log && sent?.id) await keepCopy(mailOptions, sent.id).catch((e) => console.error('Could not keep a copy of a sent email:', e));
   return sent;

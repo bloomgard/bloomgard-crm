@@ -2844,11 +2844,11 @@ Command: ${dashCommand}`;
                 <div className="flex items-center gap-3">
                   <CornerUpLeft className="w-5 h-5 text-[var(--neelam)]" />
                   <div>
-                    <h3 className="text-base font-semibold text-gray-900">A second address, just for you (optional)</h3>
+                    <h3 className="text-base font-semibold text-gray-900">Your own address (recommended)</h3>
                     <p className="text-xs text-gray-500">
-                      The workspace address above is shared: everything sent to it lands in the Inbox unassigned, for whoever picks it up first.
-                      A personal address works exactly the same way, except mail sent to it is assigned to you automatically — handy when several
-                      people forward their own client mail into the same workspace.
+                      Your mail is private: nobody else in the workspace sees it, whatever their role, and Bloomgard AI reads only your own.
+                      Forward your client mail to your own address, and quotes you send ask clients to reply to it.
+                      The workspace address above is for new enquiries: the team sees one until someone answers it, and then it is theirs.
                     </p>
                   </div>
                 </div>
@@ -2856,7 +2856,7 @@ Command: ${dashCommand}`;
                 {!userRoutingSlug && !personalRoutingOpen ? (
                   <div className="mt-4 flex flex-wrap items-center gap-3">
                     <p className="text-xs text-gray-600">
-                      You're on the shared address{workspaceInbound && <> <code className="text-[11px]">{workspaceInbound}</code></>}. Nothing to do here unless you want your mail assigned to you.
+                      You're on the shared address{workspaceInbound && <> <code className="text-[11px]">{workspaceInbound}</code></>}. Set up your own address so the mail you forward stays private to you.
                     </p>
                     <button
                       onClick={() => {
@@ -2891,7 +2891,7 @@ Command: ${dashCommand}`;
                           else {
                             setUser({ ...user, inbound_email: newInbound });
                             setPersonalRoutingOpen(false);
-                            alert(newInbound ? `Mail sent to ${newInbound} will now be assigned to you.` : "You're back on the shared workspace address.");
+                            alert(newInbound ? `Mail sent to ${newInbound} is now yours alone.` : "You're back on the shared workspace address.");
                           }
                         }}
                         disabled={isSavingSettings || !userRoutingSlug}
@@ -2905,7 +2905,7 @@ Command: ${dashCommand}`;
                       <button
                         onClick={async () => {
                           if (!user?.inbound_email) { setUserRoutingSlug(""); setPersonalRoutingOpen(false); return; }
-                          if (!confirm(`Remove ${user.inbound_email}? Your mail goes back to the shared workspace address and arrives unassigned.`)) return;
+                          if (!confirm(`Remove ${user.inbound_email}? Mail sent to it will be refused. Mail forwarded to the shared workspace address instead can be seen by the team until someone answers it.`)) return;
                           setIsSavingSettings(true);
                           const { error } = await supabase.from('profiles').update({ inbound_email: null }).eq('id', user.id);
                           setIsSavingSettings(false);
@@ -2917,7 +2917,7 @@ Command: ${dashCommand}`;
                       >{user?.inbound_email ? "Remove" : "Cancel"}</button>
                     </div>
                     <p className="text-[11px] text-gray-500 mt-3">
-                      You sign in as <b>{user?.email}</b>. Forward client mail here from your own inbox the same way as above — the only difference is who it gets assigned to.
+                      You sign in as <b>{user?.email}</b>. Forward client mail here from your own inbox the same way as above. Only you see what arrives here.
                     </p>
                   </>
                 )}

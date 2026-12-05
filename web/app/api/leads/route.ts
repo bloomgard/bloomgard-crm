@@ -25,6 +25,7 @@ export const POST = withCtx(async (ctx, _req, body) => {
     case 'scan': return scanInbox(ctx, { limit: Number(body.limit) || 15 });
     case 'from_email': {
       if (!body.email_id) throw new Error('Which email?');
+      if (!(await (await import('@/lib/mail/threads')).mailAccess(ctx)).canSeeEmail(String(body.email_id))) throw new Error('That email is not yours.');
       return { lead: shape(await captureFromEmail(ctx.tenantId, String(body.email_id), { signer, force: !!body.force })) };
     }
     case 'manual': return { lead: shape(await captureFromText(ctx, { text: body.text, from_email: body.from_email, subject: body.subject })) };

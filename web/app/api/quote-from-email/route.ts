@@ -13,6 +13,10 @@ export async function POST(request: Request) {
   try { body = await request.json(); } catch { return Response.json({ error: 'Bad request' }, { status: 400 }); }
   if (body?.tenantId && body.tenantId !== ctx.tenantId) return Response.json({ error: 'That is not your workspace.' }, { status: 403 });
   if (!body?.analysis?.lead_gen_quote) return Response.json({ error: 'Missing analysis.lead_gen_quote' }, { status: 400 });
+  if (body.emailId) {
+    const { mailAccess } = await import('@/lib/mail/threads');
+    if (!(await mailAccess(ctx)).canSeeEmail(String(body.emailId))) return Response.json({ error: 'That email is not yours.' }, { status: 404 });
+  }
   try {
     const out = await createQuoteFromAnalysis({ tenantId: ctx.tenantId, emailId: body.emailId || null, analysis: body.analysis, agentEmail: ctx.email });
     return Response.json(out);

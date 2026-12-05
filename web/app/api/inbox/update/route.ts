@@ -17,6 +17,10 @@ export async function POST(request: Request) {
     // only the flags a person can set from the inbox, never other columns
     const updates = Object.fromEntries(Object.entries(body?.updates || {}).filter(([k]) => ['is_read', 'is_starred', 'is_deleted'].includes(k)).map(([k, v]) => [k, !!v]));
     if (!Object.keys(updates).length) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
+    if (g.ctx) {
+      const { mailAccess } = await import('@/lib/mail/threads');
+      if (!(await mailAccess(g.ctx)).canSeeEmail(String(emailId))) return NextResponse.json({ error: 'That email is not yours.' }, { status: 404 });
+    }
 
     const { error } = await supabase
       .from('inbound_emails')

@@ -193,9 +193,10 @@ export async function buildOverview(ctx: AgentCtx) {
     if (m >= 0 && m < 8) weeks[7 - m] += 1;
   });
 
-  const [{ count: unread }, { data: threads }] = await Promise.all([
-    db.from('inbound_emails').select('id', { count: 'exact', head: true })
-      .eq('tenant_id', ctx.tenantId).eq('is_deleted', false).eq('is_read', false),
+  const [unread, { data: threads }] = await Promise.all([
+    // unread mail in this person's own account only
+    import('@/lib/mail/threads').then(({ mailAccess }) => mailAccess(ctx))
+      .then((acc) => acc.all.filter((n) => n.dir === 'in' && !n.read && !n.deleted && acc.canSeeNode(n.id)).length),
     db.from('email_threads').select('quote_id').eq('tenant_id', ctx.tenantId).eq('triage_status', 'incoming'),
   ]);
   const incoming = new Set<string>((threads || []).map((t: any) => t.quote_id).filter(Boolean));

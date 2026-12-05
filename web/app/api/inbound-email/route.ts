@@ -69,18 +69,20 @@ export async function POST(request: Request) {
     // 3. Routing Lookup (User-level or Workspace-level)
     let tenantId = null;
     let agentId = null;
+    let ownerEmail: string | null = null;   // whose account this came in on: their mail only
     let tenant = null;
 
     // First try: User-level forwarding
     const { data: profile } = await supabase
       .from('profiles')
-      .select('id, tenant_id')
+      .select('id, tenant_id, email')
       .ilike('inbound_email', likeExact(exactEmail))
       .maybeSingle();
 
     if (profile) {
       tenantId = profile.tenant_id;
       agentId = profile.id;
+      ownerEmail = profile.email ? String(profile.email).toLowerCase() : null;
     }
 
     // Second try: workspace-level routing (local-part matches a tenant routing id / slug)
@@ -187,6 +189,11 @@ export async function POST(request: Request) {
     if (insertError) {
       console.error('Error inserting inbound email:', insertError);
     }
+    // mail that came in on someone's own address is theirs alone (lib/mail/threads.ts)
+    if (insertedEmail?.id && ownerEmail) {
+      try { const { setEmailOwner } = await import('@/lib/mail/threads'); await setEmailOwner(tenant.id, insertedEmail.id, ownerEmail); }
+      catch (err) { console.error('Could not record whose email this is:', err); }
+    }
 
     // --- SYNCHRONOUS LOGGING TO QUOTE ---
     // Moved to 'after()' so the webhook instantly returns 200 OK to Resend and avoids timeouts!
@@ -205,10 +212,12 @@ export async function POST(request: Request) {
       // 1) The QN number in the subject is the strongest signal.
       // 2) Otherwise match the sender to a known client and use that client's latest quote.
       // 3) Otherwise this is a new enquiry: keep it in the inbox, attach it to nothing.
+      // Mail that came in on someone's own address is matched only to that person's own quotes.
+      const ownQuotes = (q: any) => (ownerEmail ? q.ilike('created_by_email', likeExact(ownerEmail)) : q);
       let quote: any = null;
       if (qnMatch) {
-        const { data } = await supabase.from('quotations').select('*')
-          .eq('tenant_id', tenant.id).eq('qn_number', qnMatch[0]).limit(1);
+        const { data } = await ownQuotes(supabase.from('quotations').select('*')
+          .eq('tenant_id', tenant.id).eq('qn_number', qnMatch[0])).limit(1);
         quote = data?.[0] || null;
       } else {
         const senderAddress = (String(clientEmail).match(/[^\s<>"']+@[^\s<>"']+/)?.[0] || '').toLowerCase();
@@ -216,8 +225,8 @@ export async function POST(request: Request) {
           const { data: clients } = await supabase.from('clients').select('id')
             .eq('tenant_id', tenant.id).ilike('email_id', `%${likeExact(senderAddress)}%`);
           if (clients && clients.length > 0) {
-            const { data } = await supabase.from('quotations').select('*')
-              .eq('tenant_id', tenant.id).in('client_id', clients.map((c: any) => c.id))
+            const { data } = await ownQuotes(supabase.from('quotations').select('*')
+              .eq('tenant_id', tenant.id).in('client_id', clients.map((c: any) => c.id)))
               .order('created_at', { ascending: false }).limit(1);
             quote = data?.[0] || null;
           }
@@ -279,8 +288,6 @@ export async function POST(request: Request) {
       if (!quote && insertedEmail?.id && tenant.ai_enabled !== false) {
         try {
           const { captureFromEmail } = await import('@/lib/platform/leads');
-          let ownerEmail: string | null = null;
-          if (agentId) { const { data: p } = await supabase.from('profiles').select('email').eq('id', agentId).maybeSingle(); ownerEmail = p?.email || null; }
           await captureFromEmail(tenant.id, insertedEmail.id, { owner_email: ownerEmail });
         } catch (err) { console.error('lead capture failed:', err); }
       }

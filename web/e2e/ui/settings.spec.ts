@@ -43,7 +43,7 @@ test.describe.serial('Settings persist', () => {
     if (await reveal.isVisible().catch(() => false)) await reveal.click();
     await page.getByLabel('Your forwarding address').fill(`E2E-Fwd_${tag}!`);                 // the field keeps only a-z, 0-9 and hyphens
     await page.getByRole('button', { name: 'Save my address' }).click();
-    await expect.poll(() => dialogs.join('|')).toMatch(/will now be assigned to you/);
+    await expect.poll(() => dialogs.join('|')).toMatch(/is now yours alone/);
     const { data } = await admin().from('profiles').select('inbound_email').eq('id', actor.userId).single();
     expect(data!.inbound_email).toBe(`e2e-fwd${tag}@inbound.bloomgard.co`);
   });
