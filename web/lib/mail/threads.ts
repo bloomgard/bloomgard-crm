@@ -1,5 +1,6 @@
 import { db, AgentCtx } from '@/lib/agent/core';
 import { createRec, getRec, listRecs, replaceRec } from '@/lib/platform/store';
+import type { Rec } from '@/lib/platform/types';
 import { inboundFiles, signedUrl, type OutboundData } from './store';
 
 /**
@@ -22,7 +23,8 @@ type Node = {
   read: boolean; starred: boolean; deleted: boolean;
   email_id?: string;          // inbound only
   files: number;
-  sent_by?: string | null;    // outbound only
+  sent_by?: string | null;    // outbound only (and copies of mail sent from someone's own mailbox)
+  to?: string[];              // those copies: who it went to
   quote_id?: string | null;   // outbound only
 };
 
@@ -31,27 +33,35 @@ const addr = (s: string) => norm(String(s).match(/<([^>]+)>/)?.[1] || String(s).
 const subjectKey = (s: string) => norm(s).replace(/^((re|fw|fwd|aw|wg)\s*(\[\d+\])?\s*:\s*)+/i, '').replace(/\s+/g, ' ').trim();
 const snip = (t: string) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 160);
 
-async function nodes(tenantId: string): Promise<Node[]> {
-  const [{ data: inbound }, out, files] = await Promise.all([
+async function nodes(tenantId: string): Promise<{ all: Node[]; recs: Rec<OwnerData>[] }> {
+  const [{ data: inbound }, out, files, recs] = await Promise.all([
     db.from('inbound_emails').select('id, sender_email, subject, body_text, thread_id, message_id, is_read, is_starred, is_deleted, created_at')
       .eq('tenant_id', tenantId).order('created_at', { ascending: false }).limit(500),
     listRecs<OutboundData>(tenantId, 'outbound_email', { limit: 500 }),
     listRecs<{ email_id: string }>(tenantId, 'email_file', { limit: 2000 }),
+    listRecs<OwnerData>(tenantId, 'email_owner', { limit: 5000 }),
   ]);
+  // copies of mail people sent from their own mailbox (Bcc to Bloomgard): shown as their Sent mail
+  const sentCopies = new Map(recs.filter((r) => r.data.via === 'sent').map((r) => [r.data.email_id, r.data]));
   const fileCount = new Map<string, number>();
   files.forEach((f) => fileCount.set(f.data.email_id, (fileCount.get(f.data.email_id) || 0) + 1));
-  const ins: Node[] = (inbound || []).map((e: any) => ({
-    id: `i:${e.id}`, dir: 'in', at: e.created_at, subject: e.subject || '', party: addr(e.sender_email), from: e.sender_email || '',
-    snippet: snip(e.body_text), keys: [e.thread_id, e.message_id].map((k) => norm(String(k || '').replace(/^<|>$/g, ''))).filter(Boolean),
-    read: !!e.is_read, starred: !!e.is_starred, deleted: !!e.is_deleted, email_id: e.id, files: fileCount.get(e.id) || 0,
-  }));
+  const ins: Node[] = (inbound || []).map((e: any) => {
+    const copy = sentCopies.get(e.id);
+    return {
+      id: `i:${e.id}`, dir: copy ? 'out' : 'in', at: e.created_at, subject: e.subject || '',
+      party: copy ? norm((copy.to || [])[0] || '') : addr(e.sender_email), from: e.sender_email || '',
+      snippet: snip(e.body_text), keys: [e.thread_id, e.message_id].map((k) => norm(String(k || '').replace(/^<|>$/g, ''))).filter(Boolean),
+      read: copy ? true : !!e.is_read, starred: !!e.is_starred, deleted: !!e.is_deleted, email_id: e.id, files: fileCount.get(e.id) || 0,
+      ...(copy ? { sent_by: norm(copy.owner), to: copy.to || [] } : {}),
+    } as Node;
+  });
   const outs: Node[] = out.map((r) => ({
     id: `o:${r.id}`, dir: 'out', at: r.created_at, subject: r.data.subject || '', party: addr((r.data.to || [])[0] || ''), from: r.data.from || '',
     snippet: snip(r.data.text), keys: [r.data.thread_key, r.data.message_id, r.data.in_reply_to, ...(r.data.references || [])].map(norm).filter(Boolean),
     read: true, starred: false, deleted: false, files: (r.data.files || []).length,
     sent_by: r.data.sent_by ? norm(r.data.sent_by) : null, quote_id: r.data.quote_id || null,
   }));
-  return [...ins, ...outs];
+  return { all: [...ins, ...outs], recs };
 }
 
 /** Join messages that share a message id, or a subject with the same other party. */
@@ -83,16 +93,15 @@ function group(all: Node[]) {
  *  3. mail nobody owns yet (a new enquiry to the shared address) is the shared pile: the team sees
  *     it until someone answers it, and from then on the conversation is that person's.
  */
-export type OwnerData = { email_id: string; owner: string; via: 'personal' | 'taken' };
+export type OwnerData = { email_id: string; owner: string; via: 'personal' | 'taken' | 'sent'; to?: string[] };
 
 /** Mark one incoming email as a person's own (it came in on their address). */
-export async function setEmailOwner(tenantId: string, emailId: string, owner: string, via: OwnerData['via'] = 'personal') {
+export async function setEmailOwner(tenantId: string, emailId: string, owner: string, via: OwnerData['via'] = 'personal', to?: string[]) {
   if (!emailId || !owner) return;
-  await createRec<OwnerData>(tenantId, 'email_owner', emailId, { email_id: emailId, owner: norm(owner), via });
+  await createRec<OwnerData>(tenantId, 'email_owner', emailId, { email_id: emailId, owner: norm(owner), via, ...(to ? { to: to.slice(0, 50) } : {}) });
 }
 
-async function ownersOf(tenantId: string, all: Node[]) {
-  const recs = await listRecs<OwnerData>(tenantId, 'email_owner', { limit: 5000 });
+async function ownersOf(tenantId: string, all: Node[], recs: Rec<OwnerData>[]) {
   const explicit = new Map<string, string>();
   recs.slice().reverse().forEach((r) => explicit.set(r.data.email_id, norm(r.data.owner)));   // newest wins
   const threads = group(all);
@@ -134,8 +143,8 @@ async function ownersOf(tenantId: string, all: Node[]) {
 
 /** What the signed-in person may see: their own mail and the shared pile, never a colleague's. */
 export async function mailAccess(ctx: { tenantId: string; email: string }) {
-  const all = await nodes(ctx.tenantId);
-  const owner = await ownersOf(ctx.tenantId, all);
+  const { all, recs } = await nodes(ctx.tenantId);
+  const owner = await ownersOf(ctx.tenantId, all, recs);
   const me = norm(ctx.email);
   const mine = (id: string) => owner.has(id) && (owner.get(id) === null || owner.get(id) === me);
   return {
@@ -200,6 +209,7 @@ export async function listConversations(ctx: AgentCtx, o: { folder?: Folder; q?:
 export async function getConversation(ctx: AgentCtx, ids: string[]) {
   const access = await mailAccess(ctx);
   ids = (ids || []).filter((x) => access.canSeeNode(String(x)));
+  const byId = new Map(access.all.map((n) => [n.id, n]));
   const inIds = ids.filter((x) => x.startsWith('i:')).map((x) => x.slice(2)).filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 100);
   const outIds = ids.filter((x) => x.startsWith('o:')).map((x) => x.slice(2)).slice(0, 100);
   const [{ data: inbound }, outbound, files] = await Promise.all([
@@ -226,7 +236,11 @@ export async function getConversation(ctx: AgentCtx, ids: string[]) {
 
   const messages = [
     ...await Promise.all((inbound || []).map(async (e: any) => ({
-      id: `i:${e.id}`, email_id: e.id, dir: 'in' as const, at: e.created_at, from: e.sender_email, to: [] as string[], cc: [] as string[],
+      id: `i:${e.id}`, email_id: e.id, at: e.created_at, from: e.sender_email, cc: [] as string[],
+      // a copy of mail the person sent from their own mailbox reads as sent, to whom it went
+      ...(byId.get(`i:${e.id}`)?.dir === 'out'
+        ? { dir: 'out' as const, to: byId.get(`i:${e.id}`)!.to || [], sent_by: byId.get(`i:${e.id}`)!.sent_by, source: 'other' as const }
+        : { dir: 'in' as const, to: [] as string[] }),
       subject: e.subject || '', text: e.body_text || '', html: e.body_html || '', message_id: e.message_id,
       read: !!e.is_read, starred: !!e.is_starred, deleted: !!e.is_deleted,
       files: await withUrls(files.filter((f) => f.email_id === e.id)),

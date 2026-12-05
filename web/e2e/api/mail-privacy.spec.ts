@@ -126,6 +126,27 @@ test.describe.serial('Mail privacy: each person sees only their own mail', () =>
     expect(after).toBe(before);                      // not filed on a colleague's quote
   });
 
+  test('a copy of mail you sent from your own mailbox (Bcc to Bloomgard) shows in your Sent only', async ({ request }) => {
+    test.setTimeout(60_000);
+    const subject = `Sent from Gmail ${tag}`;
+    const res = await request.post(url('/api/inbound-email'), { headers: { 'Content-Type': 'application/json' }, data: {
+      type: 'email.received',
+      data: { from: `Priya <${mate.email}>`, to: [`Client <client-${tag}@e2e.test>`], cc: [], bcc: [mate.inbound], subject, text: `Our offer ${tag}`,
+        email_id: `e2e_${tag}_sent`, message_id: `<sent-${tag}@e2e.test>` },
+    } });
+    expect(res.status(), await res.text()).toBe(200);
+    await inboundRow(subject, actor.tenantId);
+    const box = async (t: string, folder: string) => ((await (await request.get(url(`/api/mail?folder=${folder}&q=${encodeURIComponent(tag)}`), { headers: authed(t) })).json()).threads as any[]);
+    const sent = await waitFor(async () => (await box(mate.token, 'sent')).find((x) => x.subject === subject) || null, 20_000, 1000, 'the copy in Sent');
+    expect(sent.last_dir).toBe('out');
+    expect(sent.party).toBe(`client-${tag}@e2e.test`);
+    expect((await box(mate.token, 'inbox')).map((x) => x.subject)).not.toContain(subject);
+    expect((await box(token, 'sent')).map((x) => x.subject)).not.toContain(subject);
+    expect((await box(token, 'inbox')).map((x) => x.subject)).not.toContain(subject);
+    const open = await (await request.get(url(`/api/mail/thread?ids=${encodeURIComponent(sent.ids.join(','))}`), { headers: authed(mate.token) })).json();
+    expect(open.messages[0]).toMatchObject({ dir: 'out', to: [`client-${tag}@e2e.test`] });
+  });
+
   test('Bloomgard AI says which account it checked and lists only that person’s mail', async ({ request }) => {
     test.setTimeout(150_000);
     const r = await ask(request, mate.token, `List my emails that mention ${tag}.`);

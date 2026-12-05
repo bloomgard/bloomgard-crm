@@ -33,6 +33,7 @@ import LeadsView from '@/components/platform/LeadsView';
 import InboxLeadPanel from '@/components/platform/InboxLeadPanel';
 import { api as platformApi, emitClientEvent } from '@/lib/platform/client';
 import { installAuthFetch } from '@/lib/authFetch';
+import RecipientInput from "@/components/RecipientInput";
 import WhatsNew from '@/components/WhatsNew';
 
 // every /api call from the workspace carries the user's session (see lib/authFetch.ts)
@@ -2034,6 +2035,8 @@ Command: ${dashCommand}`;
       const url = getApiUrl('/api/send-quote');
       const payload = {
         to: emailDraft.to,
+        cc: emailDraft.cc || "",
+        bcc: emailDraft.bcc || "",
         subject: emailDraft.subject,
         message: emailDraft.message,
         attachments: emailDraft.attachments || [],
@@ -4414,13 +4417,13 @@ Command: ${dashCommand}`;
               </div>
               <div className="compose__row">
                 <span className="compose__label">To</span>
-                <input type="email" value={emailDraft.to} onChange={e => setEmailDraft({ ...emailDraft, to: e.target.value })} placeholder="client@company.com" className="compose__field" aria-label="Recipient" />
+                <RecipientInput value={emailDraft.to || ""} onChange={v => setEmailDraft((d: any) => ({ ...d, to: v }))} placeholder="client@company.com" label="Recipient" />
                 {!(showCcBcc || emailDraft.cc || emailDraft.bcc) && <button type="button" onClick={() => setShowCcBcc(true)} className="compose__link">Cc / Bcc</button>}
               </div>
               {(showCcBcc || emailDraft.cc || emailDraft.bcc) && (
                 <>
-                  <div className="compose__row"><span className="compose__label">Cc</span><input type="text" value={emailDraft.cc || ""} onChange={e => setEmailDraft({ ...emailDraft, cc: e.target.value })} placeholder="Optional" className="compose__field" aria-label="CC" /></div>
-                  <div className="compose__row"><span className="compose__label">Bcc</span><input type="text" value={emailDraft.bcc || ""} onChange={e => setEmailDraft({ ...emailDraft, bcc: e.target.value })} placeholder="Optional" className="compose__field" aria-label="BCC" /></div>
+                  <div className="compose__row"><span className="compose__label">Cc</span><RecipientInput value={emailDraft.cc || ""} onChange={v => setEmailDraft((d: any) => ({ ...d, cc: v }))} placeholder="Optional" label="CC" /></div>
+                  <div className="compose__row"><span className="compose__label">Bcc</span><RecipientInput value={emailDraft.bcc || ""} onChange={v => setEmailDraft((d: any) => ({ ...d, bcc: v }))} placeholder="Optional" label="BCC" /></div>
                 </>
               )}
               <div className="compose__row">

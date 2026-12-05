@@ -80,4 +80,32 @@ test.describe.serial('Inbox screen', () => {
     await expect(page.locator('[data-thread]', { hasText: subject() })).toHaveCount(0);
     await waitFor(async () => (await admin().from('inbound_emails').select('is_deleted').eq('id', emailId).single()).data?.is_deleted, 15_000, 1000, 'deleted flag');
   });
+
+  test('New message: each address becomes a chip on Enter or comma, Backspace removes one, a bad one is flagged', async ({ page }) => {
+    await openInbox(page);
+    await page.getByRole('button', { name: 'Compose' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New message' });
+    const to = dialog.getByLabel('Recipient');
+    await to.fill('first@example.com'); await to.press('Enter');
+    await to.pressSequentially('second@example.com,');
+    await to.fill('not-an-email'); await to.press('Enter');
+    const chips = dialog.locator('.rcpt__chip');
+    await expect(chips).toHaveText(['first@example.com', 'second@example.com', 'not-an-email']);
+    await expect(chips.nth(2)).toHaveClass(/rcpt__chip--bad/);
+    await expect(to).toHaveValue('');
+    await to.press('Backspace');
+    await expect(chips).toHaveCount(2);
+    await dialog.getByRole('button', { name: 'Remove first@example.com' }).click();
+    await expect(chips).toHaveText(['second@example.com']);
+    // Cc takes chips too, and a pasted list splits into one chip each
+    await dialog.getByRole('button', { name: 'Cc / Bcc' }).click();
+    const cc = dialog.getByLabel('CC', { exact: true });
+    await cc.focus();
+    await page.evaluate(() => {
+      const el = document.activeElement as HTMLInputElement;
+      const data = new DataTransfer(); data.setData('text', 'a@example.com, b@example.com');
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await expect(dialog.locator('.rcpt__chip', { hasText: '@example.com' })).toHaveCount(3);
+  });
 });

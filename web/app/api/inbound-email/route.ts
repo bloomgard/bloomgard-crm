@@ -49,69 +49,56 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'No from address' }, { status: 200 });
     }
 
-    // 2. Extract Routing ID
-    const toAddress = payload.data?.to?.[0];
-    if (!toAddress) {
+    // 2. Which of our addresses it came to. Not only the first To: a copy someone sends themselves
+    // arrives with our address in Bcc, and forwarded mail can carry it in Cc.
+    const bare = (a: any) => String(String(a || '').match(/<([^>]+)>/)?.[1] || a || '').toLowerCase().trim();
+    const listOf = (v: any) => (Array.isArray(v) ? v : v ? [v] : []).map(bare).filter((a: string) => a.includes('@'));
+    const firstTo = listOf(payload.data?.to)[0] || '';
+    const candidates = [...new Set([...listOf(payload.data?.to), ...listOf(payload.data?.cc), ...listOf(payload.data?.bcc)])];
+    if (!candidates.length) {
       return NextResponse.json({ error: 'Missing to address' }, { status: 400 });
     }
-    
-    let exactEmail = toAddress;
-    const emailMatch = toAddress.match(/<([^>]+)>/);
-    if (emailMatch) {
-      exactEmail = emailMatch[1];
-    }
-    
-    exactEmail = exactEmail.toLowerCase().trim();
-    const parsedTenantId = exactEmail.split('@')[0];
-    
-    console.log("PARSED TENANT ID:", parsedTenantId);
+    const ours = (a: string) => a.endsWith('@inbound.bloomgard.co');
 
     // 3. Routing Lookup (User-level or Workspace-level)
-    let tenantId = null;
-    let agentId = null;
+    let tenantId: string | null = null;
+    let agentId: string | null = null;
     let ownerEmail: string | null = null;   // whose account this came in on: their mail only
     let tenant = null;
 
-    // First try: User-level forwarding
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('id, tenant_id, email')
-      .ilike('inbound_email', likeExact(exactEmail))
-      .maybeSingle();
-
-    if (profile) {
-      tenantId = profile.tenant_id;
-      agentId = profile.id;
-      ownerEmail = profile.email ? String(profile.email).toLowerCase() : null;
-    }
-
-    // Second try: workspace-level routing (local-part matches a tenant routing id / slug)
-    if (!tenantId && parsedTenantId && filterSafe(parsedTenantId)) {
-      const { data: routedTenant } = await supabase
-        .from('tenants')
-        .select('id')
-        .or(`inbound_routing_id.eq.${parsedTenantId},routing_slug.eq.${parsedTenantId}`)
-        .maybeSingle();
-      if (routedTenant) tenantId = routedTenant.id;
-    }
-
-    // A workspace's own reply subdomain (reply.acme.com): any address on it belongs to that workspace
-    const atDomain = exactEmail.split('@')[1] || '';
-    if (!tenantId && atDomain) {
-      const { data: byDomain } = await supabase.from('tenants').select('id')
-        .eq('features_jsonb->email_domain->reply->>name', atDomain).limit(1);
-      if (byDomain && byDomain.length) tenantId = byDomain[0].id;
-    }
-
-    // Third try: local-part is a raw tenant UUID
-    if (!tenantId && /^[0-9a-f-]{36}$/i.test(parsedTenantId)) {
-      const { data: uuidTenant } = await supabase
-        .from('tenants').select('id').eq('id', parsedTenantId).maybeSingle();
-      if (uuidTenant) tenantId = uuidTenant.id;
+    const routeOf = async (addr: string) => {
+      const local = addr.split('@')[0];
+      // a person's own forwarding address
+      const { data: profile } = await supabase.from('profiles').select('id, tenant_id, email')
+        .ilike('inbound_email', likeExact(addr)).maybeSingle();
+      if (profile) return { tenantId: profile.tenant_id as string, agentId: profile.id as string, ownerEmail: profile.email ? String(profile.email).toLowerCase() : null };
+      // the workspace's routing id or slug, and a raw workspace id: only on our domain (or the first To, as before)
+      const slugOk = ours(addr) || addr === firstTo;
+      if (slugOk && local && filterSafe(local)) {
+        const { data: routedTenant } = await supabase.from('tenants').select('id')
+          .or(`inbound_routing_id.eq.${local},routing_slug.eq.${local}`).maybeSingle();
+        if (routedTenant) return { tenantId: routedTenant.id as string, agentId: null, ownerEmail: null };
+      }
+      // a workspace's own reply subdomain (reply.acme.com): any address on it belongs to that workspace
+      const atDomain = addr.split('@')[1] || '';
+      if (atDomain && !ours(addr)) {
+        const { data: byDomain } = await supabase.from('tenants').select('id')
+          .eq('features_jsonb->email_domain->reply->>name', atDomain).limit(1);
+        if (byDomain && byDomain.length) return { tenantId: byDomain[0].id as string, agentId: null, ownerEmail: null };
+      }
+      if (slugOk && /^[0-9a-f-]{36}$/i.test(local)) {
+        const { data: uuidTenant } = await supabase.from('tenants').select('id').eq('id', local).maybeSingle();
+        if (uuidTenant) return { tenantId: uuidTenant.id as string, agentId: null, ownerEmail: null };
+      }
+      return null;
+    };
+    for (const addr of [...candidates.filter(ours), ...candidates.filter((a) => !ours(a))]) {
+      const r = await routeOf(addr);
+      if (r) { ({ tenantId, agentId, ownerEmail } = r); break; }
     }
 
     if (!tenantId) {
-      console.error(`Tenant/Agent not found for email: ${exactEmail}`);
+      console.error(`Tenant/Agent not found for email: ${candidates.join(', ')}`);
       return NextResponse.json({ error: 'Routing not found' }, { status: 400 });
     }
 
@@ -189,10 +176,25 @@ export async function POST(request: Request) {
     if (insertError) {
       console.error('Error inserting inbound email:', insertError);
     }
+    // From someone on the team: a copy of mail they sent from their own mailbox (their Bloomgard
+    // address in Bcc) is their Sent mail; one they forwarded in ("Fwd: …") is their incoming mail.
+    const senderAddr = bare(clientEmail);
+    let sentCopy: { owner: string; to: string[] } | null = null;
+    if (senderAddr) {
+      const { data: member } = await supabase.from('profiles').select('email').eq('tenant_id', tenant.id).ilike('email', likeExact(senderAddr)).maybeSingle();
+      if (member?.email) {
+        const me = String(member.email).toLowerCase();
+        if (/^\s*(fwd?|fw)\s*:/i.test(String(payload.data?.subject || ''))) ownerEmail = ownerEmail || me;
+        else sentCopy = { owner: me, to: [...listOf(payload.data?.to), ...listOf(payload.data?.cc)].filter((a: string) => !ours(a) && a !== senderAddr) };
+      }
+    }
     // mail that came in on someone's own address is theirs alone (lib/mail/threads.ts)
-    if (insertedEmail?.id && ownerEmail) {
-      try { const { setEmailOwner } = await import('@/lib/mail/threads'); await setEmailOwner(tenant.id, insertedEmail.id, ownerEmail); }
-      catch (err) { console.error('Could not record whose email this is:', err); }
+    if (insertedEmail?.id && (sentCopy || ownerEmail)) {
+      try {
+        const { setEmailOwner } = await import('@/lib/mail/threads');
+        if (sentCopy) await setEmailOwner(tenant.id, insertedEmail.id, sentCopy.owner, 'sent', sentCopy.to);
+        else await setEmailOwner(tenant.id, insertedEmail.id, ownerEmail!);
+      } catch (err) { console.error('Could not record whose email this is:', err); }
     }
 
     // --- SYNCHRONOUS LOGGING TO QUOTE ---
@@ -205,6 +207,9 @@ export async function POST(request: Request) {
           await saveInboundFiles(tenant.id, insertedEmail.id, emailId);
         } catch (err) { console.error('Could not keep the attachments:', err); }
       }
+
+      // a copy of our own sent mail: nothing to match, draft or read for leads
+      if (sentCopy) return;
 
       const subjectLine = payload.data.subject || '';
       const qnMatch = subjectLine.match(/QN-\d{4}-\d{3}(?:-Rev-\d+)?/);
