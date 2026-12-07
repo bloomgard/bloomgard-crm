@@ -39,7 +39,7 @@ import WhatsNew from '@/components/WhatsNew';
 
 // every /api call from the workspace carries the user's session (see lib/authFetch.ts)
 installAuthFetch();
-import { CheckSquare, UsersRound, Wand2, Workflow, Plug, ArrowDownUp, Download, Upload, LayoutGrid, Rows3, RefreshCw } from 'lucide-react';
+import { CheckSquare, UsersRound, Wand2, Workflow, Plug, ArrowDownUp, Download, Upload, LayoutGrid, Rows3, RefreshCw, ChevronDown } from 'lucide-react';
 import { QUOTE_TEMPLATES } from '@/lib/quoteTemplates';
 import { CURRENCIES, currencyCode, money } from '@/lib/currency';
 
@@ -1550,6 +1550,10 @@ export default function ClientDashboard() {
   }, [blueprint]);
   const colsKey = `bg.quotes.columns.${tenantId || ''}`;
   const [quoteFilters, setQuoteFilters] = useState<any>({});
+  // the status chips above Quotes: folded to the most used ones until opened (remembered on this device)
+  const [statusesOpen, setStatusesOpen] = useState(false);
+  useEffect(() => { try { setStatusesOpen(localStorage.getItem('bg_quote_statuses_open') === '1'); } catch { /* private mode */ } }, []);
+  const toggleStatuses = () => setStatusesOpen((o) => { try { localStorage.setItem('bg_quote_statuses_open', o ? '0' : '1'); } catch { /* private mode */ } return !o; });
   const [quoteColumns, setQuoteColumnsState] = useState<string[]>(DEFAULT_QUOTE_COLUMNS);
   const [quoteSort, setQuoteSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'date', dir: 'desc' });
   useEffect(() => {
@@ -3661,7 +3665,15 @@ Command: ${dashCommand}`;
             {/* Status at a glance: click to show only those, click again to clear; several can be on */}
             {records.length > 0 && (
               <div className="qv-status" role="group" aria-label="Filter by status">
-                {(allStatuses as string[]).filter((st) => st !== 'Lead').concat(Object.keys(statusCounts).filter((k) => !(allStatuses as string[]).includes(k))).map((st) => {
+                {(() => {
+                  const all = (allStatuses as string[]).filter((st) => st !== 'Lead').concat(Object.keys(statusCounts).filter((k) => !(allStatuses as string[]).includes(k)));
+                  // folded: the most used statuses (and any chosen one), kept in pipeline order
+                  const FOLDED = 8;
+                  const top = new Set([...all].sort((a, b) => (statusCounts[b] || 0) - (statusCounts[a] || 0)).slice(0, FOLDED));
+                  const shown = statusesOpen || all.length <= FOLDED ? all : all.filter((st) => top.has(st) || (quoteFilters.statuses || []).includes(st));
+                  const hidden = all.length - shown.length;
+                  return (<>
+                {shown.map((st) => {
                   const on = (quoteFilters.statuses || []).includes(st);
                   return (
                     <button key={st} type="button" aria-pressed={on} className={`qv-st ${on ? 'qv-st--on' : ''}`}
@@ -3670,6 +3682,13 @@ Command: ${dashCommand}`;
                     </button>
                   );
                 })}
+                {all.length > FOLDED && (
+                  <button type="button" className="qv-more" aria-expanded={statusesOpen} onClick={toggleStatuses}>
+                    {statusesOpen ? 'Show fewer' : `+${hidden} more`}<ChevronDown className={`w-3.5 h-3.5 transition-transform ${statusesOpen ? 'rotate-180' : ''}`} aria-hidden />
+                  </button>
+                )}
+                  </>);
+                })()}
                 <span className="qv-count">{sortedRecords.length} of {visibleRecords.length} quotes</span>
               </div>
             )}
@@ -3857,16 +3876,9 @@ Command: ${dashCommand}`;
               </div>
             </div>
 
-            <div className="py-6 mb-2 border-b border-gray-200 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
+            <div className="py-6 mb-2 border-b border-gray-200 grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="space-y-1.5"><label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Ref ID</label><input readOnly className="w-full bg-gray-50 border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium text-gray-400 outline-none cursor-not-allowed italic" value={qn || "Auto-generated on save"} /></div>
               <div className="space-y-1.5"><label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Date</label><input type="date" className="w-full bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium outline-none focus:border-gray-400" value={date} onChange={e => setDate(e.target.value)} /></div>
-              <div className="space-y-1.5">
-                <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Assign Agent</label>
-                <select className="w-full bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium outline-none focus:border-gray-400" value={dynamicData.agent_id || ""} onChange={e => setDynamicData({ ...dynamicData, agent_id: e.target.value })}>
-                  <option value="">None (Manual Follow-up)</option>
-                  {agents.map(a => <option key={a.id} value={a.id}>{a.name} - Rank {a.importance}</option>)}
-                </select>
-              </div>
               <div className="space-y-1.5">
                 <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1 block">Colour tag</span>
                 <div className="h-[42px] flex items-center"><TagPicker value={formTag} onChange={setFormTag} /></div>

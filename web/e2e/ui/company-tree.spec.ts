@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import { admin, resolveActor, Actor, Cleanup } from '../helpers/db';
 import { runTag } from '../helpers/env';
+import { makeQuote } from '../helpers/fixtures';
 import { userToken, authed } from '../helpers/agent';
 import { ENV } from '../helpers/env';
 import { openApp, openSetting, go, pageErrors } from './_app';
@@ -220,5 +221,30 @@ test.describe.serial('Company data tree and the rest of the update, in the brows
     await q.getByRole('button', { name: 'Supplier' }).click();
     await expect(card.getByText('Thanks, noted in Auto-captured.')).toBeVisible({ timeout: 15_000 });
     expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('Quotes: status chips fold to the most used ones; the quote form has no Assign Agent', async ({ page }) => {
+    // enough different statuses to fold, like a real workspace with its own stages
+    for (let i = 1; i <= 9; i++) await makeQuote(actor, cleanup, `${tag}-st${i}`, { status: `E2E stage ${i} ${tag}` });
+    await openApp(page);
+    await go(page, 'Quotes');
+    const group = page.getByRole('group', { name: 'Filter by status' });
+    await expect(group).toBeVisible();
+    const more = group.getByRole('button', { name: /^\+\d+ more/ });
+    await expect(more).toBeVisible();
+    {
+      const folded = await group.locator('.qv-st').count();
+      expect(folded).toBeLessThanOrEqual(8);
+      await more.click();
+      expect(await group.locator('.qv-st').count()).toBeGreaterThan(folded);
+      await shot(page, '8-status-chips-open');
+      await group.getByRole('button', { name: /^Show fewer/ }).click();
+      expect(await group.locator('.qv-st').count()).toBe(folded);
+    }
+    await shot(page, '8-status-chips');
+    await go(page, 'Home');
+    await page.getByRole('button', { name: 'Create quote' }).click();
+    await expect(page.getByText('Colour tag')).toBeVisible();
+    await expect(page.getByText('Assign Agent', { exact: false })).toHaveCount(0);
   });
 });
