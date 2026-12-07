@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Search, Pen, RefreshCw, Star, Trash, RotateCcw, Paperclip, X, Loader2, ArrowLeft, MailOpen, Mail, FileText, Image as ImageIcon, Download, CornerUpLeft,
+  Search, Pen, RefreshCw, Star, Trash, RotateCcw, Paperclip, X, Loader2, ArrowLeft, MailOpen, Mail, FileText, Image as ImageIcon, Download, CornerUpLeft, Film, Music, Eye, ExternalLink,
 } from "lucide-react";
 import { api } from "@/lib/platform/client";
 import { supabase } from "@/utils/supabaseClient";
@@ -73,11 +73,16 @@ export default function MailView({ onCompose, onOpenLead, onOpenQuote, focusEmai
   const fileInput = useRef<HTMLInputElement>(null);
   const searchTimer = useRef<any>(null);
 
-  const apiFolder = folder === "enquiries" ? "inbox" : folder;
-  const load = useCallback(async (quiet = false) => {
+  // Each list request is numbered: when folders are switched quickly, only the newest answer is shown,
+  // so Sent never shows the Inbox's conversations (or the other way round).
+  const seq = useRef(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const load = useCallback(async (quiet = false, f: Folder = folder) => {
+    const n = ++seq.current;
     if (!quiet) setLoading(true);
     try {
-      const r = await api<{ threads: Thread[]; counts: Record<string, number> }>(`/api/mail?folder=${apiFolder}&q=${encodeURIComponent(q)}`);
+      const r = await api<{ threads: Thread[]; counts: Record<string, number> }>(`/api/mail?folder=${f === "enquiries" ? "inbox" : f}&q=${encodeURIComponent(q)}`);
+      if (n !== seq.current) return r.threads;
       setThreads(r.threads); setCounts(r.counts); setError("");
       const ids = r.threads.flatMap((t) => t.email_ids).slice(0, 150);
       if (ids.length) {
@@ -86,9 +91,13 @@ export default function MailView({ onCompose, onOpenLead, onOpenQuote, focusEmai
           .catch(() => {});
       }
       return r.threads;
-    } catch (e: any) { setError(e.message); return []; }
-    finally { setLoading(false); }
-  }, [apiFolder, q]);
+    } catch (e: any) { if (n === seq.current) setError(e.message); return []; }
+    finally { if (n === seq.current) setLoading(false); }
+  }, [folder, q]);
+  const switchFolder = (k: Folder) => {
+    if (k === folder) { load(); return; }
+    setFolder(k); setOpen(null); setThreads([]); setError(""); setLoading(true);
+  };
 
   useEffect(() => { load(); }, [load]);
   // new mail arrives on its own while the Inbox is open
@@ -119,7 +128,7 @@ export default function MailView({ onCompose, onOpenLead, onOpenQuote, focusEmai
     if (!focusEmailId) return;
     (async () => {
       setFolder("inbox");
-      const list = await load();
+      const list = await load(false, "inbox");
       const t = list.find((x) => x.email_ids.includes(focusEmailId));
       if (t) openThread(t);
       onFocusUsed?.();
@@ -187,6 +196,20 @@ export default function MailView({ onCompose, onOpenLead, onOpenQuote, focusEmai
     finally { setSending(false); }
   };
 
+  /** Refresh: the list and, when one is open, the conversation too. */
+  const refresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true); setNotice("");
+    try {
+      const list = await load();
+      if (open) {
+        const again = list.find((x) => x.id === open.id || x.email_ids.some((id) => open.email_ids.includes(id)));
+        if (again) { const r = await api<{ messages: Message[] }>(`/api/mail/thread?ids=${encodeURIComponent(again.ids.join(","))}`); setOpen(again); setMessages(r.messages); }
+      }
+    } catch (e: any) { setNotice(e.message); }
+    finally { setRefreshing(false); }
+  };
+
   const total = (f: Folder) => (f === "enquiries" ? enquiries : f === "inbox" ? 0 : counts[f] || 0);
 
   return (
@@ -197,7 +220,7 @@ export default function MailView({ onCompose, onOpenLead, onOpenQuote, focusEmai
             <div className="flex items-center gap-3 min-w-0"><h2 className="text-3xl font-bold text-gray-900">Inbox</h2>{docsLink}</div>
             <div className={s.headBtns}>
               <button type="button" onClick={onCompose} className="agent-btn agent-btn--primary"><Pen className="w-3.5 h-3.5" />Compose</button>
-              <button type="button" onClick={() => load()} className="agent-btn" aria-label="Refresh" title="Refresh"><RefreshCw className="w-3.5 h-3.5" />Refresh</button>
+              <button type="button" onClick={refresh} disabled={refreshing} aria-busy={refreshing} className="agent-btn" aria-label="Refresh" title="Refresh"><RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />{refreshing ? "Refreshing…" : "Refresh"}</button>
             </div>
           </div>
           <div className={s.search}>
@@ -207,7 +230,7 @@ export default function MailView({ onCompose, onOpenLead, onOpenQuote, focusEmai
           </div>
           <div className="qv-tabs" role="tablist" aria-label="Folders">
             {FOLDERS.map(([k, label]) => (
-              <button key={k} role="tab" aria-selected={folder === k} className={`qv-tab ${folder === k ? "qv-tab--on" : ""}`} onClick={() => { setFolder(k); setOpen(null); }}>
+              <button key={k} role="tab" aria-selected={folder === k} className={`qv-tab ${folder === k ? "qv-tab--on" : ""}`} onClick={() => switchFolder(k)}>
                 {label}{total(k) ? ` ${total(k)}` : ""}
               </button>
             ))}
@@ -216,7 +239,7 @@ export default function MailView({ onCompose, onOpenLead, onOpenQuote, focusEmai
 
         <div className={s.list}>
           {error && <p className={s.error} role="alert">{error}</p>}
-          {loading && !threads.length ? <p className={s.empty}><Loader2 className="w-4 h-4 animate-spin" /> Loading…</p> : null}
+          {loading && !shown.length ? <p className={s.empty}><Loader2 className="w-4 h-4 animate-spin" /> Loading…</p> : null}
           {!loading && !shown.length && (
             <p className={s.empty}>{q ? "Nothing matches that search." : folder === "sent" ? "Nothing sent yet. Replies and emails you send appear here." : folder === "trash" ? "Trash is empty." : folder === "inbox" ? "No emails yet. Forward client mail to your inbound address to see it here." : "Nothing here."}</p>
           )}
@@ -365,7 +388,7 @@ function MessageBody({ m }: { m: Message }) {
         <iframe title="Email" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" srcDoc={html} className={s.frame}
           onLoad={(e) => { const d = (e.target as HTMLIFrameElement).contentDocument; if (d) (e.target as HTMLIFrameElement).style.height = `${Math.min(1600, d.body.scrollHeight + 24)}px`; }} />
       ) : (
-        <div className={s.text}>{m.text || "No content."}</div>
+        <div className={s.text}>{m.text ? <Linked text={m.text} /> : "No content."}</div>
       )}
       {m.html && m.text && (
         <button type="button" className={s.toggle} onClick={() => setFormatted((v) => !v)}>
@@ -376,27 +399,88 @@ function MessageBody({ m }: { m: Message }) {
   );
 }
 
+/** Web addresses in plain text become links that open in a new tab. */
+const URL_RE = /\b((?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)\]])/gi;
+function Linked({ text }: { text: string }) {
+  const parts = text.split(URL_RE);
+  return <>{parts.map((p, i) => (i % 2 ? <a key={i} href={/^www\./i.test(p) ? `https://${p}` : p} target="_blank" rel="noopener noreferrer" className={s.link}>{p}</a> : p))}</>;
+}
+
+const kindOf = (f: FileRef) =>
+  isImage(f) ? "image"
+  : /^video\//.test(f.content_type) || /\.(mp4|webm|mov|m4v|ogv)$/i.test(f.filename) ? "video"
+  : /^audio\//.test(f.content_type) || /\.(mp3|wav|m4a|ogg|aac)$/i.test(f.filename) ? "audio"
+  : /pdf/.test(f.content_type) || /\.pdf$/i.test(f.filename) ? "pdf" : "other";
+
+/**
+ * The message's files, open in the message itself: pictures shown, videos and sound play in place,
+ * a PDF opens in a viewer on click. Anything else opens in a new tab or downloads.
+ */
 function Files({ files }: { files: FileRef[] }) {
+  const [pdf, setPdf] = useState<string | null>(null);
+  // pictures already placed in the email body are listed last, as small chips
+  const list = files.filter((f) => !(f.inline && f.content_id && isImage(f)));
+  const media = list.filter((f) => f.url && ["image", "video", "audio"].includes(kindOf(f)));
+  const rest = list.filter((f) => !media.includes(f)).concat(files.filter((f) => f.inline && f.content_id && isImage(f)));
   return (
-    <ul className={s.files} aria-label="Attachments">
-      {files.filter((f) => !(f.inline && f.content_id && isImage(f))).concat(files.filter((f) => f.inline && f.content_id && isImage(f))).map((f) => (
-        <li key={f.path}>
-          {isImage(f) && f.url ? (
-            <a href={f.url} target="_blank" rel="noopener noreferrer" className={s.thumb} title={f.filename}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={f.url} alt={f.filename} loading="lazy" />
-            </a>
-          ) : (
-            <a href={f.url || "#"} target="_blank" rel="noopener noreferrer" className={s.fileIcon} title={`Open ${f.filename}`}>
-              {isImage(f) ? <ImageIcon /> : <FileText />}
-            </a>
-          )}
-          <span className={s.fileMeta}>
-            <span className={s.trunc}>{f.filename}</span>
-            <small>{size(f.size)}{f.download && <> · <a href={f.download} download={f.filename}><Download className="w-3 h-3 inline" /> Download</a></>}</small>
-          </span>
-        </li>
-      ))}
-    </ul>
+    <div className={s.attach}>
+      {media.length > 0 && (
+        <div className={s.media}>
+          {media.map((f) => {
+            const k = kindOf(f);
+            return (
+              <figure key={f.path} className={s.mediaItem}>
+                {k === "image" ? (
+                  <a href={f.url!} target="_blank" rel="noopener noreferrer" title={`Open ${f.filename} full size`}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={f.url!} alt={f.filename} loading="lazy" />
+                  </a>
+                ) : k === "video" ? (
+                  <video src={f.url!} controls preload="metadata" aria-label={f.filename} />
+                ) : (
+                  <audio src={f.url!} controls preload="none" aria-label={f.filename} />
+                )}
+                <figcaption>
+                  {k === "video" ? <Film aria-hidden /> : k === "audio" ? <Music aria-hidden /> : <ImageIcon aria-hidden />}
+                  <span className={s.trunc}>{f.filename}</span><small>{size(f.size)}</small>
+                  {f.download && <a href={f.download} download={f.filename} aria-label={`Download ${f.filename}`}><Download /></a>}
+                </figcaption>
+              </figure>
+            );
+          })}
+        </div>
+      )}
+      {rest.length > 0 && (
+        <ul className={s.files} aria-label="Attachments">
+          {rest.map((f) => {
+            const k = kindOf(f);
+            return (
+              <li key={f.path}>
+                {isImage(f) && f.url ? (
+                  <a href={f.url} target="_blank" rel="noopener noreferrer" className={s.thumb} title={f.filename}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={f.url} alt={f.filename} loading="lazy" />
+                  </a>
+                ) : k === "pdf" && f.url ? (
+                  <button type="button" className={s.fileIcon} title={`Preview ${f.filename}`} onClick={() => setPdf(pdf === f.url ? null : f.url)}><Eye /></button>
+                ) : (
+                  <a href={f.url || "#"} target="_blank" rel="noopener noreferrer" className={s.fileIcon} title={`Open ${f.filename}`}><FileText /></a>
+                )}
+                <span className={s.fileMeta}>
+                  <span className={s.trunc}>{f.filename}</span>
+                  <small>
+                    {size(f.size)}
+                    {k === "pdf" && f.url && <> · <button type="button" className={s.inlineBtn} onClick={() => setPdf(pdf === f.url ? null : f.url)}>{pdf === f.url ? "Close" : "Preview"}</button></>}
+                    {k !== "pdf" && f.url && <> · <a href={f.url} target="_blank" rel="noopener noreferrer"><ExternalLink className="w-3 h-3 inline" /> Open</a></>}
+                    {f.download && <> · <a href={f.download} download={f.filename}><Download className="w-3 h-3 inline" /> Download</a></>}
+                  </small>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {pdf && <iframe src={pdf} title="PDF preview" className={s.pdf} />}
+    </div>
   );
 }

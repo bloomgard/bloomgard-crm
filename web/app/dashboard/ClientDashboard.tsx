@@ -16,6 +16,7 @@ import { STATUS_LOG_TITLE, mirrorStatusIntoMetadata, statusLogEntries, statusLog
 import EmailDomainSetup from '@/components/EmailDomainSetup';
 import JaaliLoader from '@/components/JaaliLoader';
 import SuggestInput from '@/components/SuggestInput';
+import { useCompanyValues, masterKeyOf } from '@/components/platform/companySources';
 import TasksView from '@/components/platform/TasksView';
 import TeamView from '@/components/platform/TeamView';
 import MailView from '@/components/platform/MailView';
@@ -112,7 +113,7 @@ const HELP: Record<string, { text: string; href: string }> = {
   copilot: { text: 'Ask questions about your pipeline, inbox, follow-ups and catalogue in plain language. Answers use only your workspace data.', href: 'ai/dashboard-and-copilot/#bloomgard-ai-chat-assistant' },
   settings: { text: 'Pick a screen to configure your profile, catalogue, team, quote form, email, look and feel, AI behaviour and quote template.', href: 'configuration/settings/' },
   'settings:profile': { text: 'Your name, job title and phone. The AI signs emails with these, so there are no placeholder names in drafts.', href: 'configuration/settings/#your-profile' },
-  'settings:master-data': { text: 'Your product catalogue. Type or import from Excel, and link columns parent to child (code, name, unit, rate) so one choice fills the rest.', href: 'sales/master-data/' },
+  'settings:master-data': { text: 'Your catalogue, tables and files in folders. Upload whole folders and Bloomgard AI connects them; link a column to a quote field so choosing one fills the rest.', href: 'sales/master-data/' },
   'settings:users': { text: 'Add teammates as Agent, Manager or Admin, change roles and reset passwords. Agents only see their own quotes.', href: 'configuration/settings/#user-access' },
   'settings:blueprint': { text: 'Design the quote form: sections and fields (text, number, dropdown, paragraph, attachment, formula). Save the blueprint to apply it.', href: 'configuration/settings/#field-configurator' },
   'settings:email': { text: 'Set your personal address and your forwarding address, then forward client mail from Gmail or Outlook so it reaches the Inbox.', href: 'email/email-setup/' },
@@ -190,6 +191,8 @@ export default function ClientDashboard() {
   const [settingsSubView, setSettingsSubView] = useState<'menu' | 'master-data' | 'users' | 'blueprint' | 'email' | 'data' | string>('menu');
   const { masterTree, findAllEntriesByKey, findEntryById } = useMasterDataFields(tenantId || undefined, 'manual');
   const { masterTree: autoMasterTree, findAllEntriesByKey: findAllAutoEntriesByKey } = useMasterDataFields(tenantId || undefined, 'auto');
+  // fields that read a table in Company data: suggestions narrowed parent → child, and the rest filled from one row
+  const company = useCompanyValues(blueprint as any);
 
   // ── Master Data cascade ────────────────────────────────────────────────
   // The same text (e.g. "PCS") can exist under many parents, so a selected value is
@@ -2271,6 +2274,7 @@ Command: ${dashCommand}`;
           <AgentHome
             userEmail={user?.email || ''}
             docsLink={<DocsLink view="home" />}
+            isManager={isManager}
             initialPrompt={pendingAsk}
             onInitialPromptUsed={() => setPendingAsk('')}
             onOpenStudio={() => setCurrentView('studio')}
@@ -2653,7 +2657,7 @@ Command: ${dashCommand}`;
               <nav className="set-list mb-8" aria-label="Settings">
                 {[
                   { key: 'profile', icon: ClipboardList, title: 'Your Profile', desc: 'Your name, title and contact details, used by the AI to sign emails as you.', managerOnly: false },
-                  { key: 'master-data', icon: Database, title: 'Company data', desc: 'Your product catalogue and your own datasheets (price lists, specs, terms) that Bloomgard AI reads when they apply.', managerOnly: true },
+                  { key: 'master-data', icon: Database, title: 'Company data', desc: isManager ? 'Your catalogue, tables and files in folders, and what Bloomgard AI has learned. Upload whole folders and the AI connects them.' : 'Your company’s catalogue, tables and files (read only), and Bloomgard AI’s questions for you.', managerOnly: false },
                   { key: 'users', icon: Users, title: 'User Access', desc: 'Add agents, managers and admins, and reset their passwords.', managerOnly: true },
                   { key: 'blueprint', icon: Wrench, title: 'Field Configurator', desc: 'Design the quote form: modules, fields and log modules.', managerOnly: true },
                   { key: 'email', icon: Mail, title: 'Email Settings', desc: 'Connect your company domain and set where client replies arrive.', managerOnly: false },
@@ -2767,6 +2771,7 @@ Command: ${dashCommand}`;
                 dirty={JSON.stringify(blueprint) !== blueprintSaved}
                 statuses={allStatuses}
                 builtins={[statusLogSection]}
+                sources={company.sources}
               />
             )}
 
@@ -3890,7 +3895,7 @@ Command: ${dashCommand}`;
                       {(dynamicData[section.title] || []).map((row, rIdx) => (
                         <div key={rIdx} className="relative grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 py-5 pr-10 border-t border-dashed border-gray-200 first:border-t-0">
                           {section.fields.map((f, fIdx) => {
-                            const allEntries = findAllEntriesByKey(f.name);
+                            const allEntries = findAllEntriesByKey(masterKeyOf(f));
                             const activeEntries = allEntries.filter(entry => {
                               if (!entry.parent_id) return true;
                               const parentEntry = findEntryById(entry.parent_id);
@@ -3912,9 +3917,10 @@ Command: ${dashCommand}`;
                             const autoEntries = findAllAutoEntriesByKey(f.name);
                             const autoCascaded = autoEntries.flatMap(entry => cascadeValues(entry, name => row[name])).map(v => v.value_text);
                             const history = autoCapturedValues[section.title]?.[f.name] || [];
+                            const fromCompany = company.valuesFor(section.fields, f, name => row[name]);
                             {
                               const existingTexts = new Set(activeValues.map(v => v.value_text.toLowerCase()));
-                              [...autoCascaded, ...history].forEach(vStr => {
+                              [...fromCompany, ...autoCascaded, ...history].forEach(vStr => {
                                 const key = (vStr || '').toLowerCase();
                                 if (vStr && !existingTexts.has(key)) {
                                   existingTexts.add(key);
@@ -3985,6 +3991,10 @@ Command: ${dashCommand}`;
                                     readOnly={f.type === "calculated"}
                                     suggestions={f.type === "calculated" ? [] : activeValues}
                                     onChange={(v) => updateDynamicDataField(section.title, f.name, v, rIdx)}
+                                    onPick={(v) => {
+                                      const fill = company.fillFrom(section.fields, f, v, name => row[name]);
+                                      Object.entries(fill).forEach(([k, val]) => updateDynamicDataField(section.title, k, val, rIdx));
+                                    }}
                                     className={`w-full bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-gray-400 shadow-sm ${f.type === 'calculated' ? 'bg-gray-100 cursor-not-allowed text-indigo-700 font-bold' : ''}`}
                                     placeholder={hasMasterValues ? "Select or type..." : "..."}
                                   />
@@ -3999,7 +4009,7 @@ Command: ${dashCommand}`;
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                       {section.fields.map((f, fIdx) => {
-                        const allEntries = findAllEntriesByKey(f.name);
+                        const allEntries = findAllEntriesByKey(masterKeyOf(f));
                         const activeEntries = allEntries.filter(entry => {
                           if (!entry.parent_id) return true;
                           const parentEntry = findEntryById(entry.parent_id);
@@ -4019,9 +4029,10 @@ Command: ${dashCommand}`;
                         const autoEntries = findAllAutoEntriesByKey(f.name);
                         const autoCascaded = autoEntries.flatMap(entry => cascadeValues(entry, name => dynamicData[section.title]?.[name])).map(v => v.value_text);
                         const history = autoCapturedValues[section.title]?.[f.name] || [];
+                        const fromCompany = company.valuesFor(section.fields, f, name => dynamicData[section.title]?.[name]);
                         {
                           const existingTexts = new Set(activeValues.map(v => v.value_text.toLowerCase()));
-                          [...autoCascaded, ...history].forEach(vStr => {
+                          [...fromCompany, ...autoCascaded, ...history].forEach(vStr => {
                             const key = (vStr || '').toLowerCase();
                             if (vStr && !existingTexts.has(key)) {
                               existingTexts.add(key);
@@ -4092,7 +4103,11 @@ Command: ${dashCommand}`;
                                 readOnly={f.type === "calculated"}
                                 suggestions={f.type === "calculated" ? [] : activeValues}
                                 onChange={(v) => updateDynamicDataField(section.title, f.name, v)}
-                                onPick={CLIENT_KEYS.has(normalize(f.name)) ? (v) => prefillFromClient(section.title, f.name, v) : undefined}
+                                onPick={(v) => {
+                                  if (CLIENT_KEYS.has(normalize(f.name))) prefillFromClient(section.title, f.name, v);
+                                  const fill = company.fillFrom(section.fields, f, v, name => dynamicData[section.title]?.[name]);
+                                  Object.entries(fill).forEach(([k, val]) => updateDynamicDataField(section.title, k, val));
+                                }}
                                 className={`w-full border px-4 py-2.5 rounded-xl text-sm font-medium outline-none shadow-sm ${f.type === 'calculated' ? 'bg-indigo-50 text-indigo-700 font-bold cursor-not-allowed border-gray-200' : 'bg-gray-50 hover:bg-white focus:bg-white focus:border-gray-400 border-gray-200'}`}
                                 placeholder={hasMasterValues ? "Select or type..." : "..."}
                               />

@@ -1,17 +1,19 @@
 "use client";
 import React, { useMemo, useState } from "react";
 import { AlertTriangle, ChevronDown, GripVertical, HelpCircle, History, Plus, Rows3, Trash2, X } from "lucide-react";
+import OptionChips from "@/components/OptionChips";
+import { sourceFor, type Source } from "@/components/platform/companySources";
 
 /*
  * A module (section) of the quote form. `is_log` turns it into a timeline of entries kept on each quote.
  * `builtin` marks a module the workspace always has (the Status Log): shown, but not editable or deletable.
  * `derived` marks a field computed from the entry rather than typed into it — a column, never an input.
  */
-export type Field = { label: string; name: string; type: string; options?: string; derived?: boolean };
+export type Field = { label: string; name: string; type: string; options?: string; derived?: boolean; /** company_data: "<tab>:<column>" or "manual:<key>" */ source?: string };
 export type Module = { title: string; fields: Field[]; allow_multiple?: boolean; is_log?: boolean; builtin?: boolean };
 
 const TYPES: Array<[string, string]> = [
-  ["text", "Text"], ["paragraph", "Paragraph (Long Text)"], ["number", "Number"], ["date", "Date"],
+  ["text", "Text"], ["company_data", "Company data"], ["paragraph", "Paragraph (Long Text)"], ["number", "Number"], ["date", "Date"],
   ["dropdown", "Dropdown"], ["master_status", "Master Status"], ["attachment", "Attachment"],
   ["calculated", "Formula"], ["logged_in", "Logged In User"],
 ];
@@ -75,6 +77,7 @@ function validate(bp: Module[]) {
       keys.add(f.name);
       if (NEEDS_OPTIONS.has(f.type) && !String(f.options || "").trim()) warnings.push(`${t}: "${f.label || f.name}" needs ${f.type === "calculated" ? "a formula" : "options"}.`);
       if (f.type === "master_status" && !m.is_log) formStatusFields += 1;
+      if (f.type === "company_data" && !f.source) warnings.push(`${t}: "${f.label || f.name}" needs a Company data column.`);
     });
     if (m.is_log && (m.fields || []).length === 0) warnings.push(`${t}: a log module needs at least one field.`);
     if (m.is_log && m.allow_multiple) warnings.push(`${t}: "Multiple rows" is ignored for log modules (every entry is already a row).`);
@@ -84,10 +87,12 @@ function validate(bp: Module[]) {
 }
 
 export default function FieldConfigurator({
-  blueprint, setBlueprint, onSave, saving, dirty, statuses, builtins,
+  blueprint, setBlueprint, onSave, saving, dirty, statuses, builtins, sources = [],
 }: {
   blueprint: Module[]; setBlueprint: (b: Module[]) => void; onSave: () => void; saving: boolean; dirty: boolean;
   statuses: string[]; builtins?: Module[];
+  /** every column in Company data a field can take its values from */
+  sources?: Source[];
 }) {
   const [open, setOpen] = useState<Record<number, boolean>>({});
   const [showHelp, setShowHelp] = useState(false);
@@ -125,7 +130,7 @@ export default function FieldConfigurator({
           </div>
           <div>
             <h4>Other types</h4>
-            <p><b>Dropdown</b> options are comma separated. <b>Formula</b> computes from other fields, e.g. <code>SUM[Products.item_br]</code>. <b>Logged In User</b> fills itself with whoever saves. <b>Multiple rows</b> turns a module into a table (like Products).</p>
+            <p><b>Dropdown</b> options are chips: type one and press Enter. <b>Company data</b> suggests the values of one column of a table in Company data, narrowed by what is already chosen (a product narrows its codes), and still lets you type anything else; a text field whose key Company data already uses becomes one on its own. <b>Formula</b> computes from other fields, e.g. <code>SUM[Products.item_br]</code>. <b>Logged In User</b> fills itself with whoever saves. <b>Multiple rows</b> turns a module into a table (like Products).</p>
           </div>
         </div>
       )}
@@ -213,14 +218,44 @@ export default function FieldConfigurator({
                         })}
                       />
                       <input placeholder="key" value={f.name} aria-label="Key" className="font-mono text-[var(--neelam)]" onChange={(e) => update((b) => { b[mi].fields[fi].name = slug(e.target.value) || e.target.value; })} />
-                      <select value={f.type} aria-label="Type" onChange={(e) => update((b) => { b[mi].fields[fi].type = e.target.value; })}>
-                        {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                      </select>
-                      <input
-                        aria-label="Options" disabled={!NEEDS_OPTIONS.has(f.type)} value={f.options || ""}
-                        placeholder={f.type === "calculated" ? "e.g. SUM[Products.item_br]" : f.type === "master_status" ? "Inquiry, Quotation Given, PO Received, Lost" : NEEDS_OPTIONS.has(f.type) ? "Option A, Option B, …" : "—"}
-                        onChange={(e) => update((b) => { b[mi].fields[fi].options = e.target.value; })}
-                      />
+                      {(() => {
+                        // a text field Company data already points at is a Company data field on its own
+                        const src = sourceFor(f, sources);
+                        const eff = f.type === "text" && src ? "company_data" : f.type;
+                        return (
+                          <>
+                            <select value={eff} aria-label="Type" onChange={(e) => update((b) => {
+                              const x = b[mi].fields[fi];
+                              x.type = e.target.value;
+                              if (x.type === "company_data" && !x.source) x.source = (src || sources.find((o) => o.column === x.name) || sources[0])?.value;
+                              if (x.type !== "company_data") delete x.source;
+                            })}>
+                              {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                            </select>
+                            {eff === "company_data" ? (
+                              <span className="fc-src">
+                                <select aria-label="Company data column" value={f.source || src?.value || ""} onChange={(e) => update((b) => { b[mi].fields[fi].type = "company_data"; b[mi].fields[fi].source = e.target.value || undefined; })}>
+                                  <option value="">Choose a folder, table and column…</option>
+                                  {Array.from(new Set(sources.map((o) => [o.folder, o.table].filter(Boolean).join(" / ")))).map((g) => (
+                                    <optgroup key={g} label={g}>
+                                      {sources.filter((o) => [o.folder, o.table].filter(Boolean).join(" / ") === g).map((o) => <option key={o.value} value={o.value}>{o.column}</option>)}
+                                    </optgroup>
+                                  ))}
+                                </select>
+                                {!f.source && src && <small>Linked from Company data: {src.label}</small>}
+                              </span>
+                            ) : f.type === "dropdown" || f.type === "master_status" ? (
+                              <OptionChips label="Options" value={f.options || ""} placeholder={f.type === "master_status" ? "Inquiry, then Enter…" : "Type an option, then Enter"} onChange={(v) => update((b) => { b[mi].fields[fi].options = v; })} />
+                            ) : (
+                              <input
+                                aria-label="Options" disabled={!NEEDS_OPTIONS.has(f.type)} value={f.options || ""}
+                                placeholder={f.type === "calculated" ? "e.g. SUM[Products.item_br]" : "—"}
+                                onChange={(e) => update((b) => { b[mi].fields[fi].options = e.target.value; })}
+                              />
+                            )}
+                          </>
+                        );
+                      })()}
                       <button type="button" onClick={() => update((b) => { b[mi].fields.splice(fi, 1); })} className="fc-icon fc-icon--danger" aria-label="Remove field"><X className="w-4 h-4" /></button>
                       {f.type === "master_status" && (
                         <p className="fc-row__hint">Drives the quote's status{m.is_log ? ": every entry in this log moves it." : "."} Options are your pipeline stages, in order.</p>

@@ -8,7 +8,8 @@ export type Kind =
   | 'task' | 'workflow' | 'workflow_run' | 'notification' | 'comment'
   | 'plugin' | 'changeset' | 'view' | 'skill' | 'share' | 'lead'
   | 'board' | 'card' | 'channel' | 'message' | 'chat_read'
-  | 'outbound_email' | 'email_file' | 'reply_example' | 'style_profile' | 'datasheet' | 'upload' | 'followup_draft' | 'email_owner';
+  | 'outbound_email' | 'email_file' | 'reply_example' | 'style_profile' | 'datasheet' | 'upload' | 'followup_draft' | 'email_owner'
+  | 'ai_question' | 'ai_learn';
 
 export type Rec<T = any> = { id: string; tenant_id: string; kind: Kind; title: string; data: T; created_at: string };
 

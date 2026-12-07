@@ -74,6 +74,9 @@ export async function POST(request: Request) {
     const g = await guard(request, payload.tenant_id || null);
     if (!g.ok) return g.response;
     const tenantId = g.tenantId;
+    // Company data is read only for agents: only managers and admins (or the server itself) change it
+    if (g.ctx && !g.ctx.isManager) return NextResponse.json({ error: 'Only managers and admins can change company data.' }, { status: 403 });
+    if (action === 'saveDiff') return NextResponse.json(await saveDiff(tenantId, payload));
     const entryOwned = async (entryId: any) => !!entryId && !!(await supabase.from('master_data_entries').select('id').eq('id', entryId).eq('tenant_id', tenantId).maybeSingle()).data;
     const valueOwned = async (valueId: any) => {
       if (!valueId) return false;
@@ -255,4 +258,84 @@ export async function POST(request: Request) {
     console.error('Master Data POST Error:', err);
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
+}
+
+/**
+ * Everything changed in the grid since it was loaded, saved at once (the grid has a Save button and
+ * never saves on its own). New rows carry temporary ids ("tmp-…") that later changes may refer to;
+ * each is resolved as it is created, parents before children. Every real id must be this workspace's.
+ */
+type Diff = {
+  tab_type?: string;
+  entries?: { create?: Array<{ tmp: string; key_name: string; parent: string | null }>; update?: Array<{ id: string; key_name?: string; parent?: string | null; ai_description?: string | null }>; delete?: string[] };
+  values?: { create?: Array<{ tmp: string; entry: string; parent: string | null; text: string }>; update?: Array<{ id: string; text?: string; parent?: string | null }>; delete?: string[] };
+};
+async function saveDiff(tenantId: string, d: Diff) {
+  const tab = d.tab_type === 'auto' ? 'auto' : 'manual';
+  const { data: ents } = await supabase.from('master_data_entries').select('id').eq('tenant_id', tenantId);
+  const ownEntries = new Set((ents || []).map((e: any) => e.id));
+  const ownValue = async (ids: string[]) => {
+    const real = ids.filter((x) => x && !x.startsWith('tmp-'));
+    if (!real.length) return true;
+    for (let i = 0; i < real.length; i += 500) {
+      const { data } = await supabase.from('master_data_values').select('id, entry_id').in('id', real.slice(i, i + 500));
+      if ((data || []).length !== new Set(real.slice(i, i + 500)).size || (data || []).some((v: any) => !ownEntries.has(v.entry_id))) return false;
+    }
+    return true;
+  };
+  const E = d.entries || {}, V = d.values || {};
+  const realEntries = [...(E.update || []).map((u) => u.id), ...(E.delete || []), ...(E.create || []).map((c) => c.parent), ...(V.create || []).map((c) => c.entry), ...(E.update || []).map((u) => u.parent)].filter((x): x is string => !!x && !x.startsWith('tmp-'));
+  if (realEntries.some((id) => !ownEntries.has(id))) throw new Error('Not found in this workspace.');
+  if (!(await ownValue([...(V.update || []).map((u) => u.id), ...(V.delete || []), ...(V.create || []).map((c) => c.parent || ''), ...(V.update || []).map((u) => u.parent || '')]))) throw new Error('Not found in this workspace.');
+
+  const ids = new Map<string, string>();
+  const real = (x: string | null | undefined) => (x == null ? null : x.startsWith('tmp-') ? ids.get(x) ?? undefined : x);
+
+  // new keys, parents first
+  let pending = [...(E.create || [])];
+  while (pending.length) {
+    const ready = pending.filter((c) => real(c.parent) !== undefined);
+    if (!ready.length) throw new Error('A new column has no parent.');
+    for (const c of ready) {
+      const { data, error } = await supabase.from('master_data_entries').insert({ tenant_id: tenantId, tab_type: tab, key_name: String(c.key_name).trim().slice(0, 60), parent_id: real(c.parent) }).select('id').single();
+      if (error) throw error;
+      ids.set(c.tmp, data.id);
+    }
+    pending = pending.filter((c) => !ready.includes(c));
+  }
+  for (const u of E.update || []) {
+    const patch: any = {};
+    if (u.key_name != null) patch.key_name = String(u.key_name).trim().slice(0, 60);
+    if (u.ai_description !== undefined) patch.ai_description = u.ai_description;
+    if (u.parent !== undefined) { const p = real(u.parent); if (p === undefined) throw new Error('A moved column has no parent.'); patch.parent_id = p; }
+    if (Object.keys(patch).length) { const { error } = await supabase.from('master_data_entries').update(patch).eq('id', u.id).eq('tenant_id', tenantId); if (error) throw error; }
+  }
+  // new values, a level at a time, in batches
+  let vp = [...(V.create || [])];
+  let created = 0;
+  while (vp.length) {
+    const ready = vp.filter((c) => real(c.entry) !== undefined && real(c.parent) !== undefined);
+    if (!ready.length) throw new Error('A new value has no parent.');
+    for (let i = 0; i < ready.length; i += 500) {
+      const batch = ready.slice(i, i + 500).map((c) => ({ c, row: { entry_id: real(c.entry) as string, value_text: String(c.text).trim().slice(0, 500), parent_value_id: real(c.parent) ?? null } }));
+      const { data, error } = await supabase.from('master_data_values').upsert(batch.map((b) => b.row), { onConflict: 'entry_id,value_text,parent_value_id' }).select('id, entry_id, value_text, parent_value_id');
+      if (error) throw error;
+      const k = (r: any) => `${r.entry_id}|${r.parent_value_id ?? ''}|${r.value_text}`;
+      const byKey = new Map((data || []).map((r: any) => [k(r), r.id]));
+      for (const b of batch) { const id = byKey.get(k(b.row)); if (!id) throw new Error(`Could not save "${b.row.value_text}".`); ids.set(b.c.tmp, id); }
+      created += batch.length;
+    }
+    vp = vp.filter((c) => !ready.includes(c));
+  }
+  for (const u of V.update || []) {
+    const patch: any = {};
+    if (u.text != null) patch.value_text = String(u.text).trim().slice(0, 500);
+    if (u.parent !== undefined) { const p = real(u.parent); if (p === undefined) throw new Error('A moved value has no parent.'); patch.parent_value_id = p; }
+    if (Object.keys(patch).length) { const { error } = await supabase.from('master_data_values').update(patch).eq('id', u.id); if (error) throw error; }
+  }
+  const vd = (V.delete || []).filter((x) => !x.startsWith('tmp-'));
+  for (let i = 0; i < vd.length; i += 500) { const { error } = await supabase.from('master_data_values').delete().in('id', vd.slice(i, i + 500)); if (error) throw error; }
+  const ed = (E.delete || []).filter((x) => !x.startsWith('tmp-'));
+  if (ed.length) { const { error } = await supabase.from('master_data_entries').delete().in('id', ed).eq('tenant_id', tenantId); if (error) throw error; }
+  return { success: true, created, ids: Object.fromEntries(ids) };
 }

@@ -2,6 +2,7 @@ import { db, quoteValue, clientName, daysSince, visibleQuotes } from '@/lib/agen
 import { withCtx } from '@/lib/platform/route';
 import { listRecs, teamMembers } from '@/lib/platform/store';
 import type { CommentData, TaskData } from '@/lib/platform/types';
+import { statusLogEntry } from '@/lib/statusLog';
 
 const CLOSED = new Set(['approved', 'lost', 'rejected']);
 
@@ -52,11 +53,12 @@ export const GET = withCtx(async (ctx, req) => {
     return q ? { quote_id: q.id, qn: q.qn_number, client: clientName(q) || q.clients?.company_name || '' } : {};
   };
   const activity = [
-    ...logs.map((l) => ({
-      kind: 'status', at: l.created_at, who: l.changed_by || '',
+    // statusLogEntry reads the author from older rows (and the old mobile app) that put it in the comment
+    ...logs.map((l) => ({ l, e: statusLogEntry(l) })).map(({ l, e }) => ({
+      kind: 'status', at: l.created_at, who: e._by,
       // a log written without a status change (an email logged, a call noted) is an update, not a move
       text: !l.old_status ? `set ${l.new_status}` : l.old_status === l.new_status ? `logged an update (${l.new_status})` : `moved ${l.old_status} → ${l.new_status}`,
-      note: l.comments || '', ...qLabel(l.quotation_id),
+      note: e.note, ...qLabel(l.quotation_id),
     })),
     ...notes.map((n) => ({
       kind: 'note', at: n.created_at, who: n.data.author_name || n.data.author_email,

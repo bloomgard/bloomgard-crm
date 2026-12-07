@@ -165,10 +165,12 @@ test.describe.serial('Team tabs, layout fixes and the Quotes list', () => {
   test('Company data lists the datasheets, and the automation builder offers grouped, typed choices', async ({ page }) => {
     await openApp(page);
     await openSetting(page, 'Company data');
-    const tabs = page.getByRole('tablist', { name: 'Datasheets' });
-    await expect(tabs.getByRole('tab', { name: /Products/ })).toHaveAttribute('aria-selected', 'true');
-    await expect(tabs.getByRole('tab', { name: /Auto-captured/ })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'New datasheet' })).toBeVisible();
+    // a tree like a drive: Products open first, Bloomgard AI's own Auto-captured folder at the bottom
+    const tree = page.getByRole('tree', { name: 'Company data' });
+    await expect(tree.getByText('Products', { exact: true })).toBeVisible();
+    await expect(tree.getByText('Auto-captured', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New table' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New folder' })).toBeVisible();
     await expect(page.getByText('Bloomgard AI can read it')).toBeVisible();
 
     await go(page, 'Studio');

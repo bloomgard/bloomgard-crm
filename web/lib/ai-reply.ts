@@ -148,6 +148,8 @@ export async function processAiAutoReply(
     // company datasheets whose "use when" fits this conversation (a price list, a spec sheet…)
     const { sheetsFor } = await import('@/lib/datasheets');
     const sheetBlock = await sheetsFor(tenant.id, `${lastEmail.subject || ''}\n${lastEmail.body_text || ''}`).catch(() => '');
+    // what the team told Bloomgard about this sender (Company data → Auto-captured → Contacts)
+    const senderInfo = await (await import('@/lib/aiLearn')).senderBlock(tenant.id, lastEmail.sender_email).catch(() => '');
 
     const masterDataBlock = masterData
       ? `${masterData}\n\nSTRICT RULE: Only mention products, codes, specs or prices that literally appear above. If the client asks about something not listed, do NOT invent a name, spec or price — say you'll confirm and follow up.`
@@ -184,7 +186,7 @@ ${identityBlock}
 
 ${instructions ? `COMPANY INSTRUCTIONS FOR YOU (follow strictly):\n${instructions}\n` : ''}
 ${masterDataBlock}
-${sheetBlock ? `\n${sheetBlock}\n` : ''}
+${sheetBlock ? `\n${sheetBlock}\n` : ''}${senderInfo ? `\n${senderInfo}\n` : ''}
 ${styleBlock ? styleBlock + '\n' : ''}
 ${quoteContext}${routingHint}
 

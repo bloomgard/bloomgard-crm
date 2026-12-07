@@ -4,6 +4,14 @@ import { admin, resolveActor, Actor, Cleanup } from '../helpers/db';
 import { runTag } from '../helpers/env';
 import { openApp, openSetting, pageErrors } from './_app';
 
+/** The grid edits a copy: nothing is stored until Save (the button is live only with changes). */
+async function save(page: import('@playwright/test').Page) {
+  const btn = page.getByTestId('catalogue-save');
+  await expect(btn).toBeEnabled();
+  await btn.click();
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0, { timeout: 30_000 });
+}
+
 test.describe.serial('Master Data screen', () => {
   let actor: Actor;
   let tag: string;
@@ -44,7 +52,10 @@ test.describe.serial('Master Data screen', () => {
       await input.press('Enter');
       await expect(row.locator('td').nth(i + 1)).toContainText(value, { timeout: 15_000 });
     }
-    // persisted as a linked chain
+    // nothing is stored until Save; then it is a linked chain
+    const { data: before } = await admin().from('master_data_values').select('id').eq('value_text', code);
+    expect(before).toEqual([]);
+    await save(page);
     const { data: root } = await admin().from('master_data_values').select('id').eq('value_text', code).single();
     const { data: kids } = await admin().from('master_data_values').select('value_text').eq('parent_value_id', root!.id);
     expect((kids || []).map((k) => k.value_text)).toEqual(['Grid Widget']);
@@ -60,6 +71,9 @@ test.describe.serial('Master Data screen', () => {
     await edit.fill('Grid Widget v2');
     await edit.press('Enter');
     await expect(row.locator('td').nth(1)).toContainText('Grid Widget v2', { timeout: 15_000 });
+    await save(page);
+    const { data } = await admin().from('master_data_values').select('id').eq('value_text', 'Grid Widget v2');
+    expect(data).toHaveLength(1);
   });
 
   test('importing an Excel sheet auto-matches columns, builds the chain and lets you ignore a column', async ({ page }) => {
@@ -74,7 +88,7 @@ test.describe.serial('Master Data screen', () => {
 
     await openApp(page);
     await openSetting(page, 'Company data');
-    await page.locator('input[type="file"]').setInputFiles({ name: 'catalogue.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
+    await page.getByLabel('Import Excel into Products').setInputFiles({ name: 'catalogue.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
     const modal = page.getByText('Map Columns').locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]');
     await expect(modal).toBeVisible();
     await expect(modal).toContainText('2 rows');
@@ -94,6 +108,9 @@ test.describe.serial('Master Data screen', () => {
     await expect(page.locator('tr', { hasText: c2 })).toBeVisible();
     await expect(page.locator('tr', { hasText: c1 })).toContainText('Excel Gadget One');
     await expect(page.locator('tr', { hasText: c1 })).not.toContainText('skip me');
+    await save(page);
+    const { data } = await admin().from('master_data_values').select('id').in('value_text', [c1, c2]);
+    expect(data).toHaveLength(2);
   });
 
   test('Bloomgard AI matches columns by their values, and asks before importing a column it is unsure about', async ({ page }) => {
@@ -109,7 +126,7 @@ test.describe.serial('Master Data screen', () => {
     const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as Buffer;
     await openApp(page);
     await openSetting(page, 'Company data');
-    await page.locator('input[type="file"]').setInputFiles({ name: 'unnamed.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
+    await page.getByLabel('Import Excel into Products').setInputFiles({ name: 'unnamed.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer });
     const modal = page.getByText('Map Columns').locator('xpath=ancestor::div[contains(@class,"rounded-2xl")][1]');
     await expect(modal.getByText(/Bloomgard AI is reading/)).toHaveCount(0, { timeout: 60_000 });
     const field = (h: string) => modal.getByLabel(`Field for ${h}`);
@@ -135,6 +152,7 @@ test.describe.serial('Master Data screen', () => {
     await row.hover();
     await row.locator('td').first().locator('button').click();
     await expect(page.locator('tr', { hasText: code })).toHaveCount(0, { timeout: 15_000 });
+    await save(page);
     const { data } = await admin().from('master_data_values').select('id').eq('value_text', 'Excel Gadget Two');
     expect(data).toEqual([]);
   });

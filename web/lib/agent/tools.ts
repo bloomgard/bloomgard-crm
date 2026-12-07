@@ -29,8 +29,8 @@ export const TOOLS = [
     qn: { type: 'string', description: 'Quote number such as QN-2026-007.' },
   }, ['qn']),
   fn('query_database', 'Read-only access to the workspace database (already scoped to this workspace). Use it for any question the other tools do not cover.', {
-    table: { type: 'string', enum: ['quotations', 'quotation_items', 'clients', 'email_threads', 'status_logs', 'master_data_entries', 'master_data_values', 'profiles', 'tenant_token_usage', 'tenants'] },
-    columns: { type: 'string', description: 'Comma separated columns, default all.' },
+    table: { type: 'string', enum: ['quotations', 'quotation_items', 'clients', 'status_logs', 'master_data_entries', 'master_data_values', 'profiles', 'tenant_token_usage', 'tenants'] },
+    columns: { type: 'string', description: 'Comma separated column names of this table, default all. No joins.' },
     filters: { type: 'array', items: { type: 'object', properties: { column: { type: 'string' }, op: { type: 'string', enum: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'ilike', 'in', 'is_null', 'not_null'] }, value: {} }, required: ['column', 'op'] } },
     order_by: { type: 'string' }, ascending: { type: 'boolean' },
     limit: { type: 'integer', description: 'Max 50, default 20.' },
@@ -45,9 +45,11 @@ export const TOOLS = [
     query: { type: 'string', description: 'Match any value. Omit for an overview with the first rows.' },
     limit: { type: 'integer' },
   }),
-  fn('list_datasheets', 'The company data: every datasheet (the Products catalogue, Auto-captured, and the company\'s own sheets) with its columns, row count, what it is for, and when you should use it.'),
-  fn('read_datasheet', 'Rows of one datasheet, optionally only those matching words. Use it for facts the company keeps there (price lists, specs, contacts, terms).', {
-    name: { type: 'string', description: 'The datasheet\'s name (list_datasheets).' },
+  fn('list_datasheets', 'Company data: every item (the Products catalogue, the Auto-captured folder Bloomgard AI keeps, and the company\'s own folders, tables and files) with its folder, type, columns, row count, what it is for, when you should use it, and which quote-form fields its columns fill.', {
+    folder: { type: 'string', description: 'Only items inside this folder (and its subfolders).' },
+  }),
+  fn('read_datasheet', 'Read one Company data item: a table\'s rows (optionally only those matching words), a file\'s text (PDF, Word, picture… read on demand), or a folder\'s contents. Use it for facts the company keeps there (price lists, specs, contacts, terms).', {
+    name: { type: 'string', description: 'The item\'s name or "Folder/Name" path (list_datasheets).' },
     query: { type: 'string', description: 'Only rows containing all these words.' },
     limit: { type: 'integer', description: 'Max rows, default 50, max 300.' },
   }, ['name']),
@@ -63,6 +65,27 @@ export const TOOLS = [
     name: { type: 'string', description: 'Current name.' },
     new_name: { type: 'string' }, description: { type: 'string' }, use_when: { type: 'string' }, ai_access: { type: 'boolean' },
   }, ['name']),
+  fn('lookup_knowledge', 'What Bloomgard AI has learned about this workspace (the Auto-captured folder): who an email address is and how to answer them, clients and what is known about them, what products are for, and notes the team told you. Check it before replying to someone or describing a product.', {
+    query: { type: 'string', description: 'Words to match, e.g. an email address, a client or a product. Omit for everything (first rows).' },
+  }),
+  fn('remember_note', 'Keep a fact about the company that the person just told you ("remember that…", "we never ship on Sundays") in Auto-captured → Notes. It is saved at once; say so.', {
+    topic: { type: 'string', description: 'A short topic, e.g. "Delivery".' }, note: { type: 'string' },
+  }, ['topic', 'note']),
+  fn('list_ai_questions', 'Your open questions for this person (who an email address is, how to answer them, what a product does, about a client). Answers make you better at their work.'),
+  fn('answer_ai_question', 'Record this person\'s answer to one of your open questions (list_ai_questions), or skip it with an empty answer. It is saved at once.', {
+    id: { type: 'string' }, answer: { type: 'string', description: 'Empty to skip the question.' },
+  }, ['id']),
+  fn('next_product_number', 'The next free product code in the catalogue, following the codes already used (prefix and digits), plus the catalogue\'s columns. Use it before new_product.', {
+    prefix: { type: 'string', description: 'Only codes starting with this, e.g. "PRD-". Omit to follow the most used pattern.' },
+  }),
+  fn('new_product', 'Prepare a new product in development (managers/admins): its catalogue row under a new product code, and a Company data folder "New products/<code> <name>" with a spec sheet and a development log. The user must confirm.', {
+    code: { type: 'string', description: 'From next_product_number unless the person gave one.' },
+    name: { type: 'string' },
+    description: { type: 'string', description: 'What the product is and does.' },
+    values: { type: 'object', description: 'Other catalogue columns (next_product_number lists them), e.g. {"uom":"Nos","item_rate":"450"}. Leave out what is not known yet.' },
+    specs: { type: 'array', items: { type: 'object', properties: { property: { type: 'string' }, value: { type: 'string' } }, required: ['property'] }, description: 'Specification lines for the spec sheet (material, size, finish…).' },
+    stage: { type: 'string', description: 'Development stage, default "Idea".' },
+  }, ['code', 'name']),
   fn('get_settings', 'Read this user\'s profile, the workspace email setup (sender, inbound addresses) and the AI behaviour settings.'),
   fn('get_followups', 'Quiet quotes scored hot/warm/cold, plus quotes where the client replied and nobody answered.', {
     min_days: { type: 'integer', description: 'Only quotes untouched for at least this many days (default 0).' },
@@ -121,9 +144,10 @@ export const TOOLS = [
           op: { type: 'string', enum: ['add_module', 'update_module', 'delete_module', 'add_field', 'update_field', 'delete_field'] },
           module: { type: 'string', description: 'Module name (the new name for add_module).' },
           new_title: { type: 'string' }, is_log: { type: 'boolean' }, allow_multiple: { type: 'boolean' },
-          fields: { type: 'array', description: 'add_module only', items: { type: 'object', properties: { label: { type: 'string' }, key: { type: 'string' }, type: { type: 'string' }, options: { type: 'string' } } } },
+          fields: { type: 'array', description: 'add_module only', items: { type: 'object', properties: { label: { type: 'string' }, key: { type: 'string' }, type: { type: 'string' }, options: { type: 'string' }, source: { type: 'string' } } } },
           key: { type: 'string', description: 'Field key for update_field / delete_field.' },
-          label: { type: 'string' }, type: { type: 'string', enum: ['text', 'paragraph', 'number', 'date', 'dropdown', 'master_status', 'attachment', 'calculated', 'logged_in'] },
+          label: { type: 'string' }, type: { type: 'string', enum: ['text', 'company_data', 'paragraph', 'number', 'date', 'dropdown', 'master_status', 'attachment', 'calculated', 'logged_in'] },
+          source: { type: 'string', description: 'company_data only: the Company data column it suggests from, as "<table tab or name>:<column>" (list_datasheets shows them), or "manual:<key>" for the Products catalogue.' },
           options: { type: 'string', description: 'Comma-separated options, or a formula for calculated.' }, new_key: { type: 'string' },
         },
         required: ['op', 'module'],
@@ -190,7 +214,7 @@ Change shapes:
   }, ['qn', 'body']),
 ];
 
-const WRITE_TOOLS = new Set(['send_email', 'create_quote', 'update_quote_status', 'set_quote_tag', 'create_datasheet', 'update_datasheet', 'update_master_item', 'add_master_item', 'update_settings', 'add_log_entry', 'change_form', 'add_user', 'create_task', 'add_note', 'share_quote', 'convert_lead', 'update_lead']);
+const WRITE_TOOLS = new Set(['send_email', 'create_quote', 'update_quote_status', 'set_quote_tag', 'create_datasheet', 'update_datasheet', 'update_master_item', 'add_master_item', 'update_settings', 'add_log_entry', 'change_form', 'add_user', 'create_task', 'add_note', 'share_quote', 'convert_lead', 'update_lead', 'new_product']);
 export const isWriteTool = (name: string) => WRITE_TOOLS.has(name);
 
 export const TOOL_LABELS: Record<string, string> = {
@@ -203,6 +227,8 @@ export const TOOL_LABELS: Record<string, string> = {
   diagnose_workspace: 'Checking workspace health', list_automations: 'Reading automations', dry_run_automation: 'Trying the automation in the sandbox',
   propose_changes: 'Drafting changes in the sandbox', list_changes: 'Reading the sandbox', list_tasks: 'Reading the OK list', list_team: 'Reading the team',
   create_task: 'Preparing task', add_note: 'Preparing team note', share_quote: 'Preparing client link',
+  lookup_knowledge: 'Checking what it has learned', remember_note: 'Noting it down', list_ai_questions: 'Reading its questions', answer_ai_question: 'Saving the answer',
+  next_product_number: 'Finding the next product code', new_product: 'Preparing new product',
   list_leads: 'Reading leads', scan_inbox_for_leads: 'Reading the inbox for leads', convert_lead: 'Preparing quote from lead', update_lead: 'Preparing lead change',
 };
 
@@ -248,6 +274,49 @@ async function loadCatalogue(ctx: AgentCtx) {
   return { entries: entries || [], values: values || [], rows, keyOf, byId };
 }
 
+/** The catalogue's columns in order (root key, then each child key). Falls back to the usual four. */
+function catalogueChain(cat: Awaited<ReturnType<typeof loadCatalogue>>) {
+  const entries = cat.entries as any[];
+  if (!entries.length) return ['item_code', 'item_name', 'uom', 'item_rate'];
+  const count = (id: string) => cat.values.filter((v: any) => v.entry_id === id).length;
+  const roots = entries.filter((e) => !e.parent_id).sort((a, b) => count(b.id) - count(a.id));
+  const chain: string[] = [];
+  for (let cur = roots[0], n = 0; cur && n < 12; n++) {
+    chain.push(cur.key_name);
+    cur = entries.filter((e) => e.parent_id === cur.id).sort((a, b) => count(b.id) - count(a.id))[0];
+  }
+  return chain;
+}
+
+/** The next code after the ones in use: same prefix, one more than the highest number, same width. */
+function nextCode(codes: string[], prefix?: string) {
+  const parsed = codes.map((c) => String(c).trim().match(/^(.*?)(\d+)$/)).filter(Boolean) as RegExpMatchArray[];
+  const want = String(prefix || '').trim().toLowerCase();
+  const groups = new Map<string, { prefix: string; max: number; width: number; n: number }>();
+  for (const m of parsed) {
+    if (want && !m[1].toLowerCase().startsWith(want)) continue;
+    const g = groups.get(m[1].toLowerCase()) || { prefix: m[1], max: 0, width: m[2].length, n: 0 };
+    g.max = Math.max(g.max, Number(m[2])); g.width = Math.max(g.width, m[2].length); g.n++;
+    groups.set(m[1].toLowerCase(), g);
+  }
+  const best = [...groups.values()].sort((a, b) => b.n - a.n)[0];
+  if (!best) return { code: `${prefix || 'PRD-'}${'1'.padStart(3, '0')}`, prefix: prefix || 'PRD-', pattern: 'none yet' };
+  return { code: `${best.prefix}${String(best.max + 1).padStart(best.width, '0')}`, prefix: best.prefix, pattern: `${best.prefix}${'0'.repeat(best.width)} (${best.n} in use, highest ${best.prefix}${String(best.max).padStart(best.width, '0')})` };
+}
+
+/** Product codes in use: the catalogue's code column and the folders under "New products". */
+async function codesInUse(ctx: AgentCtx) {
+  const cat = await loadCatalogue(ctx);
+  const chain = catalogueChain(cat);
+  const codeKey = chain.find((k) => /code|sku|part/i.test(k)) || chain[0];
+  const entry = (cat.entries as any[]).find((e) => e.key_name === codeKey);
+  const codes = entry ? cat.values.filter((v: any) => v.entry_id === entry.id).map((v: any) => String(v.value_text)) : [];
+  const { listSheets } = await import('@/lib/datasheets');
+  for (const sh of await listSheets(ctx.tenantId)) if (sh.type === 'folder' && sh.folder === NEW_PRODUCTS) codes.push(sh.name.split(' ')[0]);
+  return { chain, codeKey, codes };
+}
+const NEW_PRODUCTS = 'New products';
+
 /** The value of `field` that hangs under the item with this code, by walking down the parent chain. */
 async function locateItemField(ctx: AgentCtx, itemCode: string, field: string) {
   const cat = await loadCatalogue(ctx);
@@ -277,9 +346,9 @@ async function locateItemField(ctx: AgentCtx, itemCode: string, field: string) {
 /* ------------------------------------------------------------------ */
 
 const TABLES: Record<string, { scope: 'tenant' | 'quote' | 'entry' | 'self'; drop?: string[]; clip?: string[] }> = {
-  quotations: { scope: 'tenant' }, quotation_items: { scope: 'tenant' }, clients: { scope: 'tenant' },
-  // email is read only through list_emails / get_email, which keep each person to their own mail
-  email_threads: { scope: 'tenant' },
+  // quote lines and status history follow the quote: an agent sees only those of their own quotes
+  quotations: { scope: 'tenant' }, quotation_items: { scope: 'quote' }, clients: { scope: 'tenant' },
+  // email (email_threads included) is read only through list_emails / get_email, which keep each person to their own mail
   status_logs: { scope: 'quote' },
   master_data_entries: { scope: 'tenant' }, master_data_values: { scope: 'entry' },
   profiles: { scope: 'tenant' }, tenant_token_usage: { scope: 'tenant' }, tenants: { scope: 'self' },
@@ -293,7 +362,11 @@ async function runQuery(ctx: AgentCtx, a: any) {
   const spec = TABLES[a.table];
   if (!spec) throw new Error(`Table "${a.table}" is not available.`);
   const limit = Math.min(Math.max(Number(a.limit) || 20, 1), 50);
-  let cols = SAFE_COLUMNS[a.table] || (a.columns && String(a.columns).trim()) || '*';
+  // plain column names only: an embedded select ("quotations(*)", "tenants(*)") would read through a
+  // relation, past the workspace and owner scope below
+  const asked = String(a.columns || '').trim();
+  if (asked && asked !== '*' && !/^[a-zA-Z_][a-zA-Z0-9_]*(\s*,\s*[a-zA-Z_][a-zA-Z0-9_]*)*$/.test(asked)) throw new Error('columns takes plain column names separated by commas (no joins, aliases or JSON paths).');
+  let cols = SAFE_COLUMNS[a.table] || asked || '*';
   if (a.table === 'quotations' && (cols === '*' || /custom_metadata/.test(cols))) {
     // the form data can hold megabytes of inline attachments: read only the amount and client name
     const plan = await metaPlan(ctx.tenantId);
@@ -307,7 +380,9 @@ async function runQuery(ctx: AgentCtx, a: any) {
   if (spec.scope === 'tenant') q = q.eq('tenant_id', ctx.tenantId);
   else if (spec.scope === 'self') q = q.eq('id', ctx.tenantId);
   else if (spec.scope === 'quote') {
-    const { data } = await db.from('quotations').select('id').eq('tenant_id', ctx.tenantId).limit(5000);
+    let own = db.from('quotations').select('id').eq('tenant_id', ctx.tenantId).limit(5000);
+    if (!ctx.isManager) own = own.eq('created_by_email', ctx.email);
+    const { data } = await own;
     q = q.in('quotation_id', (data || []).map((r: any) => r.id));
   } else if (spec.scope === 'entry') {
     const { data } = await db.from('master_data_entries').select('id').eq('tenant_id', ctx.tenantId);
@@ -445,17 +520,64 @@ export async function runTool(name: string, a: any, ctx: AgentCtx): Promise<Tool
       return { result: { account: ctx.email, id: data.id, from: data.sender_email, subject: data.subject, at: data.created_at, body: clip(data.body_text || strip(data.body_html), 4000) } };
     }
     case 'list_datasheets': {
-      const { listSheets } = await import('@/lib/datasheets');
-      const sheets = await listSheets(ctx.tenantId);
-      return { result: { datasheets: sheets.map((x) => ({ name: x.name, columns: x.keys, rows: x.rows, description: x.description || '', use_when: x.use_when || '', ai_access: x.ai_access, built_in: x.builtin })) } };
+      const { listSheets, pathOf } = await import('@/lib/datasheets');
+      const under = String(a.folder || '').trim().toLowerCase();
+      const sheets = (await listSheets(ctx.tenantId)).filter((x) => !under || x.folder.toLowerCase() === under || x.folder.toLowerCase().startsWith(under + '/'));
+      return {
+        result: {
+          items: sheets.slice(0, 300).map((x) => ({
+            path: pathOf(x), type: x.type || 'table', ...(x.type === 'folder' ? {} : x.type === 'file' ? { has_text: !!x.has_text } : { columns: x.keys, rows: x.rows }),
+            ...(x.links && Object.keys(x.links).length ? { fills_fields: x.links } : {}),
+            description: x.description || undefined, use_when: x.use_when || undefined, ai_access: x.ai_access, kept_by_ai: x.owner === 'ai' || undefined, built_in: x.builtin || undefined,
+          })),
+          ...(sheets.length > 300 ? { note: `${sheets.length} items; showing 300. Pass a folder to see the rest.` } : {}),
+        },
+      };
     }
     case 'read_datasheet': {
-      const { findSheet, sheetRows } = await import('@/lib/datasheets');
+      const { findSheet, sheetRows, listSheets, pathOf } = await import('@/lib/datasheets');
       const sheet = await findSheet(ctx.tenantId, String(a.name || ''));
-      if (!sheet) return { result: { error: `No datasheet called "${a.name}". list_datasheets shows them.` } };
+      if (!sheet) return { result: { error: `No Company data item called "${a.name}". list_datasheets shows them.` } };
       if (!sheet.ai_access) return { result: { error: `"${sheet.name}" is closed to Bloomgard AI. A manager can open it in Settings → Company data.` } };
+      if (sheet.type === 'folder') {
+        const inside = pathOf(sheet).toLowerCase();
+        const kids = (await listSheets(ctx.tenantId)).filter((x) => x.folder.toLowerCase() === inside);
+        return { result: { folder: pathOf(sheet), items: kids.map((x) => ({ name: x.name, type: x.type || 'table', rows: x.type === 'table' ? x.rows : undefined })) } };
+      }
+      if (sheet.type === 'file' && !sheet.has_text) {
+        const { readIntoRecord } = await import('@/lib/companyFiles');
+        const text = await readIntoRecord(ctx, sheet.id, { ai: true });
+        if (!text) return { result: { name: sheet.name, type: 'file', text: '', note: 'This file has no readable text (or it could not be read).' } };
+      }
       const out = await sheetRows(ctx.tenantId, sheet.tab_type, { query: a.query, limit: Math.min(Number(a.limit) || 50, 300) });
+      if (sheet.type === 'file') return { result: { name: sheet.name, type: 'file', text: clip(out.rows.map((r: any) => r.Text).join('\n'), 12000), matching_paragraphs: out.total } };
       return { result: { name: sheet.name, columns: out.columns, total: out.total, rows: out.rows } };
+    }
+    case 'lookup_knowledge': {
+      const { searchKnowledge } = await import('@/lib/aiLearn');
+      const hits = await searchKnowledge(ctx.tenantId, String(a.query || ''), 30);
+      return { result: { found: hits.length, rows: hits.map((h) => ({ table: h.table, ...Object.fromEntries(Object.entries(h.row).filter(([, v]) => v)) })) } };
+    }
+    case 'remember_note': {
+      const { rememberNote } = await import('@/lib/aiLearn');
+      if (!String(a.note || '').trim()) return { result: { error: 'Nothing to remember.' } };
+      await rememberNote(ctx.tenantId, String(a.topic || 'General'), String(a.note), `told by ${ctx.email}`);
+      return { result: { saved: true, where: 'Company data → Auto-captured → Notes' } };
+    }
+    case 'list_ai_questions': {
+      const { questionsFor } = await import('@/lib/aiLearn');
+      const qs = await questionsFor(ctx);
+      return { result: { open: qs.map((q) => ({ id: q.id, question: q.question, options: q.options, context: q.context || undefined })) } };
+    }
+    case 'answer_ai_question': {
+      const { answerQuestion } = await import('@/lib/aiLearn');
+      const r = await answerQuestion(ctx, String(a.id || ''), String(a.answer ?? '').trim() || null);
+      return { result: { saved: true, ...(r.dismissed ? { skipped: true } : {}) } };
+    }
+    case 'next_product_number': {
+      const { chain, codeKey, codes } = await codesInUse(ctx);
+      const next = nextCode(codes, a.prefix);
+      return { result: { next_code: next.code, pattern: next.pattern, code_column: codeKey, catalogue_columns: chain } };
     }
     case 'get_master_data': {
       const cat = await loadCatalogue(ctx);
@@ -648,7 +770,7 @@ export async function runTool(name: string, a: any, ctx: AgentCtx): Promise<Tool
 /* Form (Field Configurator) changes                                    */
 /* ------------------------------------------------------------------ */
 
-const FIELD_TYPES = ['text', 'paragraph', 'number', 'date', 'dropdown', 'master_status', 'attachment', 'calculated', 'logged_in'];
+const FIELD_TYPES = ['text', 'company_data', 'paragraph', 'number', 'date', 'dropdown', 'master_status', 'attachment', 'calculated', 'logged_in'];
 const keyOf = (s: string) => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 export const isSpecial = (m: any) => m && (m.is_ai_settings || m.is_agent_config || m.is_branding);
 
@@ -673,7 +795,8 @@ export function applyFormOps(modules: any[], ops: any[]) {
     const name = keyOf(f.key || f.new_key || f.label);
     if (!name) throw new Error('A field needs a label or a key.');
     if ((type === 'dropdown' || type === 'master_status' || type === 'calculated') && !String(f.options || '').trim()) throw new Error(`"${f.label || name}" (${type}) needs ${type === 'calculated' ? 'a formula' : 'options'}.`);
-    return { label: f.label || name, name, type, ...(f.options ? { options: String(f.options) } : {}) };
+    if (type === 'company_data' && !String(f.source || '').includes(':')) throw new Error(`"${f.label || name}" (company_data) needs a source like "<table>:<column>".`);
+    return { label: f.label || name, name, type, ...(f.options ? { options: String(f.options) } : {}), ...(type === 'company_data' ? { source: String(f.source) } : {}) };
   };
   if (!Array.isArray(ops) || ops.length === 0) throw new Error('No changes given.');
   for (const o of ops) {
@@ -722,6 +845,8 @@ export function applyFormOps(modules: any[], ops: any[]) {
         if (o.label) { what.push(`label "${o.label}"`); f.label = o.label; }
         if (o.type) { if (!FIELD_TYPES.includes(o.type)) throw new Error(`"${o.type}" is not a field type.`); what.push(`type ${o.type}`); f.type = o.type; }
         if (o.options != null) { what.push(`options "${o.options}"`); f.options = String(o.options); }
+        if (o.source != null) { what.push(`reads ${o.source}`); f.source = String(o.source); }
+        if (f.type === 'company_data' && !String(f.source || '').includes(':')) throw new Error(`"${f.label}" (company_data) needs a source like "<table>:<column>".`);
         if (o.new_key) { const k = keyOf(o.new_key); if (m.fields.some((x: any) => x !== f && x.name === k)) throw new Error(`Key "${k}" is taken.`); what.push(`key ${k} (values saved under the old key are not moved)`); f.name = k; }
         if (!what.length) throw new Error(`Nothing to change on "${f.label}".`);
         lines.push(['Change field', `${m.title} › ${o.key}: ${what.join(', ')}`]);
@@ -880,6 +1005,42 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
           summary: `${a.item_code} · ${a.item_name}`,
           details: [['Code', a.item_code], ['Name', a.item_name], ['Unit', a.uom], ['Rate', a.item_rate]],
           payload: { item_code: a.item_code, item_name: a.item_name, uom: a.uom, item_rate: String(a.item_rate) },
+        };
+        break;
+      }
+      case 'new_product': {
+        needManager(ctx);
+        const code = String(a.code || '').trim().slice(0, 40);
+        const name = String(a.name || '').replace(/[\/]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 60);
+        if (!code || !name) throw new Error('A new product needs a code and a name.');
+        const { chain, codeKey, codes } = await codesInUse(ctx);
+        if (codes.some((c) => c.trim().toLowerCase() === code.toLowerCase())) throw new Error(`The code ${code} is already in use. next_product_number gives a free one.`);
+        const nameKey = chain.find((k) => k !== codeKey && /name|desc|item/i.test(k)) || chain[1];
+        const given: Record<string, string> = {};
+        for (const [k, v] of Object.entries(a.values || {})) {
+          if (!chain.includes(k)) throw new Error(`The catalogue has no column "${k}". Its columns: ${chain.join(', ')}.`);
+          if (v != null && String(v).trim()) given[k] = String(v).trim().slice(0, 200);
+        }
+        const values: Record<string, string> = { ...given, [codeKey]: code, ...(nameKey ? { [nameKey]: name } : {}) };
+        const specs = (Array.isArray(a.specs) ? a.specs : []).map((x: any) => ({ property: String(x?.property || '').trim().slice(0, 80), value: String(x?.value ?? '').trim().slice(0, 300) })).filter((x: any) => x.property).slice(0, 80);
+        // the catalogue links each column under the one before it, so a row stops at its first gap
+        const gap = chain.findIndex((k) => !values[k]);
+        const kept = gap < 0 ? chain : chain.slice(0, gap);
+        const stage = String(a.stage || 'Idea').trim().slice(0, 40) || 'Idea';
+        const folder = `${NEW_PRODUCTS}/${code} ${name}`;
+        action = {
+          kind: 'new_product', title: 'Start a new product', risk: 'data',
+          summary: `${code} · ${name}`,
+          details: [
+            ['Code', code], ['Name', name],
+            ['Catalogue row', kept.map((k) => `${k}: ${values[k]}`).join(' · ')],
+            ...(gap >= 0 ? [['Not yet in the catalogue', chain.slice(gap).join(', ') + ' (add them when known)']] : []),
+            ['Company data', `${folder}: Spec sheet (${specs.length} line${specs.length === 1 ? '' : 's'}), Development log`],
+            ['Stage', stage],
+            ...(a.description ? [['About', clip(a.description, 200)]] : []),
+          ],
+          // the same shape as the tool's input: the confirm button sends it back through this check
+          payload: { code, name, values: given, specs, stage, description: String(a.description || '').slice(0, 1000), chain: kept, row: kept.map((k) => values[k]), folder },
         };
         break;
       }
@@ -1163,6 +1324,37 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
       }));
       if (!res.ok) throw new Error(`Could not add the item (${res.status}).`);
       return { ok: true, message: `Added ${p.item_code} to the catalogue.` };
+    }
+    case 'new_product': {
+      needManager(ctx);
+      // p is what prepare() rebuilt from the confirmed request (chain, row and folder included)
+      const { codes } = await codesInUse(ctx);
+      if (codes.some((c) => c.trim().toLowerCase() === String(p.code).toLowerCase())) throw new Error(`The code ${p.code} was taken in the meantime. Ask for the next free one.`);
+      const { POST } = await import('@/app/api/master-data/route');
+      const { INTERNAL_HEADER, internalKey } = await import('@/lib/requireTenant');
+      if (p.chain?.length) {
+        const res = await POST(new Request('http://internal/master-data', {
+          method: 'POST', headers: { 'content-type': 'application/json', [INTERNAL_HEADER]: internalKey() },
+          body: JSON.stringify({ action: 'bulkImport', payload: { tenant_id: ctx.tenantId, tab_type: 'manual', columns: p.chain.map((k: string) => ({ key_name: k })), rows: [p.row] } }),
+        }));
+        if (!res.ok) throw new Error(`Could not add ${p.code} to the catalogue (${res.status}).`);
+      }
+      const { createSheet, listSheets } = await import('@/lib/datasheets');
+      const known = await listSheets(ctx.tenantId);
+      await createSheet(ctx, { type: 'folder', name: NEW_PRODUCTS, folder: '' }, known);
+      await createSheet(ctx, { type: 'folder', name: `${p.code} ${p.name}`, folder: NEW_PRODUCTS, description: p.description || '' }, known);
+      const today = new Date().toISOString().slice(0, 10);
+      await createSheet(ctx, {
+        type: 'table', name: 'Spec sheet', folder: p.folder, description: `Specification of ${p.code} ${p.name}.`,
+        use_when: `someone asks about ${p.code} or ${p.name}`,
+        columns: ['Property', 'Value'], rows: [['Code', p.code], ['Name', p.name], ...(p.description ? [['About', p.description]] : []), ...(p.specs || []).map((x: any) => [x.property, x.value])],
+      }, known);
+      await createSheet(ctx, {
+        type: 'table', name: 'Development log', folder: p.folder, description: `Each step in developing ${p.code} ${p.name}.`,
+        columns: ['Date', 'Stage', 'Note', 'By'], rows: [[today, p.stage || 'Idea', p.description ? `Started: ${clip(p.description, 300)}` : 'Started', ctx.email]],
+      }, known);
+      if (p.description) { try { const { upsertRow } = await import('@/lib/aiLearn'); await upsertRow(ctx.tenantId, 'Products', { Product: p.name, 'What it does': p.description }); } catch { /* knowledge is a bonus */ } }
+      return { ok: true, message: `Started ${p.code} ${p.name}${p.chain?.length ? ': it is in the catalogue' : ''}, with a spec sheet and a development log in Company data → ${p.folder}.`, refresh: ['company-data'] };
     }
     case 'add_log_entry': {
       const q = await findQuote(ctx, p.qn);

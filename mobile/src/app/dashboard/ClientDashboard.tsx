@@ -677,6 +677,7 @@ export default function ClientDashboard() {
         quotation_id: id,
         old_status: oldStatus,
         new_status: newStatus,
+        changed_by: user?.email || null,
         comments: `Status updated by ${user?.email}`
     }]).select().single();
     let updatedMetadata = { ...(targetRec.custom_metadata || {}) };

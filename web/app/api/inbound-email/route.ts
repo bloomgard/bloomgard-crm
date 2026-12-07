@@ -211,6 +211,13 @@ export async function POST(request: Request) {
       // a copy of our own sent mail: nothing to match, draft or read for leads
       if (sentCopy) return;
 
+      // Bloomgard AI notes who wrote: our own people on their own, known clients as customers, and
+      // asks the person whose mail it is about anyone else (Company data → Auto-captured)
+      try {
+        const { learnFromEmail } = await import('@/lib/aiLearn');
+        await learnFromEmail(tenant.id, { from: String(payload.data?.from || clientEmail || ''), subject: payload.data?.subject || '', emailId: insertedEmail?.id || null, owner: ownerEmail });
+      } catch (err) { console.warn('Could not learn from the sender:', (err as any)?.message); }
+
       const subjectLine = payload.data.subject || '';
       const qnMatch = subjectLine.match(/QN-\d{4}-\d{3}(?:-Rev-\d+)?/);
   

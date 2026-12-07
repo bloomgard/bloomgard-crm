@@ -114,7 +114,7 @@ export async function POST(request: Request) {
     });
 
     await supabase.from('quotations').update({ follow_up_status: 'Manual Reply Sent', last_contact_date: now, custom_metadata: meta }).eq('id', quoteId);
-    await supabase.from('status_logs').insert([{ quotation_id: quoteId, old_status: quote.status, new_status: quote.status, comments: `Manual reply sent in Triage UI.` }]);
+    await supabase.from('status_logs').insert([{ quotation_id: quoteId, old_status: quote.status, new_status: quote.status, changed_by: g.ctx?.email || null, comments: `Manual reply sent in Triage UI.` }]);
 
     // Update the email thread triage state
     await supabase.from('email_threads').update({

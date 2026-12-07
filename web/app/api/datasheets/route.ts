@@ -31,7 +31,7 @@ export const POST = withCtx(async (ctx, _req, body) => {
       return importRows(ctx, sheet.tab_type, body.columns || [], body.rows || []);
     }
     // the table editor: the whole table, as it now is
-    case 'save': return saveTable(ctx, String(body.id || ''), body.columns || [], body.rows || []);
+    case 'save': return saveTable(ctx, String(body.id || ''), body.columns || [], body.rows || [], { links: body.links, levels: body.levels });
     // a spreadsheet attached in the chat, parsed in the browser, kept until the AI files it
     case 'upload': return saveUpload(ctx, body);
     default: throw new Error('Unknown action.');

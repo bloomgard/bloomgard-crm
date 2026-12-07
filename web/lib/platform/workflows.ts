@@ -666,6 +666,7 @@ async function runStep(a: WorkflowAction, env: RunEnv): Promise<StepOut> {
         const emailText = ev.type === 'email.received' ? `Subject: ${vars.subject}\n\n${String(ev.data?.body || '').slice(0, 4000)}` : (q ? await quoteBrief(tenantId, q) : '');
         const { sheetsFor, findSheet, sheetRows } = await import('@/lib/datasheets');
         let data = await sheetsFor(tenantId, emailText).catch(() => '');
+        if (to) data += `\n${await (await import('@/lib/aiLearn')).senderBlock(tenantId, to).catch(() => '')}`;
         if (p.datasheet) {
           const sh = await findSheet(tenantId, p.datasheet);
           if (sh) {

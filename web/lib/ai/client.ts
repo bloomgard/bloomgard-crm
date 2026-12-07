@@ -94,11 +94,33 @@ export type CompleteOptions = {
   /** OpenRouter only: Claude 5.5 models refuse non-default sampling */
   temperature?: number;
   signal?: AbortSignal;
+  /** PDFs and pictures for the model to read, base64, put before the last message's text */
+  files?: Array<{ media_type: string; data: string; filename?: string }>;
 };
+
+/** The last user message with the files in front of its text, in each provider's own shape. */
+function withFiles(messages: Array<{ role: 'user' | 'assistant'; content: string }>, files: CompleteOptions['files'], provider: 'anthropic' | 'openai'): any[] {
+  if (!files?.length) return messages;
+  const last = messages.length - 1;
+  return messages.map((m, i) => {
+    if (i !== last || m.role !== 'user') return m;
+    const parts = files.map((f) => {
+      const pdf = f.media_type === 'application/pdf';
+      if (provider === 'anthropic') return pdf
+        ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: f.data } }
+        : { type: 'image', source: { type: 'base64', media_type: f.media_type, data: f.data } };
+      return pdf
+        ? { type: 'file', file: { filename: f.filename || 'file.pdf', file_data: `data:application/pdf;base64,${f.data}` } }
+        : { type: 'image_url', image_url: { url: `data:${f.media_type};base64,${f.data}` } };
+    });
+    return { role: 'user', content: [...parts, { type: 'text', text: m.content }] };
+  });
+}
 
 /** One request, one text answer. Throws a readable Error when the AI cannot answer. */
 export async function aiComplete(o: CompleteOptions): Promise<{ text: string; usage: AiUsage }> {
-  const messages = o.messages?.length ? o.messages : [{ role: 'user' as const, content: o.prompt || '' }];
+  const plain = o.messages?.length ? o.messages : [{ role: 'user' as const, content: o.prompt || '' }];
+  const messages = withFiles(plain, o.files, 'anthropic');
   if (anthropicOn(o.model)) {
     const id = anthropicModelId(o.model)!;
     try {
@@ -123,7 +145,7 @@ export async function aiComplete(o: CompleteOptions): Promise<{ text: string; us
     // jobs run without thinking, as on the Anthropic path (quietThinking).
     ...(anthropicModelId(o.model) ? {} : { reasoning: { enabled: false } }),
     ...(o.temperature != null ? { temperature: o.temperature } : {}),
-    messages: [...(o.system ? [{ role: 'system', content: o.system }] : []), ...messages],
+    messages: [...(o.system ? [{ role: 'system', content: o.system }] : []), ...withFiles(plain, o.files, 'openai')],
   }, o.signal);
   return {
     text: String(out?.choices?.[0]?.message?.content || '').trim(),

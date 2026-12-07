@@ -2,11 +2,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp, BarChart3, Bell, Check, ChevronRight, Copy, CornerUpLeft, Database, Download, FileSpreadsheet, Loader2, Mail, Mic, PenLine, Square,
-  Plus, RotateCcw, Settings as SettingsIcon, Sparkles, Wand2, X, Paperclip,
+  Plus, RotateCcw, Settings as SettingsIcon, Sparkles, Wand2, X, Paperclip, FolderUp, FileUp, Package,
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { supabase } from "@/utils/supabaseClient";
 import { ChangesetBlock, HealthBlock } from "@/components/platform/BuilderBlocks";
+import AiQuestions from "@/components/platform/AiQuestions";
+import CompanyImport from "@/components/platform/CompanyImport";
+import { fromInput, type Picked } from "@/components/platform/companyClient";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                                */
@@ -50,6 +53,8 @@ export type AgentHomeProps = {
   initialPrompt?: string;
   onInitialPromptUsed?: () => void;
   onOpenStudio?: () => void;
+  /** Managers and admins can file attached files and folders into Company data. */
+  isManager?: boolean;
 };
 
 /* ------------------------------------------------------------------ */
@@ -78,6 +83,7 @@ const MORE_QUESTIONS: Suggestion[] = [
   { icon: "settings", text: "Explain how my email forwarding works" },
   { icon: "settings", text: "What is my AI tone set to, and what would you change?" },
   { icon: "plus", text: "Create a quote for ", fill: true },
+  { icon: "plus", text: "Start a new product: ", fill: true },
   { icon: "reply", text: "Reply to ", fill: true },
   { icon: "db", text: "Change the rate of  to ", fill: true },
   { icon: "settings", text: "Set the AI tone to ", fill: true },
@@ -581,7 +587,7 @@ function Typed({ text, animate, onTick }: { text: string; animate: boolean; onTi
 /* Main component                                                       */
 /* ------------------------------------------------------------------ */
 
-export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNavigate, onChanged, docsLink, initialPrompt, onInitialPromptUsed, onOpenStudio }: AgentHomeProps) {
+export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNavigate, onChanged, docsLink, initialPrompt, onInitialPromptUsed, onOpenStudio, isManager = false }: AgentHomeProps) {
   const [ov, setOv] = useState<Overview | null>(null);
   const [ovError, setOvError] = useState("");
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -589,6 +595,25 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
   const [pendingFiles, setPendingFiles] = useState<SheetFile[]>([]);
   const [fileBusy, setFileBusy] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const dirRef = useRef<HTMLInputElement>(null);
+  const [attachMenu, setAttachMenu] = useState(false);
+  const [picked, setPicked] = useState<Picked[] | null>(null);
+  useEffect(() => { dirRef.current?.setAttribute("webkitdirectory", ""); dirRef.current?.setAttribute("directory", ""); }, [isManager]);
+  /**
+   * Whatever was attached: one spreadsheet goes to the chat for the AI to read and file; any other file,
+   * several files or folders go to Company data, where the AI sorts them into tables, files and folders.
+   */
+  const attachAny = (list: FileList | null) => {
+    const files = Array.from(list || []);
+    if (!files.length) return;
+    if (files.length === 1 && /\.(xlsx|xls|csv)$/i.test(files[0].name) && !(files[0] as any).webkitRelativePath) { attachSheet(files[0]); return; }
+    if (!isManager) {
+      setMsgs((all) => [...all, { id: uid(), role: "ai", text: "", error: "Only managers and admins can add files to Company data. You can attach one spreadsheet (Excel or CSV) for me to read." }]);
+      return;
+    }
+    const p = fromInput(list);
+    if (p.length) setPicked(p);
+  };
   /** Read a spreadsheet in the browser and hand its rows to the server, ready for the AI to file. */
   const attachSheet = async (f: File) => {
     setFileBusy(f.name);
@@ -940,9 +965,11 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
                 {ov.inbox.waiting > 0 && <button onClick={() => send("Which clients are waiting on a reply from us? Draft the replies for me to confirm.")} className="agent-brief"><CornerUpLeft className="w-3.5 h-3.5" /><b>{ov.inbox.waiting}</b> waiting on you</button>}
                 {ov.followups.hot > 0 && <button onClick={() => send("Show my hot follow-ups and what each client needs.")} className="agent-brief"><Bell className="w-3.5 h-3.5" /><b>{ov.followups.hot}</b> hot</button>}
                 {ov.followups.cold > 0 && <button onClick={() => send("List my cold quotes and draft a short follow-up for the most valuable one.")} className="agent-brief"><Bell className="w-3.5 h-3.5" /><b>{ov.followups.cold}</b> going cold</button>}
+                {isManager && <button onClick={() => send("I want to develop a new product. Find the next product number, then ask me what you need to set it up.")} className="agent-brief"><Package className="w-3.5 h-3.5" />New product</button>}
                 <button onClick={() => send("Give me a briefing: what changed in the last 7 days across quotes, emails and follow-ups?")} className="agent-brief"><Sparkles className="w-3.5 h-3.5" />Brief me</button>
               </div>
             )}
+            <div className="w-full max-w-2xl mt-6 text-left"><AiQuestions compact /></div>
           </div>
         ) : (
           <div className="flex-1 pt-5 pb-4 space-y-6" aria-live="polite">
@@ -1048,8 +1075,18 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
               </div>
             )}
             <div className="agent-input">
-              <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" aria-label="Attach a spreadsheet" onChange={(e) => { const f = e.target.files?.[0]; if (f) attachSheet(f); }} />
-              <button type="button" onClick={() => fileRef.current?.click()} className="agent-icon-btn" aria-label="Attach a spreadsheet" title="Attach a spreadsheet (Excel or CSV) for Bloomgard AI to save as company data"><Paperclip className="w-4 h-4" /></button>
+              <input ref={fileRef} type="file" multiple={isManager} accept={isManager ? undefined : ".xlsx,.xls,.csv"} className="hidden" aria-label="Attach files" onChange={(e) => { attachAny(e.target.files); e.target.value = ""; }} />
+              {isManager && <input ref={dirRef} type="file" multiple className="hidden" aria-label="Attach folders" onChange={(e) => { attachAny(e.target.files); e.target.value = ""; }} />}
+              <div className="relative">
+                <button type="button" onClick={() => (isManager ? setAttachMenu((x) => !x) : fileRef.current?.click())} className="agent-icon-btn" aria-label="Attach" aria-expanded={isManager ? attachMenu : undefined}
+                  title={isManager ? "Attach files or folders" : "Attach a spreadsheet (Excel or CSV) for Bloomgard AI to read"}><Paperclip className="w-4 h-4" /></button>
+                {attachMenu && (
+                  <div className="agent-attach" role="menu" onMouseLeave={() => setAttachMenu(false)}>
+                    <button type="button" role="menuitem" onClick={() => { setAttachMenu(false); fileRef.current?.click(); }}><FileUp className="w-4 h-4" /><span><b>Files</b><small>Any type. One spreadsheet comes into the chat; anything else is filed in Company data.</small></span></button>
+                    <button type="button" role="menuitem" onClick={() => { setAttachMenu(false); dirRef.current?.click(); }}><FolderUp className="w-4 h-4" /><span><b>Folders</b><small>Bloomgard AI builds the tree in Company data and asks what it cannot place.</small></span></button>
+                  </div>
+                )}
+              </div>
               <textarea
                 ref={inputRef} value={input} rows={1} autoFocus
                 onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
@@ -1086,6 +1123,12 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
           </form>
         </div>
       </section>
+      {picked && (
+        <CompanyImport picked={picked} onClose={() => setPicked(null)} onDone={(made) => {
+          onChanged(["company-data"]);
+          setMsgs((all) => [...all, { id: uid(), role: "ai", text: `Filed in Company data: ${made.slice(0, 12).join(", ")}${made.length > 12 ? ` and ${made.length - 12} more` : ""}. I can read them from now on.` }]);
+        }} />
+      )}
     </div>
   );
 }
