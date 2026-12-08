@@ -215,7 +215,7 @@ test.describe.serial('Company data tree and the rest of the update, in the brows
     await expect(q).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole('button', { name: 'New product' })).toBeVisible();
     await page.getByRole('button', { name: 'Attach' }).click();
-    await expect(page.getByRole('menuitem', { name: /Folders/ })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Folder/ })).toBeVisible();
     await shot(page, '7-home');
     await page.getByRole('button', { name: 'Attach' }).click();
     await q.getByRole('button', { name: 'Supplier' }).click();

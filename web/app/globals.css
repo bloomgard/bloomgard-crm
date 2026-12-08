@@ -890,12 +890,34 @@ html:has(.jaali.dark) body { background-color: #0b0e1a !important; }
 .jaali.dark .docs-layout button.on { background: var(--color-gray-200); color: var(--color-gray-900); }
 @media (max-width: 480px) { .docs-layout span { display: none; } }
 
-/* spreadsheets attached in the Home chat */
-.agent-files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
-.agent-file { display: inline-flex; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; border-radius: 999px; border: 1px solid var(--color-gray-200); background: var(--color-white); font-size: 12.5px; color: var(--color-gray-800); }
-.agent-file em { font-style: normal; font-size: 11px; color: var(--color-gray-500); }
-.agent-file button { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; color: var(--color-gray-500); }
-.agent-file button:hover { background: var(--color-gray-100); }
+/* files and folders attached in the Home chat */
+.agent-tray { margin-bottom: 8px; display: grid; gap: 8px; }
+.agent-atts { display: flex; flex-wrap: wrap; gap: 8px; }
+.agent-atts--sent { justify-content: flex-end; }
+.agent-att { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 10px; max-width: 100%; min-width: 0; padding: 7px 8px 7px 7px; border-radius: 14px; border: 1px solid var(--color-gray-200); background: var(--color-white); box-shadow: 0 1px 2px rgb(0 0 0 / .04); }
+.agent-att__icon { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; background: var(--color-gray-100); color: var(--color-gray-600); overflow: hidden; }
+.agent-att__icon img { width: 100%; height: 100%; object-fit: cover; }
+.agent-att--sheet .agent-att__icon { background: #e7f3ee; color: #0e6b57; }
+.agent-att--pdf .agent-att__icon { background: #fbe9e4; color: #b83a0e; }
+.agent-att--office .agent-att__icon, .agent-att--text .agent-att__icon { background: #e9edfb; color: var(--neelam); }
+.agent-att--folder .agent-att__icon { background: #fbf1df; color: #a76b0c; }
+.agent-att--image .agent-att__icon { background: #f1ecfb; color: #6b3fc4; }
+.agent-att__text { display: grid; min-width: 0; line-height: 1.25; text-align: left; }
+.agent-att__text b { font-size: 13px; font-weight: 600; color: var(--color-gray-900); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.agent-att__text small { font-size: 11.5px; color: var(--color-gray-500); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 300px; }
+.agent-att__x { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; color: var(--color-gray-500); }
+.agent-att__x:hover { background: var(--color-gray-100); color: var(--color-gray-900); }
+.agent-att__sort { flex: none; font-size: 11.5px; font-weight: 600; color: var(--neelam); padding: 4px 8px; border-radius: 8px; }
+.agent-att__sort:hover { background: #eef1fd; }
+.agent-att__bar { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--neelam); transition: width .2s ease; }
+.agent-att--busy { border-style: dashed; }
+.agent-dropzone { position: fixed; inset: 0; z-index: 150; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgb(251 250 247 / .82); backdrop-filter: blur(3px); pointer-events: none; }
+.agent-dropzone__card { display: grid; justify-items: center; gap: 6px; max-width: 420px; padding: 36px 40px; border-radius: 22px; border: 2px dashed var(--neelam); background: var(--color-white); color: var(--color-gray-900); text-align: center; box-shadow: 0 18px 48px rgb(39 71 216 / .14); }
+.agent-dropzone__card svg { color: var(--neelam); margin-bottom: 4px; }
+.agent-dropzone__card b { font-size: 17px; }
+.agent-dropzone__card span { font-size: 13px; color: var(--color-gray-500); }
+.jaali.dark .agent-dropzone { background: rgb(21 18 14 / .78); }
+@media (max-width: 640px) { .agent-att__text b { max-width: 150px; } .agent-att__text small { max-width: 170px; } .agent-att__sort { display: none; } }
 
 /* ---- collapsible sidebar ---- */
 /* the Bloomgard mark, top left, when the sidebar is collapsed: ink on light, white on dark */

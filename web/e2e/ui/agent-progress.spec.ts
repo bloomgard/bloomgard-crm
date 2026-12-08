@@ -30,7 +30,7 @@ test('the plan, the steps and a question with options appear in the chat, and th
   });
 
   await openApp(page);
-  const box = page.getByPlaceholder(/Ask anything, or tell me what to do/);
+  const box = page.getByPlaceholder(/Ask anything/);
   await box.fill('Chase my quiet quotes');
   await box.press('Enter');
 
@@ -68,7 +68,7 @@ test('a question can ask for a typed value', async ({ page }) => {
     await route.fulfill({ status: 200, contentType: 'application/x-ndjson', body: lines.map((l) => JSON.stringify(l)).join('\n') + '\n' });
   });
   await openApp(page);
-  const box = page.getByPlaceholder(/Ask anything, or tell me what to do/);
+  const box = page.getByPlaceholder(/Ask anything/);
   await box.fill('Set a rate for J Hook');
   await box.press('Enter');
   const ask = page.getByRole('group', { name: /What rate should J Hook have/ });

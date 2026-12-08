@@ -127,6 +127,11 @@ export async function tableFromFile(ctx: AgentCtx, path: string, filename: strin
   if (error || !blob) throw new Error('Could not read the upload.');
   const buf = Buffer.from(await blob.arrayBuffer());
   db.storage.from(BUCKET).remove([path]).catch(() => null);
+  return tableFromBuffer(ctx, buf, filename, type);
+}
+
+/** The main table in a file's bytes, structured by the AI (see tableFromFile). */
+export async function tableFromBuffer(ctx: AgentCtx, buf: Buffer, filename: string, type = '') {
   const text = await plainText(buf, filename, type).catch(() => '');
   const kind = kindOf(filename, type);
   const ext = String(filename).toLowerCase().split('.').pop() || '';

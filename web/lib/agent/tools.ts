@@ -53,9 +53,22 @@ export const TOOLS = [
     query: { type: 'string', description: 'Only rows containing all these words.' },
     limit: { type: 'integer', description: 'Max rows, default 50, max 300.' },
   }, ['name']),
-  fn('create_datasheet', 'Prepare a new company datasheet (managers/admins), usually from a spreadsheet the user attached in the chat (upload_id), or from columns and rows you were given. The user must confirm.', {
+  fn('read_attachment', 'Read what the user attached in this chat (its upload_id is in their message): a folder\'s list of files, a spreadsheet\'s rows, or any file\'s text (PDF, Word, PowerPoint, pictures are read for you).', {
+    upload_id: { type: 'string', description: 'From the attachment note in the conversation.' },
+    path: { type: 'string', description: 'For a folder or several files: which file ("Design/specs.pdf" or just "specs.pdf"). Omit to list them.' },
+    query: { type: 'string', description: 'Spreadsheets: only rows containing all these words.' },
+    limit: { type: 'integer', description: 'Spreadsheets: max rows, default 50, max 300.' },
+  }, ['upload_id']),
+  fn('keep_attachments', 'Prepare keeping attached files in Company data as they are (managers/admins): spreadsheets become tables, everything else is kept as a file Bloomgard AI can read; sub-folders are kept. The user must confirm. To turn one file into a clean table instead, use create_datasheet.', {
+    upload_id: { type: 'string' },
+    folder: { type: 'string', description: 'Company data folder to put them in, e.g. "Design" or "Suppliers/Acme". Empty for the top level.' },
+    paths: { type: 'array', items: { type: 'string' }, description: 'Only these files (paths from read_attachment). Omit for all.' },
+  }, ['upload_id']),
+  fn('create_datasheet', 'Prepare a new company datasheet (managers/admins), usually from a file the user attached in the chat (upload_id, plus path for a file inside a folder; a PDF, Word file or picture is read into a table for you), or from columns and rows you were given. The user must confirm.', {
     name: { type: 'string' },
-    upload_id: { type: 'string', description: 'From the attached-file note in the conversation.' },
+    upload_id: { type: 'string', description: 'From the attachment note in the conversation.' },
+    path: { type: 'string', description: 'Which file of the attachment, when it holds several.' },
+    folder: { type: 'string', description: 'Company data folder to put it in. Empty for the top level.' },
     columns: { type: 'array', items: { type: 'string' }, description: 'Without upload_id: the column headings. With it: optional, the columns to keep, in order.' },
     rows: { type: 'array', items: { type: 'array', items: { type: 'string' } }, description: 'Without upload_id: the rows.' },
     description: { type: 'string', description: 'What the sheet holds.' },
@@ -214,13 +227,13 @@ Change shapes:
   }, ['qn', 'body']),
 ];
 
-const WRITE_TOOLS = new Set(['send_email', 'create_quote', 'update_quote_status', 'set_quote_tag', 'create_datasheet', 'update_datasheet', 'update_master_item', 'add_master_item', 'update_settings', 'add_log_entry', 'change_form', 'add_user', 'create_task', 'add_note', 'share_quote', 'convert_lead', 'update_lead', 'new_product']);
+const WRITE_TOOLS = new Set(['send_email', 'create_quote', 'update_quote_status', 'set_quote_tag', 'create_datasheet', 'update_datasheet', 'update_master_item', 'add_master_item', 'update_settings', 'add_log_entry', 'change_form', 'add_user', 'create_task', 'add_note', 'share_quote', 'convert_lead', 'update_lead', 'new_product', 'keep_attachments']);
 export const isWriteTool = (name: string) => WRITE_TOOLS.has(name);
 
 export const TOOL_LABELS: Record<string, string> = {
   get_overview: 'Reading workspace overview', search_quotes: 'Searching quotes', get_quote: 'Opening quote',
   query_database: 'Querying database', list_emails: 'Reading inbox', get_email: 'Reading email',
-  get_master_data: 'Reading catalogue', list_datasheets: 'Listing company data', read_datasheet: 'Reading a datasheet', create_datasheet: 'Preparing a datasheet', update_datasheet: 'Preparing a datasheet change', get_settings: 'Reading settings', get_followups: 'Scoring follow-ups',
+  get_master_data: 'Reading catalogue', list_datasheets: 'Listing company data', read_datasheet: 'Reading a datasheet', create_datasheet: 'Preparing a datasheet', read_attachment: 'Reading the attachment', keep_attachments: 'Preparing to keep the files', update_datasheet: 'Preparing a datasheet change', get_settings: 'Reading settings', get_followups: 'Scoring follow-ups',
   make_chart: 'Building chart', check_email_domain: 'Checking email domain', export_quotes: 'Preparing export', send_email: 'Drafting email', create_quote: 'Preparing quote',
   update_quote_status: 'Preparing status change', set_quote_tag: 'Preparing colour tag', update_master_item: 'Preparing catalogue change',
   add_master_item: 'Preparing catalogue item', update_settings: 'Preparing settings change', add_log_entry: 'Preparing log entry', change_form: 'Preparing form changes', add_user: 'Preparing new user',
@@ -552,6 +565,11 @@ export async function runTool(name: string, a: any, ctx: AgentCtx): Promise<Tool
       const out = await sheetRows(ctx.tenantId, sheet.tab_type, { query: a.query, limit: Math.min(Number(a.limit) || 50, 300) });
       if (sheet.type === 'file') return { result: { name: sheet.name, type: 'file', text: clip(out.rows.map((r: any) => r.Text).join('\n'), 12000), matching_paragraphs: out.total } };
       return { result: { name: sheet.name, columns: out.columns, total: out.total, rows: out.rows } };
+    }
+    case 'read_attachment': {
+      const { readAttachment } = await import('@/lib/chatFiles');
+      try { return { result: await readAttachment(ctx, String(a.upload_id || ''), { path: a.path, query: a.query, limit: a.limit }) }; }
+      catch (e: any) { return { result: { error: e.message } }; }
     }
     case 'lookup_knowledge': {
       const { searchKnowledge } = await import('@/lib/aiLearn');
@@ -932,7 +950,18 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         if (!name) throw new Error('Give the datasheet a name.');
         if ((await listSheets(ctx.tenantId)).some((x) => x.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is already a datasheet called "${name}".`);
         let columns: string[] = []; let rows: string[][] = []; let from = '';
-        if (a.upload_id) {
+        const { getRec } = await import('@/lib/platform/store');
+        const att = a.upload_id ? await getRec<any>(ctx.tenantId, 'upload', String(a.upload_id)) : null;
+        if (att?.data?.kind === 'files') {
+          // a file attached in the chat: a spreadsheet as it is, anything else read into a table by the AI
+          const { attachmentTable } = await import('@/lib/chatFiles');
+          const t: { name: string; columns: string[]; rows: string[][] } = await attachmentTable(ctx, String(a.upload_id), a.path ? String(a.path) : undefined);
+          from = t.name;
+          const keep = Array.isArray(a.columns) && a.columns.length ? a.columns.map((c: any) => t.columns.findIndex((x) => x.toLowerCase() === String(c).toLowerCase())).filter((i: number) => i >= 0) : t.columns.map((_, i) => i);
+          if (!keep.length) throw new Error(`None of those columns are in ${t.name}. It has: ${t.columns.join(', ')}.`);
+          columns = keep.map((i: number) => t.columns[i]);
+          rows = t.rows.map((r) => keep.map((i: number) => r[i] ?? ''));
+        } else if (a.upload_id) {
           const up = await getUpload(ctx, String(a.upload_id));
           from = up.name;
           const keep = Array.isArray(a.columns) && a.columns.length ? a.columns.map((c: any) => up.columns.findIndex((x) => x.toLowerCase() === String(c).toLowerCase())).filter((i: number) => i >= 0) : up.columns.map((_, i) => i);
@@ -944,13 +973,32 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
           rows = (Array.isArray(a.rows) ? a.rows : []).slice(0, 5000).map((r: any) => (Array.isArray(r) ? r : []).map((v: any) => String(v ?? '')));
           if (!columns.length) throw new Error('Attach a spreadsheet, or give the columns and rows.');
         }
+        const { cleanFolder } = await import('@/lib/datasheets');
+        const folder = cleanFolder(a.folder);
         action = {
           kind: 'create_datasheet', title: 'Create datasheet', risk: 'internal',
-          summary: `${name} · ${rows.length} row${rows.length === 1 ? '' : 's'}`,
-          details: [['Name', name], ...(from ? [['From', from] as [string, string]] : []), ['Columns', columns.join(' → ')], ['Rows', String(rows.length)],
+          summary: `${folder ? `${folder}/` : ''}${name} · ${rows.length} row${rows.length === 1 ? '' : 's'}`,
+          details: [['Name', name], ...(folder ? [['Folder', folder] as [string, string]] : []), ...(from ? [['From', from] as [string, string]] : []), ['Columns', columns.join(' → ')], ['Rows', String(rows.length)],
             ...(a.description ? [['Holds', String(a.description)] as [string, string]] : []), ...(a.use_when ? [['AI uses it when', String(a.use_when)] as [string, string]] : [])],
           preview: rows.slice(0, 5).map((r) => r.join(' · ')).join('\n'),
-          payload: { name, columns, rows, description: a.description || '', use_when: a.use_when || '' },
+          payload: { name, folder, columns, rows, description: a.description || '', use_when: a.use_when || '' },
+        };
+        break;
+      }
+      case 'keep_attachments': {
+        needManager(ctx);
+        const { keepPlan } = await import('@/lib/chatFiles');
+        const { cleanFolder } = await import('@/lib/datasheets');
+        const folder = cleanFolder(a.folder);
+        const paths = Array.isArray(a.paths) ? a.paths.map((x: any) => String(x)).filter(Boolean).slice(0, 300) : [];
+        const { rec, items } = await keepPlan(ctx, String(a.upload_id || ''), folder, paths);
+        const sheets = items.filter((x) => /\.(xlsx|xlsm|xls|ods|csv|tsv)$/i.test(x.item.rel)).length;
+        action = {
+          kind: 'keep_attachments', title: 'Keep in Company data', risk: 'internal',
+          summary: `${items.length} file${items.length === 1 ? '' : 's'} → ${folder || 'Company data'}`,
+          details: [['From', rec.data.name], ['Into', folder || 'Company data (top level)'], ['Files', String(items.length)], ...(sheets ? [['As tables', `${sheets} spreadsheet${sheets === 1 ? '' : 's'}`] as [string, string]] : [])],
+          preview: items.slice(0, 12).map((x) => `${x.folder ? `${x.folder}/` : ''}${x.name}`).join('\n') + (items.length > 12 ? `\n… and ${items.length - 12} more` : ''),
+          payload: { upload_id: rec.id, folder, paths },
         };
         break;
       }
@@ -1261,9 +1309,16 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
     }
     case 'create_datasheet': {
       const { createSheet, importRows } = await import('@/lib/datasheets');
-      const made = await createSheet(ctx, { name: p.name, description: p.description, use_when: p.use_when });
+      const made = await createSheet(ctx, { name: p.name, folder: p.folder, description: p.description, use_when: p.use_when });
       const out = p.rows?.length ? await importRows(ctx, made.tab_type, p.columns, p.rows) : { rows: 0 };
-      return { ok: true, message: `Created the datasheet "${made.name}" with ${out.rows} row${out.rows === 1 ? '' : 's'}. It is in Settings → Company data.`, refresh: ['datasheets'] };
+      return { ok: true, message: `Created the datasheet "${p.folder ? `${p.folder}/` : ''}${made.name}" with ${out.rows} row${out.rows === 1 ? '' : 's'}. It is in Company data.`, refresh: ['datasheets', 'company-data'] };
+    }
+    case 'keep_attachments': {
+      const { keepAttachments } = await import('@/lib/chatFiles');
+      const out = await keepAttachments(ctx, p.upload_id, p.folder || '', p.paths);
+      if (out.fileIds.length) { const { after } = await import('next/server'); try { after(out.readLater); } catch { out.readLater().catch(() => null); } }
+      if (!out.made.length) throw new Error(out.failed[0] || 'Nothing was kept.');
+      return { ok: true, message: `Kept ${out.made.length} file${out.made.length === 1 ? '' : 's'} in Company data${p.folder ? ` → ${p.folder}` : ''}.${out.failed.length ? ` Could not keep ${out.failed.length}: ${out.failed.slice(0, 3).join('; ')}.` : ''}`, refresh: ['datasheets', 'company-data'] };
     }
     case 'update_datasheet': {
       const { updateSheet } = await import('@/lib/datasheets');

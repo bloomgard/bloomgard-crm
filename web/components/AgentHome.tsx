@@ -3,21 +3,26 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ArrowUp, BarChart3, Bell, Check, ChevronRight, Copy, CornerUpLeft, Database, Download, FileSpreadsheet, Loader2, Mail, Mic, PenLine, Square,
   Plus, RotateCcw, Settings as SettingsIcon, Sparkles, Wand2, X, Paperclip, FolderUp, FileUp, Package,
+  FileText, FileImage, Film, Music, Folder, File as FileIcon, CloudUpload,
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { supabase } from "@/utils/supabaseClient";
 import { ChangesetBlock, HealthBlock } from "@/components/platform/BuilderBlocks";
 import AiQuestions from "@/components/platform/AiQuestions";
 import CompanyImport from "@/components/platform/CompanyImport";
-import { fromInput, type Picked } from "@/components/platform/companyClient";
+import { fromDrop, fromInput, type Picked } from "@/components/platform/companyClient";
+import { attachToChat, attachmentNote, fmtSize, LABEL, nameOf, type ChatAttachment } from "@/components/platform/chatAttach";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                                */
 /* ------------------------------------------------------------------ */
 
 type Step = { id: string; name: string; label: string; write?: boolean; status: "running" | "done" | "error"; ms?: number; note?: string; thought?: boolean };
-/** A spreadsheet attached in the chat, already parsed and kept on the server until the AI files it. */
-type SheetFile = { upload_id: string; name: string; columns: string[]; rows: number; preview: string[][] };
+/**
+ * A file or folder attached in the chat, uploaded and recorded on the server for the AI to read.
+ * (Chats kept from before hold spreadsheets as { upload_id, name, columns, rows, preview }.)
+ */
+type SheetFile = ChatAttachment;
 type PlanStep = { label: string; status: "todo" | "doing" | "done" | "skipped" | "failed" };
 type Plan = { title?: string; steps: PlanStep[] };
 type Ask = {
@@ -424,10 +429,32 @@ function SecretRow({ value }: { value: string }) {
   );
 }
 
-/** A note per attached spreadsheet, so the AI knows it is there and how to file it. */
+/** A note per attachment, so the AI knows it is there, what is in it and how to read it. */
 function filesAsText(files?: SheetFile[]) {
   if (!files?.length) return "";
-  return files.map((f) => `\n\n[Attached spreadsheet "${f.name}": upload_id=${f.upload_id}; ${f.rows} rows; columns: ${f.columns.join(", ")}. First rows:\n${f.preview.map((r) => r.join(" | ")).join("\n")}]`).join("");
+  return files.map(attachmentNote).join("");
+}
+
+const ATT_ICON: Record<string, any> = { sheet: FileSpreadsheet, text: FileText, office: FileText, pdf: FileText, image: FileImage, video: Film, audio: Music, other: FileIcon, folder: Folder };
+const attKind = (a: SheetFile) => (a.kind || "sheet") as keyof typeof LABEL;
+/** One line about an attachment: "Folder · 14 files · 3 spreadsheets, 5 PDFs", "412 rows · 6 columns", "PDF · 230 KB". */
+function attMeta(a: SheetFile) {
+  if (a.kind === "folder") return `${a.count} file${a.count === 1 ? "" : "s"}${a.parts ? ` · ${a.parts}` : ""}`;
+  if (a.columns) return `${a.rows} rows · ${a.columns.length} columns`;
+  return `${LABEL[attKind(a)]}${a.size ? ` · ${fmtSize(a.size)}` : ""}`;
+}
+
+/** An attachment as a small card: in the composer (removable) and on the sent message. */
+function AttCard({ a, thumb, onRemove, onSort }: { a: SheetFile; thumb?: string; onRemove?: () => void; onSort?: () => void }) {
+  const Icon = ATT_ICON[attKind(a)] || FileIcon;
+  return (
+    <span className={`agent-att agent-att--${attKind(a)}`} title={a.skipped?.length ? `Left out: ${a.skipped.join(", ")}` : a.name}>
+      <span className="agent-att__icon" aria-hidden>{thumb ? <img src={thumb} alt="" /> : <Icon className="w-4 h-4" />}</span>
+      <span className="agent-att__text"><b>{a.name}</b><small>{attMeta(a)}{a.skipped?.length ? ` · ${a.skipped.length} left out` : ""}</small></span>
+      {onSort && <button type="button" className="agent-att__sort" onClick={onSort} title="Open the import planner: Bloomgard AI builds the tree in Company data">Sort into Company data</button>}
+      {onRemove && <button type="button" className="agent-att__x" aria-label={`Remove ${a.name}`} onClick={onRemove}><X className="w-3 h-3" /></button>}
+    </span>
+  );
 }
 
 /** What the assistant asked, as text, so the conversation it sees next includes its own question. */
@@ -593,47 +620,58 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [pendingFiles, setPendingFiles] = useState<SheetFile[]>([]);
-  const [fileBusy, setFileBusy] = useState("");
+  const [uploading, setUploading] = useState<{ name: string; done: number; total: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  /** The files behind each attachment in this tab (for picture thumbnails and the import planner). */
+  const localFiles = useRef<Record<string, Picked[]>>({});
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  /** While files wait in the composer, their own next steps replace the general suggestions. */
+  const attaching = pendingFiles.length > 0 || !!uploading;
   const fileRef = useRef<HTMLInputElement>(null);
   const dirRef = useRef<HTMLInputElement>(null);
   const [attachMenu, setAttachMenu] = useState(false);
   const [picked, setPicked] = useState<Picked[] | null>(null);
-  useEffect(() => { dirRef.current?.setAttribute("webkitdirectory", ""); dirRef.current?.setAttribute("directory", ""); }, [isManager]);
+  useEffect(() => { dirRef.current?.setAttribute("webkitdirectory", ""); dirRef.current?.setAttribute("directory", ""); }, []);
   /**
-   * Whatever was attached: one spreadsheet goes to the chat for the AI to read and file; any other file,
-   * several files or folders go to Company data, where the AI sorts them into tables, files and folders.
+   * Anything attached (picked, dropped or pasted): files and whole folders are uploaded and come into
+   * the chat as one attachment. Bloomgard AI reads them and offers what to do: make a datasheet,
+   * keep them in Company data, summarise. Nothing is filed until someone confirms.
    */
-  const attachAny = (list: FileList | null) => {
-    const files = Array.from(list || []);
-    if (!files.length) return;
-    if (files.length === 1 && /\.(xlsx|xls|csv)$/i.test(files[0].name) && !(files[0] as any).webkitRelativePath) { attachSheet(files[0]); return; }
-    if (!isManager) {
-      setMsgs((all) => [...all, { id: uid(), role: "ai", text: "", error: "Only managers and admins can add files to Company data. You can attach one spreadsheet (Excel or CSV) for me to read." }]);
-      return;
-    }
-    const p = fromInput(list);
-    if (p.length) setPicked(p);
-  };
-  /** Read a spreadsheet in the browser and hand its rows to the server, ready for the AI to file. */
-  const attachSheet = async (f: File) => {
-    setFileBusy(f.name);
+  const attach = async (list: Picked[]) => {
+    if (!list.length) return;
+    if (uploading) { setMsgs((all) => [...all, { id: uid(), role: "ai", text: "", error: "Wait for the files being attached to finish first." }]); return; }
+    const name = nameOf(list);
+    setUploading({ name, done: 0, total: list.length });
     try {
-      const XLSX: any = await import("xlsx");
-      const wb = XLSX.read(await f.arrayBuffer(), { type: "array" });
-      const aoa: any[][] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, blankrows: false, defval: "" });
-      const head = aoa.findIndex((r) => r.some((c) => String(c).trim()));
-      if (head < 0) throw new Error("That file is empty.");
-      const columns = aoa[head].map((c) => String(c).trim());
-      const rows = aoa.slice(head + 1).map((r) => columns.map((_, i) => String(r[i] ?? "").trim())).filter((r) => r.some(Boolean));
-      const res = await agentFetch("/api/datasheets", { method: "POST", body: JSON.stringify({ action: "upload", name: f.name, columns, rows }) });
-      const out = await res.json();
-      if (!res.ok || out.error) throw new Error(out.error || "Could not read that file.");
-      setPendingFiles((x) => [...x, { upload_id: out.upload_id, name: out.name, columns: out.columns, rows: out.rows, preview: out.preview }]);
+      const a = await attachToChat(list, (done, total) => setUploading({ name, done, total }));
+      localFiles.current[a.upload_id] = list;
+      if (a.kind === "image") { try { const url = URL.createObjectURL(list[0].file); setThumbs((t) => ({ ...t, [a.upload_id]: url })); } catch { /* no thumbnail */ } }
+      setPendingFiles((x) => [...x, a]);
       inputRef.current?.focus();
     } catch (e: any) {
-      setMsgs((all) => [...all, { id: uid(), role: "ai", text: "", error: `Could not attach ${f.name}: ${e.message}` }]);
-    } finally { setFileBusy(""); if (fileRef.current) fileRef.current.value = ""; }
+      setMsgs((all) => [...all, { id: uid(), role: "ai", text: "", error: `Could not attach ${name}: ${e.message}` }]);
+    } finally { setUploading(null); }
   };
+  const attachAny = (list: FileList | null) => attach(fromInput(list));
+  const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types || []).includes("Files");
+  const dropHandlers = {
+    onDragEnter: (e: React.DragEvent) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth.current++; setDragging(true); },
+    onDragOver: (e: React.DragEvent) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = "copy"; },
+    onDragLeave: (e: React.DragEvent) => { if (!hasFiles(e)) return; dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false); },
+    onDrop: async (e: React.DragEvent) => {
+      if (!hasFiles(e)) return;
+      // dropped on the message box, the browser would type the file's path into it: attach instead
+      e.preventDefault(); dragDepth.current = 0; setDragging(false);
+      attach(await fromDrop(e.dataTransfer));
+    },
+  };
+  // a file dropped just outside the drop area must not open in the tab and lose the chat
+  useEffect(() => {
+    const stop = (e: DragEvent) => { if (Array.from(e.dataTransfer?.types || []).includes("Files")) e.preventDefault(); };
+    window.addEventListener("dragover", stop); window.addEventListener("drop", stop);
+    return () => { window.removeEventListener("dragover", stop); window.removeEventListener("drop", stop); };
+  }, []);
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [open, setOpen] = useState(false);
@@ -713,7 +751,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
 
   const send = useCallback(async (text: string) => {
     const files = pendingFiles;
-    const content = text.trim() || (files.length ? `Here ${files.length === 1 ? "is a spreadsheet" : "are some spreadsheets"}.` : "");
+    const content = text.trim() || (files.length ? (files.length === 1 ? `Here is ${files[0].kind === "folder" ? "a folder" : "a file"}: ${files[0].name}.` : `Here are ${files.length} attachments.`) : "");
     if (!content || busy) return;
     setInput(""); setBusy(true); setPendingFiles([]);
     const history = [...msgs, { id: uid(), role: "user" as const, text: content, ...(files.length ? { files } : {}) }];
@@ -852,8 +890,17 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
   };
 
   return (
-    <div className="agent-home relative flex flex-col">
+    <div className="agent-home relative flex flex-col" {...dropHandlers}>
       <div className="agent-aurora" aria-hidden />
+      {dragging && (
+        <div className="agent-dropzone" aria-hidden>
+          <div className="agent-dropzone__card">
+            <CloudUpload className="w-8 h-8" />
+            <b>Drop to attach</b>
+            <span>Files or whole folders. Bloomgard AI reads them{isManager ? " and can turn them into Company data" : ""}.</span>
+          </div>
+        </div>
+      )}
 
       {/* ---- header ---- */}
       <div className="relative flex items-center justify-end gap-3 mb-2 min-h-[20px]">{docsLink}</div>
@@ -975,7 +1022,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
           <div className="flex-1 pt-5 pb-4 space-y-6" aria-live="polite">
             {msgs.map((m) => m.role === "user" ? (
               <div key={m.id} className="flex flex-col items-end gap-1.5 agent-rise">
-                {m.files?.map((f) => <span key={f.upload_id} className="agent-file"><FileSpreadsheet className="w-3.5 h-3.5" aria-hidden />{f.name}<em>{f.rows} rows · {f.columns.length} columns</em></span>)}
+                {!!m.files?.length && <div className="agent-atts agent-atts--sent">{m.files.map((f) => <AttCard key={f.upload_id} a={f} thumb={thumbs[f.upload_id]} />)}</div>}
                 <div className="agent-user">{m.text}</div>
               </div>
             ) : (
@@ -1025,20 +1072,20 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
 
         {/* ---- dock: three chips, the command bar, and the drop-up of more questions ---- */}
         <div className="agent-dock">
-          <div className="flex items-center gap-2 mb-2.5">
-            {skills.length > 0 && (
+          <div className={`flex items-center gap-2 ${attaching && !hasChat ? "" : "mb-2.5"}`}>
+            {!attaching && skills.length > 0 && (
               <div className="flex flex-wrap gap-2" aria-label="Your skills">
                 {skills.slice(0, 4).map((k) => (
                   <button key={k.id} onClick={() => send(k.prompt)} disabled={busy} className="agent-chip agent-chip--skill" title={k.prompt}><Wand2 className="w-3.5 h-3.5" />{k.name}</button>
                 ))}
               </div>
             )}
-            <div className="flex flex-wrap gap-2" aria-label="Suggestions">
+            {!attaching && <div className="flex flex-wrap gap-2" aria-label="Suggestions">
               {topChips.map((c) => {
                 const Icon = CHIP_ICONS[c.icon] || Sparkles;
                 return <button key={c.label} onClick={() => (c.nav ? onNavigate(c.nav) : send(c.prompt))} disabled={busy} className={`agent-chip ${c.nav ? "agent-chip--todo" : ""}`}><Icon className="w-3.5 h-3.5" />{c.label}</button>;
               })}
-            </div>
+            </div>}
             {hasChat && (
               <button onClick={() => { abortRef.current?.abort(); setMsgs([]); localStorage.removeItem(storeKey); inputRef.current?.focus(); }} className="agent-btn ml-auto shrink-0" title="Start a new conversation">
                 <RotateCcw className="w-3.5 h-3.5" />New chat
@@ -1064,32 +1111,40 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
                 })}
               </div>
             )}
-            {(pendingFiles.length > 0 || fileBusy) && (
-              <div className="agent-files" aria-label="Attached files">
-                {pendingFiles.map((f) => (
-                  <span key={f.upload_id} className="agent-file"><FileSpreadsheet className="w-3.5 h-3.5" aria-hidden />{f.name}<em>{f.rows} rows</em>
-                    <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setPendingFiles((x) => x.filter((y) => y.upload_id !== f.upload_id))}><X className="w-3 h-3" /></button>
-                  </span>
-                ))}
-                {fileBusy && <span className="agent-file"><Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />Reading {fileBusy}…</span>}
+            {(pendingFiles.length > 0 || uploading) && (
+              <div className="agent-tray">
+                <div className="agent-atts" aria-label="Attached">
+                  {pendingFiles.map((f) => (
+                    <AttCard key={f.upload_id} a={f} thumb={thumbs[f.upload_id]}
+                      onSort={isManager && f.kind === "folder" && localFiles.current[f.upload_id] ? () => setPicked(localFiles.current[f.upload_id]) : undefined}
+                      onRemove={() => setPendingFiles((x) => x.filter((y) => y.upload_id !== f.upload_id))} />
+                  ))}
+                  {uploading && (
+                    <span className="agent-att agent-att--busy" role="status">
+                      <span className="agent-att__icon" aria-hidden><Loader2 className="w-4 h-4 animate-spin" /></span>
+                      <span className="agent-att__text"><b>{uploading.name}</b><small>{uploading.total > 1 ? `Uploading ${uploading.done} of ${uploading.total}…` : "Uploading…"}</small></span>
+                      {uploading.total > 1 && <i className="agent-att__bar" style={{ width: `${Math.round((uploading.done / uploading.total) * 100)}%` }} />}
+                    </span>
+                  )}
+                </div>
               </div>
             )}
             <div className="agent-input">
-              <input ref={fileRef} type="file" multiple={isManager} accept={isManager ? undefined : ".xlsx,.xls,.csv"} className="hidden" aria-label="Attach files" onChange={(e) => { attachAny(e.target.files); e.target.value = ""; }} />
-              {isManager && <input ref={dirRef} type="file" multiple className="hidden" aria-label="Attach folders" onChange={(e) => { attachAny(e.target.files); e.target.value = ""; }} />}
+              <input ref={fileRef} type="file" multiple className="hidden" aria-label="Attach files" onChange={(e) => { attachAny(e.target.files); e.target.value = ""; }} />
+              <input ref={dirRef} type="file" multiple className="hidden" aria-label="Attach folders" onChange={(e) => { attachAny(e.target.files); e.target.value = ""; }} />
               <div className="relative">
-                <button type="button" onClick={() => (isManager ? setAttachMenu((x) => !x) : fileRef.current?.click())} className="agent-icon-btn" aria-label="Attach" aria-expanded={isManager ? attachMenu : undefined}
-                  title={isManager ? "Attach files or folders" : "Attach a spreadsheet (Excel or CSV) for Bloomgard AI to read"}><Paperclip className="w-4 h-4" /></button>
+                <button type="button" onClick={() => setAttachMenu((x) => !x)} className="agent-icon-btn" aria-label="Attach" aria-expanded={attachMenu} title="Attach files or a folder (or drop them here)"><Paperclip className="w-4 h-4" /></button>
                 {attachMenu && (
                   <div className="agent-attach" role="menu" onMouseLeave={() => setAttachMenu(false)}>
-                    <button type="button" role="menuitem" onClick={() => { setAttachMenu(false); fileRef.current?.click(); }}><FileUp className="w-4 h-4" /><span><b>Files</b><small>Any type. One spreadsheet comes into the chat; anything else is filed in Company data.</small></span></button>
-                    <button type="button" role="menuitem" onClick={() => { setAttachMenu(false); dirRef.current?.click(); }}><FolderUp className="w-4 h-4" /><span><b>Folders</b><small>Bloomgard AI builds the tree in Company data and asks what it cannot place.</small></span></button>
+                    <button type="button" role="menuitem" onClick={() => { setAttachMenu(false); fileRef.current?.click(); }}><FileUp className="w-4 h-4" /><span><b>Files</b><small>Any type: spreadsheets, PDFs, Word, pictures. Bloomgard AI reads them.</small></span></button>
+                    <button type="button" role="menuitem" onClick={() => { setAttachMenu(false); dirRef.current?.click(); }}><FolderUp className="w-4 h-4" /><span><b>Folder</b><small>{isManager ? "Every file inside, read together. Turn them into Company data from here." : "Every file inside, read together."}</small></span></button>
                   </div>
                 )}
               </div>
               <textarea
                 ref={inputRef} value={input} rows={1} autoFocus
                 onClick={() => setOpen(true)} onBlur={() => setOpen(false)}
+                onPaste={(e) => { const fl = e.clipboardData?.files; if (fl && fl.length) { e.preventDefault(); attachAny(fl); } }}
                 onChange={(e) => { setInput(e.target.value); setOpen(true); setActive(-1); e.target.style.height = "auto"; e.target.style.height = Math.min(e.target.scrollHeight, 140) + "px"; }}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") { setOpen(false); return; }
@@ -1104,7 +1159,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
                     if (showList && active >= 0 && input.trim()) pick(suggestions[active]); else { setOpen(false); send(input); }
                   }
                 }}
-                placeholder="Ask anything, or tell me what to do…"
+                placeholder={pendingFiles.length ? "Say what to do with it, or just send it…" : "Ask anything, or drop files and folders here…"}
                 aria-label="Message Bloomgard AI"
               />
               {voiceSupported && (
@@ -1118,7 +1173,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
               )}
             </div>
             <p className="agent-hint" aria-hidden>
-              <span>Enter to send</span><span>Shift + Enter for a new line</span><span>⌘K to focus</span><span>Changes always wait for your OK</span>
+              <span>Enter to send</span><span>Drop files or folders to attach</span><span>⌘K to focus</span><span>Changes always wait for your OK</span>
             </p>
           </form>
         </div>
