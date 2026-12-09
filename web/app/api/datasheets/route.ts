@@ -1,4 +1,19 @@
 import { withCtx } from '@/lib/platform/route';
+import { db, mayReadCompany, mayWriteCompany, NO_COMPANY_READ, type AgentCtx } from '@/lib/agent/core';
+
+/**
+ * Someone an admin kept out of company data still fills in quotes: they get only the tables the
+ * quote form reads (the Products catalogue, tables with a column linked to a quote field, and any a
+ * field names as its source), never the rest.
+ */
+async function formTabs(ctx: AgentCtx, sheets: Awaited<ReturnType<typeof listSheets>>) {
+  const { data } = await db.from('tenant_schemas').select('schema_config').eq('tenant_id', ctx.tenantId).maybeSingle();
+  const fields = (Array.isArray(data?.schema_config) ? data!.schema_config : []).flatMap((s: any) => (Array.isArray(s?.fields) ? s.fields : []));
+  const named = new Set(fields.map((f: any) => String(f?.source || '').split(':')[0]).filter(Boolean));
+  const fieldNames = new Set(fields.map((f: any) => f?.name).filter(Boolean));
+  return new Set(sheets.filter((s: any) => s.tab_type === 'manual' || named.has(s.tab_type)
+    || Object.values(s.links || {}).some((f: any) => fieldNames.has(f))).map((s: any) => s.tab_type));
+}
 import { createSheet, deleteSheet, findSheet, importRows, listSheets, saveTable, saveUpload, sheetRows, updateSheet } from '@/lib/datasheets';
 
 /**
@@ -10,9 +25,12 @@ import { createSheet, deleteSheet, findSheet, importRows, listSheets, saveTable,
 export const GET = withCtx(async (ctx, req) => {
   const q = new URL(req.url).searchParams;
   const name = q.get('sheet');
-  if (!name) return { sheets: await listSheets(ctx.tenantId), can_edit: ctx.isManager };
+  const all = await listSheets(ctx.tenantId);
+  const allowed = mayReadCompany(ctx) ? null : await formTabs(ctx, all);
+  if (!name) return { sheets: allowed ? all.filter((s: any) => allowed.has(s.tab_type)) : all, can_edit: mayWriteCompany(ctx), can_read: !allowed };
   const sheet = await findSheet(ctx.tenantId, name);
   if (!sheet) throw new Error('No such datasheet.');
+  if (allowed && !allowed.has(sheet.tab_type)) throw new Error(NO_COMPANY_READ);
   return { sheet, ...(await sheetRows(ctx.tenantId, sheet.tab_type, { query: q.get('q') || '', limit: Number(q.get('limit')) || 200 })) };
 });
 

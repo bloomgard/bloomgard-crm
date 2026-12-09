@@ -91,8 +91,9 @@ test.describe.serial('Log modules', () => {
     await addRow.getByRole('button', { name: /Add to Stage Log/ }).click();
     await expect(log.locator('tbody tr')).toHaveCount(1);
     await expect.poll(async () => (await admin().from('quotations').select('status').eq('id', q.id).single()).data!.status).toBe('Approved');
-    const { data: hist } = await admin().from('status_logs').select('old_status, new_status').eq('quotation_id', q.id);
-    expect(hist).toContainEqual({ old_status: 'Inquiry', new_status: 'Approved' });
+    // the history row is written just after the status: wait for it rather than read once
+    await expect.poll(async () => (await admin().from('status_logs').select('old_status, new_status').eq('quotation_id', q.id)).data || [])
+      .toContainEqual({ old_status: 'Inquiry', new_status: 'Approved' });
   });
 
   test('the built-in Status Log is always there, shows the history and takes a note of its own', async ({ page }) => {

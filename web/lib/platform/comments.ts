@@ -1,4 +1,4 @@
-import { db, type AgentCtx } from '@/lib/agent/core';
+import { db, type AgentCtx, seesAllQuotes } from '@/lib/agent/core';
 import { createRec, listRecs, teamMembers } from './store';
 import { notify } from './notify';
 import type { CommentData, Rec } from './types';
@@ -78,7 +78,7 @@ export async function quoteForCtx(ctx: AgentCtx, quoteId: string) {
   const { data } = await db.from('quotations').select('id, qn_number, created_by_email, status, tenant_id')
     .eq('id', quoteId).eq('tenant_id', ctx.tenantId).maybeSingle();
   if (!data) return null;
-  if (!ctx.isManager && String(data.created_by_email || '').toLowerCase() !== String(ctx.email).toLowerCase()) return null;
+  if (!seesAllQuotes(ctx) && String(data.created_by_email || '').toLowerCase() !== String(ctx.email).toLowerCase()) return null;
   return data as { id: string; qn_number: string | null; created_by_email: string | null; status: string | null; tenant_id: string };
 }
 

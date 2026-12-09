@@ -176,6 +176,7 @@ export default function ClientDashboard() {
   const [user, setUser] = useState(null);
   const [tenantId, setTenantId] = useState(null);
   const [companyName, setCompanyName] = useState("");
+  const [companyDraft, setCompanyDraft] = useState<string | null>(null);   // an admin's edit of the workspace name
   const [aiEnabled, setAiEnabled] = useState(true);
   const [blueprint, setBlueprint] = useState([]);
   const [agents, setAgents] = useState([]);
@@ -413,17 +414,13 @@ export default function ClientDashboard() {
     let targetEmail = quote.client_email || quote.clients?.email || quote.custom_metadata?.client_email || quote.custom_metadata?.['Client Information']?.email;
 
     if (!targetEmail) {
-      // Fallback: Check if we have received any inbound emails for this quote
-      const { data: inboundEmails } = await supabase
-        .from('inbound_emails')
-        .select('sender_email')
-        .ilike('subject', `%${quote.qn_number}%`)
-        .order('created_at', { ascending: false })
-        .limit(1);
-
-      if (inboundEmails && inboundEmails.length > 0) {
-        targetEmail = inboundEmails[0].sender_email;
-      }
+      // Fallback: who last wrote about this quote, from the mail you are allowed to see (the server checks)
+      try {
+        const r = await fetch(`/api/mail?folder=inbox&q=${encodeURIComponent(quote.qn_number || '')}`);
+        const j = await r.json();
+        const from = String(j?.threads?.[0]?.party || '');
+        targetEmail = from.match(/[^\s<>"']+@[^\s<>"']+/)?.[0] || targetEmail;
+      } catch { /* no mail about it */ }
     }
 
     if (!targetEmail) {
@@ -557,6 +554,14 @@ export default function ClientDashboard() {
       const { error } = await supabase.from('profiles').update(profileForm).eq('id', user.id);
       if (error) throw error;
       setUser({ ...user, ...profileForm });
+      // an admin renames the workspace from here (server checks the role)
+      const newName = String(companyDraft ?? '').replace(/\s+/g, ' ').trim();
+      if (user?.role?.toLowerCase() === 'admin' && companyDraft !== null && newName !== companyName) {
+        const r = await fetch('/api/workspace', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ company_name: newName }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || 'Could not rename the workspace.');
+        setCompanyName(j.company_name); setCompanyDraft(null);
+      }
       alert("Profile updated successfully!");
     } catch (e: any) {
       alert("Failed to save: " + e.message);
@@ -798,9 +803,12 @@ export default function ClientDashboard() {
   }, [currentView]);
 
   const isManager = user?.role?.toLowerCase() === 'manager' || user?.role?.toLowerCase() === 'admin';
-  const visibleRecords = (isManager ? records : records.filter(r => r.created_by_email === user?.email)).filter(r => currentView === 'leadgen' ? r.status === 'Lead' : r.status !== 'Lead');
+  // what an admin lets this agent see (Settings → User Access); managers and admins see everything
+  const myAccess = isManager ? { quotes: 'edit_all', company: 'write' } : { quotes: user?.access?.quotes || 'own', company: user?.access?.company || 'read' };
+  const seesAllQuotes = isManager || myAccess.quotes !== 'own';
+  const visibleRecords = (seesAllQuotes ? records : records.filter(r => r.created_by_email === user?.email)).filter(r => currentView === 'leadgen' ? r.status === 'Lead' : r.status !== 'Lead');
   const docsRecords = visibleRecords.filter(r => r.status === 'Approved' || r.custom_metadata?.has_pdf_generated === true);
-  const visibleEmailThreads = isManager ? emailThreads : emailThreads.filter(t => t.quotations?.created_by_email === user?.email || t.agent_id === user?.id);
+  const visibleEmailThreads = seesAllQuotes ? emailThreads : emailThreads.filter(t => t.quotations?.created_by_email === user?.email || t.agent_id === user?.id);
 
   // DERIVED STATE: AI Alerts Triage
   const pendingAlerts = visibleRecords.filter(r => {
@@ -1403,11 +1411,25 @@ export default function ClientDashboard() {
 
   const handleRoleChange = async (userId, newRole) => {
     try {
-      const { error } = await supabase.from('profiles').update({ role: newRole }).eq('id', userId);
-      if (error) throw error;
+      // checked on the server: the database refuses role changes from the browser
+      const res = await fetch('/api/team/members', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: userId, role: newRole }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error || 'Could not change the role.');
       setTenantUsers(tenantUsers.map(u => u.id === userId ? { ...u, role: newRole } : u));
     } catch (err) {
       alert("Error changing role: " + err.message);
+    }
+  };
+
+  // an admin decides what one agent may see; checked again on the server and in the database
+  const handleAccessChange = async (userId, patch) => {
+    try {
+      const res = await fetch('/api/team/members', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: userId, access: patch }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error || 'Could not change it.');
+      setTenantUsers(tenantUsers.map(u => u.id === userId ? { ...u, access: out.access } : u));
+    } catch (err) {
+      alert(err.message);
     }
   };
 
@@ -2661,7 +2683,7 @@ Command: ${dashCommand}`;
               <nav className="set-list mb-8" aria-label="Settings">
                 {[
                   { key: 'profile', icon: ClipboardList, title: 'Your Profile', desc: 'Your name, title and contact details, used by the AI to sign emails as you.', managerOnly: false },
-                  { key: 'master-data', icon: Database, title: 'Company data', desc: isManager ? 'Your catalogue, tables and files in folders, and what Bloomgard AI has learned. Upload whole folders and the AI connects them.' : 'Your company’s catalogue, tables and files (read only), and Bloomgard AI’s questions for you.', managerOnly: false },
+                  ...(myAccess.company === 'none' ? [] : [{ key: 'master-data', icon: Database, title: 'Company data', desc: myAccess.company === 'write' ? 'Your catalogue, tables and files in folders, and what Bloomgard AI has learned. Upload whole folders and the AI connects them.' : 'Your company’s catalogue, tables and files (read only), and Bloomgard AI’s questions for you.', managerOnly: false }]),
                   { key: 'users', icon: Users, title: 'User Access', desc: 'Add agents, managers and admins, and reset their passwords.', managerOnly: true },
                   { key: 'blueprint', icon: Wrench, title: 'Field Configurator', desc: 'Design the quote form: modules, fields and log modules.', managerOnly: true },
                   { key: 'email', icon: Mail, title: 'Email Settings', desc: 'Connect your company domain and set where client replies arrive.', managerOnly: false },
@@ -2695,7 +2717,7 @@ Command: ${dashCommand}`;
               </nav>
             )}
 
-            {settingsSubView === 'master-data' && tenantId && (
+            {settingsSubView === 'master-data' && tenantId && myAccess.company !== 'none' && (
               <CompanyData tenantId={tenantId} schemaFields={blueprint.flatMap(section => section.fields.map(f => f.name))} />
             )}
 
@@ -2717,7 +2739,7 @@ Command: ${dashCommand}`;
                     <label className="ua-field"><span>Password <em>(optional)</em></span><input type="text" value={onboardPassword} onChange={e => setOnboardPassword(e.target.value)} autoComplete="new-password" /></label>
                     <button onClick={handleCreateUser} className="agent-btn agent-btn--primary h-[38px]">Add user</button>
                   </div>
-                  <p className="text-[11px] text-gray-500 mt-2"><b>Agent</b>: own quotes. <b>Manager</b>: every quote, catalogue, users, AI settings. <b>Admin</b>: everything, including other admins.</p>
+                  <p className="text-[11px] text-gray-500 mt-2"><b>Agent</b>: own quotes, and company data to read, unless an admin allows more or less below. <b>Manager</b>: every quote, catalogue, users, AI settings. <b>Admin</b>: everything, including other admins and what each agent may see.</p>
                   {userSecret && (
                     <div className="agent-secret">
                       <span className="agent-label">{userSecret.kind === 'new' ? 'New user' : 'New password'}</span>
@@ -2734,7 +2756,7 @@ Command: ${dashCommand}`;
                   <div className="flex items-baseline gap-3 mb-2"><h3 className="text-base font-semibold text-gray-900">People</h3><span className="agent-label">{tenantUsers.length}</span></div>
                   <div className="overflow-x-auto">
                     <table className="ed-table ua-table">
-                      <thead><tr><th>Person</th><th>Role</th><th>Forwarding address</th><th /></tr></thead>
+                      <thead><tr><th>Person</th><th>Role</th><th>May see</th><th>Forwarding address</th><th /></tr></thead>
                       <tbody>
                         {tenantUsers.map(u => (
                           <tr key={u.id}>
@@ -2747,12 +2769,31 @@ Command: ${dashCommand}`;
                                 </select>
                               )}
                             </td>
+                            <td data-testid={`access-${u.email}`}>
+                              {String(u.role).toLowerCase() !== 'agent' ? <span className="text-[11px] text-gray-500">Everything</span>
+                                : user?.role?.toLowerCase() === 'admin' ? (
+                                  <div className="flex flex-col gap-1">
+                                    <select value={u.access?.quotes || 'own'} onChange={e => handleAccessChange(u.id, { quotes: e.target.value })} className="ed-input !py-1 text-xs" aria-label={`Quotes ${u.email} may see`}>
+                                      <option value="own">Quotes: own only</option>
+                                      <option value="view_all">Quotes: see all</option>
+                                      <option value="edit_all">Quotes: see and edit all</option>
+                                    </select>
+                                    <select value={u.access?.company || 'read'} onChange={e => handleAccessChange(u.id, { company: e.target.value })} className="ed-input !py-1 text-xs" aria-label={`Company data ${u.email} may see`}>
+                                      <option value="none">Company data: none</option>
+                                      <option value="read">Company data: read</option>
+                                      <option value="write">Company data: read and edit</option>
+                                    </select>
+                                  </div>
+                                ) : <span className="text-[11px] text-gray-500">{({ own: 'Own quotes', view_all: 'All quotes (read)', edit_all: 'All quotes' } as any)[u.access?.quotes || 'own']} · {({ none: 'no company data', read: 'company data (read)', write: 'company data' } as any)[u.access?.company || 'read']}</span>}
+                            </td>
                             <td>{u.inbound_email ? <code className="text-[11px]">{u.inbound_email}</code> : <span className="text-[11px] text-gray-400">uses the workspace address</span>}</td>
                             <td className="text-right whitespace-nowrap">
                               {u.id !== user?.id && <button onClick={() => handleResetPassword(u.id)} className="agent-btn mr-2">Reset password</button>}
                               {u.id !== user?.id && <button onClick={async () => {
-                                if (confirm(`Remove ${u.email} from this workspace?`)) {
-                                  await supabase.rpc('decommission_employee', { target_email: u.email });
+                                if (confirm(`Remove ${u.email} from this workspace? They can no longer sign in. Their quotes and emails stay.`)) {
+                                  const res = await fetch('/api/team/members', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: u.id }) });
+                                  const out = await res.json().catch(() => ({}));
+                                  if (!res.ok) alert(out.error || 'Could not remove them.');
                                   reloadUsers();
                                 }
                               }} className="agent-btn">Remove</button>}
@@ -2820,8 +2861,19 @@ Command: ${dashCommand}`;
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Company Name</label>
-                      <input type="text" readOnly value={companyName || ''} aria-label="Company name" className="w-full bg-gray-100 border border-gray-200 px-4 py-3 rounded-xl text-sm font-medium outline-none cursor-not-allowed text-gray-500" />
-                      <p className="text-[10px] text-gray-400 ml-1">Set by your workspace admin.</p>
+                      {user?.role?.toLowerCase() === 'admin' ? (
+                        <>
+                          <input type="text" value={companyDraft ?? companyName ?? ''} aria-label="Company name"
+                            onChange={e => setCompanyDraft(e.target.value)}
+                            className="w-full bg-gray-50 border border-gray-200 px-4 py-3 rounded-xl text-sm font-medium outline-none focus:border-indigo-400" />
+                          <p className="text-[10px] text-gray-400 ml-1">The workspace's name, for everyone in it. Only admins can change it.</p>
+                        </>
+                      ) : (
+                        <>
+                          <input type="text" readOnly value={companyName || ''} aria-label="Company name" className="w-full bg-gray-100 border border-gray-200 px-4 py-3 rounded-xl text-sm font-medium outline-none cursor-not-allowed text-gray-500" />
+                          <p className="text-[10px] text-gray-400 ml-1">Set by your workspace admin.</p>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -2865,71 +2917,52 @@ Command: ${dashCommand}`;
                   </div>
                 </div>
 
-                {!userRoutingSlug && !personalRoutingOpen ? (
+                {!user?.inbound_email ? (
                   <div className="mt-4 flex flex-wrap items-center gap-3">
                     <p className="text-xs text-gray-600">
                       You're on the shared address{workspaceInbound && <> <code className="text-[11px]">{workspaceInbound}</code></>}. Set up your own address so the mail you forward stays private to you.
                     </p>
                     <button
-                      onClick={() => {
-                        setUserRoutingSlug(String(user?.email || '').split('@')[0].toLowerCase().replace(/[^a-z0-9-]/g, '') || '');
-                        setPersonalRoutingOpen(true);
+                      onClick={async () => {
+                        if (!user?.id) return;
+                        setIsSavingSettings(true);
+                        // made on the server: email name.profile name.workspace name.5 digits, unique everywhere
+                        const r = await fetch('/api/forwarding-address', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                        const j = await r.json().catch(() => ({}));
+                        setIsSavingSettings(false);
+                        if (!r.ok || !j.address) { alert("Could not make your address: " + (j.error || r.status)); return; }
+                        setUser({ ...user, inbound_email: j.address });
+                        setUserRoutingSlug(String(j.address).split('@')[0]);
                       }}
+                      disabled={isSavingSettings}
                       className="agent-btn h-[38px]"
-                    >Give me my own address</button>
+                    >{isSavingSettings ? "Making it…" : "Give me my own address"}</button>
                   </div>
                 ) : (
                   <>
                     <div className="mt-4 flex flex-wrap items-end gap-3">
                       <label className="ua-field" style={{ flex: '1 1 20rem' }}>
                         <span>Your address</span>
-                        <span className="ed-input flex items-center !py-0">
-                          <input type="text" value={userRoutingSlug} aria-label="Your forwarding address"
-                            onChange={e => setUserRoutingSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-                            className="flex-1 min-w-0 py-2 bg-transparent outline-none font-mono text-[var(--neelam)]" />
-                          <span className="text-sm text-gray-500 font-mono shrink-0">@inbound.bloomgard.co</span>
-                        </span>
+                        <span className="ed-input flex items-center font-mono text-sm text-[var(--neelam)] break-all" data-testid="personal-address">{user.inbound_email}</span>
                       </label>
+                      <button onClick={() => { navigator.clipboard.writeText(user.inbound_email); alert("Copied!"); }} className="agent-btn h-[38px]">Copy</button>
                       <button
                         onClick={async () => {
-                          if (!user?.id) return;
-                          setIsSavingSettings(true);
-                          // an empty box means "use the workspace address", never "@inbound.bloomgard.co"
-                          const slug = String(userRoutingSlug || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
-                          const newInbound = slug ? `${slug}@inbound.bloomgard.co` : null;
-                          const { error } = await supabase.from('profiles').update({ inbound_email: newInbound }).eq('id', user.id);
-                          setIsSavingSettings(false);
-                          if (error) alert("Failed to save: " + error.message);
-                          else {
-                            setUser({ ...user, inbound_email: newInbound });
-                            setPersonalRoutingOpen(false);
-                            alert(newInbound ? `Mail sent to ${newInbound} is now yours alone.` : "You're back on the shared workspace address.");
-                          }
-                        }}
-                        disabled={isSavingSettings || !userRoutingSlug}
-                        className="agent-btn agent-btn--primary h-[38px]"
-                      >
-                        {isSavingSettings ? "Saving…" : "Save my address"}
-                      </button>
-                      {userRoutingSlug && (
-                        <button onClick={() => { navigator.clipboard.writeText(`${userRoutingSlug}@inbound.bloomgard.co`); alert("Copied!"); }} className="agent-btn h-[38px]">Copy</button>
-                      )}
-                      <button
-                        onClick={async () => {
-                          if (!user?.inbound_email) { setUserRoutingSlug(""); setPersonalRoutingOpen(false); return; }
                           if (!confirm(`Remove ${user.inbound_email}? Mail sent to it will be refused. Mail forwarded to the shared workspace address instead can be seen by the team until someone answers it.`)) return;
                           setIsSavingSettings(true);
-                          const { error } = await supabase.from('profiles').update({ inbound_email: null }).eq('id', user.id);
+                          const r = await fetch('/api/forwarding-address', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+                          const j = await r.json().catch(() => ({}));
                           setIsSavingSettings(false);
-                          if (error) alert("Failed to save: " + error.message);
+                          if (!r.ok) alert("Failed to remove: " + (j.error || r.status));
                           else { setUser({ ...user, inbound_email: null }); setUserRoutingSlug(""); setPersonalRoutingOpen(false); }
                         }}
                         disabled={isSavingSettings}
                         className="agent-btn h-[38px]"
-                      >{user?.inbound_email ? "Remove" : "Cancel"}</button>
+                      >Remove</button>
                     </div>
                     <p className="text-[11px] text-gray-500 mt-3">
                       You sign in as <b>{user?.email}</b>. Forward client mail here from your own inbox the same way as above. Only you see what arrives here.
+                      Your address is made from your email, your name and the workspace name, with a number so nobody else has it; it can't be edited.
                     </p>
                   </>
                 )}

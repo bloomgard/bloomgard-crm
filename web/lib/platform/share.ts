@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { db, AgentCtx, metaPlan, quoteValue, clientName } from '@/lib/agent/core';
+import { db, AgentCtx, metaPlan, quoteValue, clientName, mayEditQuote } from '@/lib/agent/core';
 import { mirrorStatusIntoMetadata } from '@/lib/statusLog';
 import { createRec, deleteRec, listRecs, updateRec } from './store';
 import { notify } from './notify';
@@ -32,7 +32,7 @@ export async function createShareLink(ctx: AgentCtx, quoteId: string) {
   let q: any = db.from('quotations').select('id, qn_number, created_by_email').eq('tenant_id', ctx.tenantId).eq('id', quoteId);
   const { data: quote } = await q.maybeSingle();
   if (!quote) throw new Error('No such quote in this workspace.');
-  if (!ctx.isManager && String(quote.created_by_email || '').toLowerCase() !== ctx.email.toLowerCase()) throw new Error('Only the quote owner or a manager can share it.');
+  if (!mayEditQuote(ctx, quote)) throw new Error('Only someone who may change this quote can share it.');
   const old = await listRecs<ShareData>(ctx.tenantId, 'share', { match: { quote_id: quoteId }, limit: 20 });
   for (const r of old) await deleteRec(ctx.tenantId, 'share', r.id);
   const token = crypto.randomBytes(24).toString('base64url');

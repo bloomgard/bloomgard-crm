@@ -148,7 +148,7 @@ test.describe.serial('Bloomgard AI agent', () => {
     const out = await ask(request, token, 'Which of my quotes has the highest value? Give its quote number and amount in one line.');
     expect(out.error).toBeUndefined();
     const { data } = await admin().from('quotations').select('qn_number, custom_metadata').eq('tenant_id', actor.tenantId).neq('status', 'Lead');
-    const { quoteValue } = await import('../../lib/agent/core');
+    const { quoteValue } = await import('../../lib/quoteValue');
     const top = (data || []).map((q: any) => ({ qn: q.qn_number, v: quoteValue(q) })).sort((x, y) => y.v - x.v)[0];
     expect(out.message).toContain(top.qn);
     expect(out.message).not.toMatch(/no (recorded )?value/i);

@@ -13,9 +13,42 @@ export type AgentCtx = {
   tenantId: string;
   role: string;
   isManager: boolean;
+  /** what this person may see: managers and admins everything; an agent what an admin allowed */
+  access: Access;
   profile: any;
   tenant: any;
 };
+
+/*
+ * What an agent may see and change, set per agent by an admin (Settings → User Access, stored in
+ * profiles.access). Quotes: their own, all to read, or all to change; the database enforces the same
+ * rule (security/agent-access.sql). Company data: none (only what the quote form needs), read, or
+ * change. Managers and admins always have everything.
+ */
+export type QuoteScope = 'own' | 'view_all' | 'edit_all';
+export type CompanyScope = 'none' | 'read' | 'write';
+export type Access = { quotes: QuoteScope; company: CompanyScope };
+export const FULL_ACCESS: Access = { quotes: 'edit_all', company: 'write' };
+export const DEFAULT_AGENT_ACCESS: Access = { quotes: 'own', company: 'read' };
+export const STAFF_ROLES = ['agent', 'manager', 'admin', 'super_admin'];
+
+export function accessOf(role: string, stored: any): Access {
+  if (['manager', 'admin', 'super_admin'].includes(String(role).toLowerCase())) return FULL_ACCESS;
+  const q = stored?.quotes, c = stored?.company;
+  return {
+    quotes: q === 'view_all' || q === 'edit_all' ? q : 'own',
+    company: c === 'none' || c === 'write' ? c : 'read',
+  };
+}
+/** Sees every quote in the workspace (else only their own). */
+export const seesAllQuotes = (ctx: Pick<AgentCtx, 'isManager' | 'access'>) => ctx.isManager || ctx.access?.quotes !== 'own';
+/** May change this quote: their own, or any when allowed. */
+export const mayEditQuote = (ctx: Pick<AgentCtx, 'isManager' | 'access' | 'email'>, q: { created_by_email?: string | null } | null | undefined) =>
+  !!q && (ctx.isManager || ctx.access?.quotes === 'edit_all' || String(q.created_by_email || '').toLowerCase() === String(ctx.email || '').toLowerCase());
+export const mayReadCompany = (ctx: Pick<AgentCtx, 'isManager' | 'access'>) => ctx.isManager || ctx.access?.company !== 'none';
+export const mayWriteCompany = (ctx: Pick<AgentCtx, 'isManager' | 'access'>) => ctx.isManager || ctx.access?.company === 'write';
+export const NO_COMPANY_WRITE = 'You are not allowed to change company data. An admin can allow it in Settings → User Access.';
+export const NO_COMPANY_READ = 'You are not allowed to open company data. An admin can allow it in Settings → User Access.';
 
 /** Resolve the caller from their Supabase access token. Never trust ids sent in the body. */
 export async function authenticate(request: Request): Promise<AgentCtx | null> {
@@ -31,12 +64,14 @@ export async function authenticate(request: Request): Promise<AgentCtx | null> {
   if (!tenant) return null;
   delete profile.tenant;
   const role = String(profile.role || '').toLowerCase();
+  if (!STAFF_ROLES.includes(role)) return null;   // removed people and anyone else without a seat
   return {
     userId: auth.user.id,
     email: auth.user.email || profile.email || '',
     tenantId: profile.tenant_id,
     role,
     isManager: role === 'manager' || role === 'admin',
+    access: accessOf(role, profile.access),
     profile,
     tenant,
   };
@@ -45,24 +80,8 @@ export async function authenticate(request: Request): Promise<AgentCtx | null> {
 const MONEY_KEYS = ['subtotal', 'total', 'grandtotal', 'amount'];
 const norm = (s: string) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/** The headline amount of a quote: a subtotal/total field in its form data, else the sum of its line items. */
-export function quoteValue(q: any): number {
-  const dfs = (o: any): number => {
-    if (!o || typeof o !== 'object') return 0;
-    if (Array.isArray(o)) { for (const x of o) { const v = dfs(x); if (v) return v; } return 0; }
-    for (const [k, v] of Object.entries(o)) {
-      if (MONEY_KEYS.includes(norm(k))) {
-        const n = parseFloat(String(v).replace(/[^0-9.]/g, ''));
-        if (n > 0) return n;
-      }
-    }
-    for (const v of Object.values(o)) { const r = dfs(v); if (r) return r; }
-    return 0;
-  };
-  const fromMeta = dfs(q.custom_metadata);
-  if (fromMeta) return fromMeta;
-  return (q.quotation_items || []).reduce((s: number, i: any) => s + Number(i.quantity || 0) * Number(i.item_rate || 0), 0);
-}
+import { quoteValue } from '@/lib/quoteValue';
+export { quoteValue };
 
 export const clientName = (q: any) =>
   q.clients?.company_name || q.custom_metadata?.['Client Information']?.client_name || '';
@@ -129,7 +148,7 @@ export async function visibleQuotes(ctx: AgentCtx, limit = 1000, lean = false) {
     : ['id, qn_number, status, date, created_at, created_by_email, last_contact_date, follow_up_due_date, client_id, custom_fields, clients(company_name, email_id, contact_person), quotation_items(item_code, item_name, quantity, uom, item_rate)',
        'ac:custom_metadata->agent_conversations', ...plan.sections.map((t, i) => `s${i}:custom_metadata->"${safeKey(t)}"`)].join(', ');
   let query = db.from('quotations').select(select).eq('tenant_id', ctx.tenantId).order('created_at', { ascending: false }).limit(limit);
-  if (!ctx.isManager) query = query.eq('created_by_email', ctx.email);
+  if (!seesAllQuotes(ctx)) query = query.eq('created_by_email', ctx.email);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
   // rebuild a slim custom_metadata so quoteValue / clientName work the same on every shape

@@ -1,4 +1,4 @@
-import { db, AgentCtx, buildOverview, visibleQuotes, quoteCard, quoteValue, clientName, temperature, daysSince, metaPlan } from './core';
+import { db, AgentCtx, buildOverview, visibleQuotes, quoteCard, quoteValue, clientName, temperature, daysSince, metaPlan, seesAllQuotes, mayEditQuote, mayReadCompany, mayWriteCompany, NO_COMPANY_READ, NO_COMPANY_WRITE } from './core';
 import { likeExact } from '@/lib/sql';
 import { TAGS, tagOf, toTag } from '@/lib/tags';
 import { sendEmail } from '@/lib/email';
@@ -172,7 +172,7 @@ export const TOOLS = [
   }, ['email', 'role']),
   fn('update_settings', 'Prepare a settings change. scope "profile" edits the caller\'s own profile/forwarding address; scope "ai" edits workspace AI behaviour (managers/admins). The user must confirm.', {
     scope: { type: 'string', enum: ['profile', 'ai'] },
-    changes: { type: 'object', description: 'profile: full_name, job_title, phone, signature, inbound_email. ai: tone (Professional|Casual|Friendly|Aggressive), englishLevel (Native|Simple / Basic|Corporate Jargon), desperation (Low (Confident)|Medium (Eager)|High (Need the deal)), instructions.' },
+    changes: { type: 'object', description: 'profile: full_name, job_title, phone, signature, inbound_email (only "new", to make one when they have none: Bloomgard makes the address, it cannot be chosen). ai: tone (Professional|Casual|Friendly|Aggressive), englishLevel (Native|Simple / Basic|Corporate Jargon), desperation (Low (Confident)|Medium (Eager)|High (Need the deal)), instructions.' },
   }, ['scope', 'changes']),
 
   /* ---- the builder: the AI shapes the workspace itself, in a sandbox ---- */
@@ -256,6 +256,13 @@ async function emitEvent(ev: import('@/lib/platform/types').PlatformEvent) {
   try { const { emit } = await import('@/lib/platform/events'); await emit(ev); } catch { /* best effort */ }
 }
 const strip = (html: string) => String(html || '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+/** A quote this person may change: their own, or any when an admin allowed it. */
+async function findQuoteToChange(ctx: AgentCtx, qn: string) {
+  const q = await findQuote(ctx, qn);
+  if (q && !mayEditQuote(ctx, q)) throw new Error(`You can see ${q.qn_number} but not change it: it is ${q.created_by_email || 'someone else'}'s. An admin can allow changing all quotes in Settings → User Access.`);
+  return q;
+}
 
 async function findQuote(ctx: AgentCtx, qn: string) {
   const want = String(qn || '').trim().toLowerCase();
@@ -394,14 +401,16 @@ async function runQuery(ctx: AgentCtx, a: any) {
   else if (spec.scope === 'self') q = q.eq('id', ctx.tenantId);
   else if (spec.scope === 'quote') {
     let own = db.from('quotations').select('id').eq('tenant_id', ctx.tenantId).limit(5000);
-    if (!ctx.isManager) own = own.eq('created_by_email', ctx.email);
+    if (!seesAllQuotes(ctx)) own = own.eq('created_by_email', ctx.email);
     const { data } = await own;
     q = q.in('quotation_id', (data || []).map((r: any) => r.id));
   } else if (spec.scope === 'entry') {
     const { data } = await db.from('master_data_entries').select('id').eq('tenant_id', ctx.tenantId);
     q = q.in('entry_id', (data || []).map((r: any) => r.id));
   }
-  if (a.table === 'quotations' && !ctx.isManager) q = q.eq('created_by_email', ctx.email);
+  if (a.table === 'quotations' && !seesAllQuotes(ctx)) q = q.eq('created_by_email', ctx.email);
+  // the catalogue is company data: not for someone an admin has kept out of it
+  if ((a.table === 'master_data_entries' || a.table === 'master_data_values') && !mayReadCompany(ctx)) throw new Error(NO_COMPANY_READ);
 
   for (const f of a.filters || []) {
     const col = String(f.column).replace(/[^a-zA-Z0-9_]/g, '');
@@ -466,6 +475,7 @@ async function chartData(ctx: AgentCtx, metric: string, dimension: string) {
 export type ToolOutput = { result: any; blocks?: any[]; pending?: any };
 
 export async function runTool(name: string, a: any, ctx: AgentCtx): Promise<ToolOutput> {
+  if (COMPANY_READ_TOOLS.has(name) && !mayReadCompany(ctx)) return { result: { error: NO_COMPANY_READ } };
   switch (name) {
     case 'get_overview': {
       const o = await buildOverview(ctx);
@@ -891,6 +901,12 @@ export function applyFormOps(modules: any[], ops: any[]) {
 const needManager = (ctx: AgentCtx) => {
   if (!ctx.isManager) throw new Error('Only a Manager or Admin can change this.');
 };
+/** Company data (catalogue, tables, files): managers, and agents an admin allowed to change it. */
+const needCompanyWrite = (ctx: AgentCtx) => {
+  if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE);
+};
+/** Tools that read company data: not for an agent an admin kept out of it. */
+const COMPANY_READ_TOOLS = new Set(['list_datasheets', 'read_datasheet', 'lookup_knowledge', 'get_master_data', 'next_product_number']);
 const EMAIL_RE = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
 export const AI_ENUMS: Record<string, string[]> = {
   tone: ['Professional', 'Casual', 'Friendly', 'Aggressive'],
@@ -933,7 +949,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         const stages = (await metaPlan(ctx.tenantId)).statuses;
         const status = stages.find((s) => s.toLowerCase() === String(a.status || '').trim().toLowerCase());
         if (!status) throw new Error(`"${a.status}" is not one of this workspace's stages. They are: ${stages.join(', ')}.`);
-        const q = await findQuote(ctx, a.qn);
+        const q = await findQuoteToChange(ctx, a.qn);
         if (!q) throw new Error(`No quote "${a.qn}" that you can access.`);
         action = {
           kind: 'update_quote_status', title: 'Change quote status', risk: 'internal',
@@ -944,7 +960,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         break;
       }
       case 'create_datasheet': {
-        needManager(ctx);
+        needCompanyWrite(ctx);
         const { getUpload, listSheets } = await import('@/lib/datasheets');
         const name = String(a.name || '').trim().slice(0, 60);
         if (!name) throw new Error('Give the datasheet a name.');
@@ -986,7 +1002,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         break;
       }
       case 'keep_attachments': {
-        needManager(ctx);
+        needCompanyWrite(ctx);
         const { keepPlan } = await import('@/lib/chatFiles');
         const { cleanFolder } = await import('@/lib/datasheets');
         const folder = cleanFolder(a.folder);
@@ -1003,7 +1019,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         break;
       }
       case 'update_datasheet': {
-        needManager(ctx);
+        needCompanyWrite(ctx);
         const { findSheet } = await import('@/lib/datasheets');
         const sheet = await findSheet(ctx.tenantId, String(a.name || ''));
         if (!sheet) throw new Error(`No datasheet called "${a.name}".`);
@@ -1026,7 +1042,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         const wanted = (Array.isArray(a.qns) ? a.qns : [a.qns]).map((x: any) => String(x || '').trim()).filter(Boolean).slice(0, 50);
         if (!wanted.length) throw new Error('Which quotes?');
         const found: any[] = [];
-        for (const qn of wanted) { const q = await findQuote(ctx, qn); if (!q) throw new Error(`No quote "${qn}" that you can access.`); found.push(q); }
+        for (const qn of wanted) { const q = await findQuoteToChange(ctx, qn); if (!q) throw new Error(`No quote "${qn}" that you can access.`); found.push(q); }
         action = {
           kind: 'set_quote_tag', title: 'Change colour tag', risk: 'internal',
           summary: `${found.length === 1 ? found[0].qn_number : `${found.length} quotes`} → ${color}`,
@@ -1036,7 +1052,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         break;
       }
       case 'update_master_item': {
-        needManager(ctx);
+        needCompanyWrite(ctx);
         const { current } = await locateItemField(ctx, a.item_code, a.field);
         action = {
           kind: 'update_master_item', title: 'Edit catalogue', risk: 'data',
@@ -1047,7 +1063,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         break;
       }
       case 'add_master_item': {
-        needManager(ctx);
+        needCompanyWrite(ctx);
         action = {
           kind: 'add_master_item', title: 'Add catalogue item', risk: 'data',
           summary: `${a.item_code} · ${a.item_name}`,
@@ -1057,7 +1073,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         break;
       }
       case 'new_product': {
-        needManager(ctx);
+        needCompanyWrite(ctx);
         const code = String(a.code || '').trim().slice(0, 40);
         const name = String(a.name || '').replace(/[\/]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 60);
         if (!code || !name) throw new Error('A new product needs a code and a name.');
@@ -1101,7 +1117,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
           }
           throw new Error(`No log module "${a.module}". Log modules: ${plan.logs.map((l) => l.title).join(', ') || 'none yet (turn on "Log?" for a module in Settings > Field Configurator)'}.`);
         }
-        const q = await findQuote(ctx, a.qn);
+        const q = await findQuoteToChange(ctx, a.qn);
         if (!q) throw new Error(`No quote "${a.qn}" that you can access.`);
         const keys = new Set(mod.fields.map((f) => f.name));
         const values: Record<string, string> = {};
@@ -1200,7 +1216,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         break;
       }
       case 'share_quote': {
-        const q = await findQuote(ctx, a.qn);
+        const q = await findQuoteToChange(ctx, a.qn);
         if (!q) throw new Error(`No quote "${a.qn}" that you can access.`);
         action = {
           kind: 'share_quote', title: 'Make a client link', risk: 'external',
@@ -1228,10 +1244,12 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         if (a.scope === 'profile') {
           const keys = Object.keys(changes);
           if (!keys.length || keys.some((k) => !PROFILE_FIELDS.includes(k))) throw new Error(`Profile fields: ${PROFILE_FIELDS.join(', ')}.`);
-          if (changes.inbound_email) {
-            if (!/^[a-z0-9._-]+@inbound\.bloomgard\.co$/i.test(changes.inbound_email)) throw new Error('A forwarding address must look like name@inbound.bloomgard.co.');
-            const { data: taken } = await db.from('profiles').select('id').ilike('inbound_email', likeExact(changes.inbound_email)).neq('id', ctx.userId).maybeSingle();
-            if (taken) throw new Error('That forwarding address is already used by someone else.');
+          if ('inbound_email' in changes) {
+            // made by Bloomgard, never typed: email name.profile name.workspace name.5 digits@inbound.bloomgard.co
+            if (keys.length > 1) throw new Error('Change the forwarding address on its own, not with other profile fields.');
+            if (String(changes.inbound_email || '').includes('@')) throw new Error('Forwarding addresses are made by Bloomgard and cannot be chosen. Ask for a new one instead.');
+            if (ctx.profile?.inbound_email) throw new Error(`You already have ${ctx.profile.inbound_email}. It stays as it is; remove it in Settings → Email to get a new one.`);
+            changes.inbound_email = 'a new one, made by Bloomgard';
           }
         } else if (a.scope === 'ai') {
           needManager(ctx);
@@ -1286,7 +1304,7 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
       const qn = p.quote_qn || (String(p.subject).match(/QN-\d{4}-\d{3}(?:-Rev-\d+)?/) || [])[0];
       if (qn) {
         const quote = await findQuote(ctx, qn);
-        if (quote) {
+        if (quote && mayEditQuote(ctx, quote)) {   // logged on the quote only if they may change it
           const meta = quote.custom_metadata || {};
           meta.agent_conversations = [...(meta.agent_conversations || []), { role: 'agent', content: p.body, timestamp: new Date().toISOString() }];
           await db.from('quotations').update({ custom_metadata: meta, last_contact_date: new Date().toISOString() }).eq('id', quote.id);
@@ -1328,7 +1346,7 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
     case 'set_quote_tag': {
       let n = 0;
       for (const qn of p.qns) {
-        const q = await findQuote(ctx, qn);
+        const q = await findQuoteToChange(ctx, qn);
         if (!q) continue;
         const { data: cur } = await db.from('quotations').select('custom_fields').eq('id', q.id).eq('tenant_id', ctx.tenantId).maybeSingle();
         await db.from('quotations').update({ custom_fields: { ...(cur?.custom_fields || {}), color_tag: p.color } }).eq('id', q.id).eq('tenant_id', ctx.tenantId);
@@ -1337,7 +1355,7 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
       return { ok: true, message: `${n === 1 ? p.qns[0] : `${n} quotes`} tagged ${p.color}.`, refresh: ['quotes'] };
     }
     case 'update_quote_status': {
-      const q = await findQuote(ctx, p.qn);
+      const q = await findQuoteToChange(ctx, p.qn);
       if (!q) throw new Error('Quote not found.');
       // A Master Status field in the form *is* the status: move it too, or reopening the quote
       // in the form and saving would put the old status back. visibleQuotes() hands back a slimmed
@@ -1356,14 +1374,14 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
       return { ok: true, message: `${q.qn_number} is now ${p.status}.`, refresh: ['quotes'] };
     }
     case 'update_master_item': {
-      needManager(ctx);
+      needCompanyWrite(ctx);
       const { target } = await locateItemField(ctx, p.item_code, p.field);
       const { error } = await db.from('master_data_values').update({ value_text: p.new_value }).eq('id', target.id);
       if (error) throw new Error(error.message);
       return { ok: true, message: `Updated ${p.item_code} ${p.field} to ${p.new_value}.` };
     }
     case 'add_master_item': {
-      needManager(ctx);
+      needCompanyWrite(ctx);
       const { POST } = await import('@/app/api/master-data/route');
       const { INTERNAL_HEADER, internalKey } = await import('@/lib/requireTenant');
       const res = await POST(new Request('http://internal/master-data', {
@@ -1381,7 +1399,7 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
       return { ok: true, message: `Added ${p.item_code} to the catalogue.` };
     }
     case 'new_product': {
-      needManager(ctx);
+      needCompanyWrite(ctx);
       // p is what prepare() rebuilt from the confirmed request (chain, row and folder included)
       const { codes } = await codesInUse(ctx);
       if (codes.some((c) => c.trim().toLowerCase() === String(p.code).toLowerCase())) throw new Error(`The code ${p.code} was taken in the meantime. Ask for the next free one.`);
@@ -1412,7 +1430,7 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
       return { ok: true, message: `Started ${p.code} ${p.name}${p.chain?.length ? ': it is in the catalogue' : ''}, with a spec sheet and a development log in Company data → ${p.folder}.`, refresh: ['company-data'] };
     }
     case 'add_log_entry': {
-      const q = await findQuote(ctx, p.qn);
+      const q = await findQuoteToChange(ctx, p.qn);
       if (!q) throw new Error('Quote not found.');
       const plan = await metaPlan(ctx.tenantId);
       const mod = plan.logs.find((l) => l.title === p.module)!;
@@ -1470,7 +1488,7 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
       return { ok: true, message: 'Lead updated.', refresh: ['leads'] };
     }
     case 'share_quote': {
-      const q = await findQuote(ctx, p.qn);
+      const q = await findQuoteToChange(ctx, p.qn);
       if (!q) throw new Error('Quote not found.');
       const { createShareLink } = await import('@/lib/platform/share');
       const { token } = await createShareLink(ctx, q.id);
@@ -1486,6 +1504,11 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
     }
     case 'update_settings': {
       if (p.scope === 'profile') {
+        if (p.changes && 'inbound_email' in p.changes) {
+          const { claimForwardingAddress } = await import('@/lib/mail/forwarding');
+          const { address } = await claimForwardingAddress(ctx);
+          return { ok: true, message: `Your forwarding address is ${address}.` };
+        }
         const { error } = await db.from('profiles').update(p.changes).eq('id', ctx.userId);
         if (error) throw new Error(error.message);
         return { ok: true, message: 'Profile updated.' };

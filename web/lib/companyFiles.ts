@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { db, AgentCtx } from '@/lib/agent/core';
+import { db, AgentCtx, mayWriteCompany, NO_COMPANY_WRITE } from '@/lib/agent/core';
 import { BUCKET, MAX_FILE, ensureBucket, ownsPath, signedUrl } from '@/lib/mail/store';
 import { getRec, replaceRec } from '@/lib/platform/store';
 import type { SheetData } from '@/lib/datasheets';
@@ -30,7 +30,7 @@ const safeName = (n: string) => String(n || 'file').replace(/[^\w.\- ()]+/g, '_'
 
 /** A one-time slot to upload one file into Company data. */
 export async function companySlot(ctx: AgentCtx, filename: string, size: number) {
-  if (!ctx.isManager) throw new Error('Only managers and admins can add company data.');
+  if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE);
   if (!filename) throw new Error('The file needs a name.');
   if (!(size > 0)) throw new Error(`${filename} is empty.`);
   if (size > MAX_FILE) throw new Error(`${filename} is over ${MAX_FILE / 1024 / 1024} MB.`);
@@ -121,7 +121,7 @@ export async function readIntoRecord(ctx: { tenantId: string; userId?: string | 
  * The upload is removed afterwards: only the rows are kept, after the person saves them.
  */
 export async function tableFromFile(ctx: AgentCtx, path: string, filename: string, type = '') {
-  if (!ctx.isManager) throw new Error('Only managers and admins can change company data.');
+  if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE);
   if (!ownsCompanyPath(ctx.tenantId, path)) throw new Error('That upload belongs to another workspace.');
   const { data: blob, error } = await db.storage.from(BUCKET).download(path);
   if (error || !blob) throw new Error('Could not read the upload.');

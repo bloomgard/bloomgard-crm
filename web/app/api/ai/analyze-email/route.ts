@@ -37,7 +37,8 @@ export async function POST(req: Request) {
       ? `${masterData}\n\nSTRICT RULE: For lead_gen_quote and auto_reply, only use products, codes, specs or prices that literally appear above. If the client names something not listed, leave those fields blank rather than inventing a code, spec or price.`
       : `MASTER DATA: No product catalog is configured for this workspace.\n\nSTRICT RULE: Do NOT invent product names, codes, specifications or prices in lead_gen_quote or auto_reply. Leave those fields blank / say you will confirm details, rather than guessing.`;
 
-    const signOff = [agent?.name, agent?.title, companyName].filter(Boolean).join('\n') || (companyName || 'The Team');
+    const { signOffFor } = await import('@/lib/mail/signoff');
+    const signOff = signOffFor(ctx.profile, companyName) || companyName || 'The Team';
     const identityBlock = `YOUR IDENTITY (sign the auto_reply as this real person — never a placeholder like [Your Name] or [Your Position]; omit a line if it's blank rather than bracketing it):
 ${[agent?.name && `Name: ${agent.name}`, agent?.title && `Title: ${agent.title}`, companyName && `Company: ${companyName}`, agent?.phone && `Phone: ${agent.phone}`].filter(Boolean).join('\n')}
 Sign-off block to use:\n${signOff}`;

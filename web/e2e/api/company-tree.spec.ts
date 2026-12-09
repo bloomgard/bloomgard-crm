@@ -31,6 +31,10 @@ test.describe.serial('Company data tree, AI learning, new products, mail suggest
     const { data: s } = await sb.auth.signInWithPassword({ email, password });
     mate = { id: u.user.id, email, token: s!.session!.access_token };
 
+    // Bloomgard AI keeps at most 10 open questions a workspace (lib/aiLearn.ts MAX_OPEN). Other specs'
+    // mail and catalogue fixtures leave some behind in this test workspace, so make room first.
+    await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'ai_question').eq('metadata->>status', 'open');
+
     cleanup.add(async () => {
       // everything this run made in Company data (folders delete their contents and stored files)
       for (const it of (await items()).filter((x) => x.type === 'folder' && !x.folder && (x.name === folder() || x.name === 'New products'))) {

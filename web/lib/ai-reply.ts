@@ -32,7 +32,8 @@ export async function resolveAgentIdentity(agentId: string | null, tenant: any, 
       email = agent.email || email;
     }
   }
-  const signOff = signature || [name, title, tenant.company_name].filter(Boolean).join('\n');
+  const { signOffFor } = await import('@/lib/mail/signoff');
+  const signOff = signOffFor({ full_name: name, job_title: title, phone, signature }, tenant.company_name);
   return { name, title, phone, email, signOff };
 }
 

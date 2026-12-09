@@ -1,4 +1,4 @@
-import { db } from '@/lib/agent/core';
+import { db, seesAllQuotes } from '@/lib/agent/core';
 import { withCtx } from '@/lib/platform/route';
 import { emit } from '@/lib/platform/events';
 import type { EventType } from '@/lib/platform/types';
@@ -17,7 +17,7 @@ export const POST = withCtx(async (ctx, _req, body) => {
   const quoteId = String(body?.quote_id || '');
   if (!/^[0-9a-f-]{36}$/i.test(quoteId)) throw new Error('Which quote? Send its id.');
   const { data: q } = await db.from('quotations').select('id, created_by_email').eq('id', quoteId).eq('tenant_id', ctx.tenantId).maybeSingle();
-  if (!q || (!ctx.isManager && String(q.created_by_email || '').toLowerCase() !== ctx.email.toLowerCase())) throw new Error('No such quote.');
+  if (!q || (!seesAllQuotes(ctx) && String(q.created_by_email || '').toLowerCase() !== ctx.email.toLowerCase())) throw new Error('No such quote.');
   const data = body?.data && typeof body.data === 'object' && !Array.isArray(body.data) ? body.data : {};
   // only the plain facts an automation matches on; never trust anything else from the browser
   const clean: Record<string, any> = {};

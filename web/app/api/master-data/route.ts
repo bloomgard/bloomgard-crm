@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { guard } from '@/lib/requireTenant';
+import { mayWriteCompany, NO_COMPANY_WRITE } from '@/lib/agent/core';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
@@ -75,7 +76,7 @@ export async function POST(request: Request) {
     if (!g.ok) return g.response;
     const tenantId = g.tenantId;
     // Company data is read only for agents: only managers and admins (or the server itself) change it
-    if (g.ctx && !g.ctx.isManager) return NextResponse.json({ error: 'Only managers and admins can change company data.' }, { status: 403 });
+    if (g.ctx && !mayWriteCompany(g.ctx)) return NextResponse.json({ error: NO_COMPANY_WRITE }, { status: 403 });
     if (action === 'saveDiff') return NextResponse.json(await saveDiff(tenantId, payload));
     const entryOwned = async (entryId: any) => !!entryId && !!(await supabase.from('master_data_entries').select('id').eq('id', entryId).eq('tenant_id', tenantId).maybeSingle()).data;
     const valueOwned = async (valueId: any) => {

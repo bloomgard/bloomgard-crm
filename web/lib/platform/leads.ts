@@ -123,6 +123,12 @@ async function aiRead(tenantId: string, email: { from: string; subject: string; 
   // the reply is drafted the way its owner writes, when we have their emails to learn from
   const style = signer.email ? await (await import('@/lib/mail/style')).writingStyle(tenantId, signer.email, signer.name).catch(() => '') : '';
   const sheets = await (await import('@/lib/datasheets')).sheetsFor(tenantId, `${email.subject}\n${email.body}`, 4000).catch(() => '');
+  // signed the way the person whose mail it is signs: their profile's sign-off, else name / title / company / phone
+  const { data: me } = signer.email
+    ? await db.from('profiles').select('full_name, job_title, phone, signature').eq('tenant_id', tenantId).ilike('email', likeExact(signer.email)).maybeSingle()
+    : { data: null };
+  const { signOffFor } = await import('@/lib/mail/signoff');
+  const signOff = signOffFor(me || { full_name: signer.name, job_title: signer.title }, signer.company) || signer.company || 'The team';
   const system = `You triage inbound email for a B2B sales desk. Read one email and return ONLY a JSON object:
 {
   "kind": "enquiry" | "reply" | "spam" | "newsletter" | "other",   // enquiry = someone wants a price, quote, sample or to buy
@@ -135,8 +141,8 @@ async function aiRead(tenantId: string, email: { from: string; subject: string; 
   "deadline": "date or phrase if they gave one, else null",
   "reply_draft": "a short, warm reply that thanks them, confirms what they asked for, and says a quotation follows (or asks the one thing missing, e.g. quantity). Never state a price. Sign as below."
 }
-Never invent a catalogue code. Never invent prices. Sign the reply as:
-${[signer.name, signer.title, signer.company].filter(Boolean).join('\n') || 'The team'}
+Never invent a catalogue code. Never invent prices. End reply_draft with this sign-off exactly as written, never a placeholder like [Your Name]:
+${signOff}
 
 CATALOGUE (for matching only):
 ${catalogue || 'No catalogue configured.'}

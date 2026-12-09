@@ -1,4 +1,4 @@
-import { AgentCtx, db } from '@/lib/agent/core';
+import { AgentCtx, db, mayWriteCompany, NO_COMPANY_WRITE } from '@/lib/agent/core';
 import { createSheet, cleanFolder, listSheets, importRows, Sheet } from '@/lib/datasheets';
 import { kindOf, ownsCompanyPath, readIntoRecord } from '@/lib/companyFiles';
 
@@ -110,7 +110,7 @@ export function shape(files: ManifestFile[]): Group[] {
 
 /** The structure, then Bloomgard AI's names, links and questions on top. */
 export async function planImport(ctx: AgentCtx, files: ManifestFile[], answers: Array<{ question: string; answer: string }> = []): Promise<Plan> {
-  if (!ctx.isManager) throw new Error('Only managers and admins can add company data.');
+  if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE);
   if (!Array.isArray(files) || !files.length) throw new Error('Choose a folder or some files first.');
   if (files.length > 600) throw new Error('Upload up to 600 files at a time.');
   const groups = shape(files.slice(0, 600));
@@ -190,7 +190,7 @@ export type Uploaded = Record<string, { path: string; size: number; type?: strin
  * spreadsheet's full rows (the plan only had a few); `uploaded` each kept file's place in storage.
  */
 export async function commitImport(ctx: AgentCtx, plan: Plan, uploaded: Uploaded, tables: Record<string, { columns: string[]; rows: string[][] }>, under = '') {
-  if (!ctx.isManager) throw new Error('Only managers and admins can add company data.');
+  if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE);
   const base = cleanFolder(under);
   const known: Sheet[] = await listSheets(ctx.tenantId);
   const made: string[] = [];

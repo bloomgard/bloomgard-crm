@@ -35,17 +35,51 @@ test.describe.serial('Settings persist', () => {
     await expect(page.getByLabel('Full name', { exact: true })).toHaveValue(`E2E Name ${tag}`);
   });
 
-  test('Email Settings saves a personal forwarding address', async ({ page }) => {
+  test('an admin renames the workspace from Your Profile', async ({ page }) => {
+    const { data: before } = await admin().from('tenants').select('company_name').eq('id', actor.tenantId).single();
+    cleanup.add(async () => {
+      await admin().from('tenants').update({ company_name: before!.company_name }).eq('id', actor.tenantId);
+      await admin().from('tenant_schemas').update({ company_name: before!.company_name }).eq('tenant_id', actor.tenantId);
+    });
+    const dialogs = captureDialogs(page);
+    await openApp(page);
+    await openSetting(page, 'Your Profile');
+    const field = page.getByLabel('Company name', { exact: true });
+    await expect(field).toBeEditable();                       // the E2E user is an admin
+    await field.fill(`${before!.company_name} E2E ${tag}`);
+    await page.getByRole('button', { name: 'Save Profile' }).click();
+    await expect.poll(() => dialogs.join('|')).toMatch(/Profile updated/);
+    expect((await admin().from('tenants').select('company_name').eq('id', actor.tenantId).single()).data!.company_name).toBe(`${before!.company_name} E2E ${tag}`);
+    await admin().from('tenants').update({ company_name: before!.company_name }).eq('id', actor.tenantId);
+    await admin().from('tenant_schemas').update({ company_name: before!.company_name }).eq('tenant_id', actor.tenantId);
+  });
+
+  test('Email Settings makes a unique forwarding address nobody can type, and keeps it', async ({ page, request }) => {
+    await admin().from('profiles').update({ inbound_email: null }).eq('id', actor.userId);   // snapshotProfile puts the old one back
     const dialogs = captureDialogs(page);
     await openApp(page);
     await openSetting(page, 'Email Settings');
-    const reveal = page.getByRole('button', { name: 'Give me my own address' });              // the field is behind a disclosure unless an address is already set
-    if (await reveal.isVisible().catch(() => false)) await reveal.click();
-    await page.getByLabel('Your forwarding address').fill(`E2E-Fwd_${tag}!`);                 // the field keeps only a-z, 0-9 and hyphens
-    await page.getByRole('button', { name: 'Save my address' }).click();
-    await expect.poll(() => dialogs.join('|')).toMatch(/is now yours alone/);
-    const { data } = await admin().from('profiles').select('inbound_email').eq('id', actor.userId).single();
-    expect(data!.inbound_email).toBe(`e2e-fwd${tag}@inbound.bloomgard.co`);
+    await page.getByRole('button', { name: 'Give me my own address' }).click();
+    await expect(page.getByTestId('personal-address')).toContainText('@inbound.bloomgard.co');
+    await expect(page.getByLabel('Your forwarding address')).toHaveCount(0);                   // no box to type one into
+
+    // email name . profile name . workspace name . 5 digits
+    const { data: me } = await admin().from('profiles').select('inbound_email, full_name, email').eq('id', actor.userId).single();
+    const part = (s: string, n: number) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, n).replace(/-+$/, '');
+    const stem = [part(me!.email.split('@')[0], 16), part(me!.full_name || '', 20), part(actor.tenant.company_name, 16)].filter(Boolean).join('.');
+    expect(me!.inbound_email).toMatch(new RegExp(`^${stem.replace(/[.]/g, '\\.')}\\.\\d{5}@inbound\\.bloomgard\\.co$`));
+    await expect(page.getByTestId('personal-address')).toHaveText(me!.inbound_email);
+
+    // asking again keeps the one they have
+    const token = await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.includes('auth-token')); return k ? JSON.parse(localStorage.getItem(k) || '{}').access_token : ''; });
+    const again = await request.post(`${new URL(page.url()).origin}/api/forwarding-address`, { headers: { Authorization: `Bearer ${token}` }, data: {} });
+    expect(await again.json()).toMatchObject({ address: me!.inbound_email, created: false });
+
+    // Remove brings the button back
+    await page.getByRole('button', { name: 'Remove' }).click();
+    await expect(page.getByRole('button', { name: 'Give me my own address' })).toBeVisible();
+    expect((await admin().from('profiles').select('inbound_email').eq('id', actor.userId).single()).data!.inbound_email).toBeNull();
+    expect(dialogs.join('|')).not.toMatch(/Could not|Failed/);
   });
 
   test('AI Settings saves tone, instructions and routing rules', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { db, AgentCtx } from '@/lib/agent/core';
+import { db, AgentCtx, seesAllQuotes } from '@/lib/agent/core';
 import { mailAccess } from '@/lib/mail/threads';
 import { teamMembers } from '@/lib/platform/store';
 
@@ -39,7 +39,7 @@ export async function mailContacts(ctx: AgentCtx): Promise<Contact[]> {
   }
 
   let q = db.from('quotations').select('created_at, clients(company_name, email_id, contact_person)').eq('tenant_id', ctx.tenantId).order('created_at', { ascending: false }).limit(500);
-  if (!ctx.isManager) q = q.eq('created_by_email', ctx.email);
+  if (!seesAllQuotes(ctx)) q = q.eq('created_by_email', ctx.email);
   const { data: quotes } = await q;
   for (const r of (quotes || []) as any[]) {
     const c = Array.isArray(r.clients) ? r.clients[0] : r.clients;

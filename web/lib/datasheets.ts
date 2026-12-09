@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { db, AgentCtx } from '@/lib/agent/core';
+import { db, AgentCtx, mayWriteCompany, NO_COMPANY_WRITE } from '@/lib/agent/core';
 import { createRec, deleteRec, getRec, listRecs, replaceRec } from '@/lib/platform/store';
 
 /**
@@ -122,7 +122,7 @@ export type NewItem = {
 
 /** One new table, file or folder. A folder that already exists is returned as it is. */
 export async function createSheet(ctx: AgentCtx, body: NewItem, known?: Sheet[]) {
-  if (!ctx.isManager && body.owner !== 'ai') throw new Error('Only managers and admins can add company data.');
+  if (!mayWriteCompany(ctx) && body.owner !== 'ai') throw new Error(NO_COMPANY_WRITE);
   const type: ItemType = body.type === 'file' || body.type === 'folder' ? body.type : 'table';
   const name = cleanName(body.name);
   if (!name) throw new Error(type === 'folder' ? 'Give the folder a name.' : 'Give the datasheet a name.');
@@ -167,7 +167,7 @@ export const foldersOf = (sheets: Sheet[]) => {
 };
 
 export async function updateSheet(ctx: AgentCtx, idOrTab: string, patch: { name?: string; description?: string; use_when?: string; ai_access?: boolean; folder?: string; links?: Record<string, string>; levels?: number }) {
-  if (!ctx.isManager) throw new Error('Only managers and admins can change company data.');
+  if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE);
   const sheet = await findSheet(ctx.tenantId, idOrTab);
   if (!sheet) throw new Error('No such datasheet.');
   const all = await listSheets(ctx.tenantId);
@@ -203,7 +203,7 @@ export async function updateSheet(ctx: AgentCtx, idOrTab: string, patch: { name?
 
 /** Delete an item; a folder goes with everything in it. Stored files are removed too. */
 export async function deleteSheet(ctx: AgentCtx, idOrTab: string) {
-  if (!ctx.isManager) throw new Error('Only managers and admins can delete company data.');
+  if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE);
   const sheet = await findSheet(ctx.tenantId, idOrTab);
   if (!sheet) throw new Error('No such datasheet.');
   if (sheet.builtin) throw new Error(`"${sheet.name}" is built in and cannot be deleted.`);
@@ -274,7 +274,7 @@ const cleanTable = (columns: any[], rows: any[][]) => {
 
 /** Replace one of the company's own sheets' table (the table editor saves this way). */
 export async function saveTable(ctx: AgentCtx, idOrTab: string, columns: any[], rows: any[][], o: { links?: Record<string, string>; levels?: number } = {}) {
-  if (!ctx.isManager) throw new Error('Only managers and admins can change company data.');
+  if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE);
   const sheet = await findSheet(ctx.tenantId, idOrTab);
   if (!sheet) throw new Error('No such datasheet.');
   if (sheet.builtin) throw new Error(`"${sheet.name}" is edited in its own grid.`);
@@ -294,7 +294,7 @@ export async function saveTable(ctx: AgentCtx, idOrTab: string, columns: any[], 
  * as linked keys (the first column is the top key, each next column the child of the one before).
  */
 export async function importRows(ctx: AgentCtx, tabType: string, columns: string[], rows: any[][]) {
-  if (!ctx.isManager) throw new Error('Only managers and admins can add company data.');
+  if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE);
   if (!BUILTIN[tabType]) {
     const [rec] = await listRecs<SheetData>(ctx.tenantId, 'datasheet', { match: { tab_type: tabType }, limit: 1 });
     if (!rec || (rec.data.type && rec.data.type !== 'table')) throw new Error('No such datasheet.');

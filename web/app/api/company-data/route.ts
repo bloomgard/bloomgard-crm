@@ -1,3 +1,4 @@
+import { mayReadCompany, mayWriteCompany, NO_COMPANY_READ, NO_COMPANY_WRITE } from '@/lib/agent/core';
 import { after } from 'next/server';
 import { withCtx } from '@/lib/platform/route';
 import { companySlot, fileLink, ownsCompanyPath, readIntoRecord, tableFromFile } from '@/lib/companyFiles';
@@ -20,6 +21,7 @@ export const GET = withCtx(async (ctx, req) => {
   const q = new URL(req.url).searchParams;
   const id = q.get('file');
   if (!id) throw new Error('Which file?');
+  if (!mayReadCompany(ctx)) throw new Error(NO_COMPANY_READ);
   return fileLink(ctx.tenantId, id, q.get('download') === '1');
 });
 
@@ -38,7 +40,7 @@ export const POST = withCtx(async (ctx, _req, body) => {
       return out;
     }
     case 'file': {
-      if (!ctx.isManager) throw new Error('Only managers and admins can add company data.');
+      if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE);
       const path = String(body.path || '');
       if (!ownsCompanyPath(ctx.tenantId, path)) throw new Error('That upload belongs to another workspace.');
       const folder = cleanFolder(body.folder);
@@ -51,8 +53,8 @@ export const POST = withCtx(async (ctx, _req, body) => {
       return { id: r.id, name, tab_type: r.tab_type };
     }
     // any file into a table's editor (unsaved): a PDF price list, a photo of a rate card
-    case 'table_from_file': return tableFromFile(ctx, String(body.path || ''), String(body.filename || ''), String(body.type || ''));
-    case 'read': return { text: (await readIntoRecord(ctx, String(body.id || ''), { ai: true })).slice(0, 20000) };
+    case 'table_from_file': if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE); return tableFromFile(ctx, String(body.path || ''), String(body.filename || ''), String(body.type || ''));
+    case 'read': if (!mayReadCompany(ctx)) throw new Error(NO_COMPANY_READ); return { text: (await readIntoRecord(ctx, String(body.id || ''), { ai: true })).slice(0, 20000) };
     default: throw new Error('Unknown action.');
   }
 });

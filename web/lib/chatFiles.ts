@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { db, AgentCtx } from '@/lib/agent/core';
+import { db, AgentCtx, mayWriteCompany, NO_COMPANY_WRITE } from '@/lib/agent/core';
 import { BUCKET, MAX_FILE, ensureBucket, ownsPath } from '@/lib/mail/store';
 import { createRec, getRec, updateRec } from '@/lib/platform/store';
 import { aiText, kindOf, plainText, tableFromBuffer, type FileKind } from '@/lib/companyFiles';
@@ -165,7 +165,7 @@ export async function keepPlan(ctx: AgentCtx, id: string, folder: string, paths?
 
 /** Keep attached files in Company data: spreadsheets become tables, anything else a file. */
 export async function keepAttachments(ctx: AgentCtx, id: string, folder: string, paths?: string[]) {
-  if (!ctx.isManager) throw new Error('Only managers and admins can add company data.');
+  if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE);
   const { createSheet, cleanFolder, listSheets } = await import('@/lib/datasheets');
   const { readFiles } = await import('@/lib/companyImport');
   const { items } = await keepPlan(ctx, id, cleanFolder(folder), paths);

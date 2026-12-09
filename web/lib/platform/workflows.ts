@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { db, AgentCtx, quoteValue, clientName, metaPlan, daysSince } from '@/lib/agent/core';
+import { likeExact } from '@/lib/sql';
 import { prepare, executeAction } from '@/lib/agent/tools';
 import { listRecs, getRec, createRec, updateRec, teamMembers, claimRec } from './store';
 import { systemCtx } from './ctx';
@@ -409,15 +410,25 @@ async function resolveMember(tenantId: string, who: string, q: any, w: WorkflowD
 /** An email the AI drafts from the quote itself, in the workspace's tone. Falls back to a template. */
 async function draftFollowUp(tenantId: string, q: any, extra: string): Promise<{ subject: string; body: string }> {
   const f = facts(q)!;
+  // signed as the quote's owner signs: their profile's sign-off, else name / title / company / phone
+  const [{ data: owner }, { data: company }] = await Promise.all([
+    q?.created_by_email
+      ? db.from('profiles').select('full_name, job_title, phone, signature').eq('tenant_id', tenantId).ilike('email', likeExact(q.created_by_email)).maybeSingle()
+      : Promise.resolve({ data: null as any }),
+    db.from('tenants').select('company_name').eq('id', tenantId).maybeSingle(),
+  ]);
+  const { signOffFor, signOffRule } = await import('@/lib/mail/signoff');
+  const signOff = signOffFor(owner, company?.company_name);
+  const closing = signOff ? (/^(regards|best|thanks|thank you|warm|kind|sincerely|yours)/i.test(signOff) ? signOff : `Regards,\n${signOff}`) : 'Regards';
   const fallback = {
     subject: `Following up on our quotation ${f.qn}`,
-    body: `Dear ${f.contact || f.client || 'Sir/Madam'},\n\nI am following up on our quotation ${f.qn}${f.amount ? ` for ${inr(f.amount)}` : ''}. Please let me know if you have any questions, or if you would like us to revise anything.\n\nRegards`,
+    body: `Dear ${f.contact || f.client || 'Sir/Madam'},\n\nI am following up on our quotation ${f.qn}${f.amount ? ` for ${inr(f.amount)}` : ''}. Please let me know if you have any questions, or if you would like us to revise anything.\n\n${closing}`,
   };
   if (!process.env.OPENROUTER_API_KEY && !process.env.ANTHROPIC_API_KEY) return fallback;
   try {
     const { data: schema } = await db.from('tenant_schemas').select('schema_config').eq('tenant_id', tenantId).maybeSingle();
     const ai = (schema?.schema_config || []).find((s: any) => s?.is_ai_settings) || {};
-    const { data: tenant } = await db.from('tenants').select('company_name').eq('id', tenantId).maybeSingle();
+    const tenant = company;
     const items = (q.quotation_items || []).slice(0, 8).map((i: any) => `${i.quantity} × ${inr(i.item_rate)}`).join('; ');
     // written as the quote's owner writes, from emails they sent themselves
     const style = await (await import('@/lib/mail/style')).writingStyle(tenantId, q.created_by_email);
@@ -428,7 +439,8 @@ Days since last contact: ${f.days_quiet}
 Tone: ${ai.tone || 'Professional'}. English level: ${ai.englishLevel || 'Native'}.
 ${ai.instructions ? `Company instructions: ${String(ai.instructions).slice(0, 800)}` : ''}
 ${extra ? `Extra instructions for this follow-up: ${String(extra).slice(0, 500)}` : ''}
-Rules: use only the facts above; never invent prices, products or dates; no placeholders like [Name]; at most 120 words; sign off with just "Regards".
+Rules: use only the facts above; never invent prices, products or dates; no placeholders like [Name]; at most 120 words, not counting the sign-off.
+${signOffRule(signOff)}
 ${style}
 Return JSON only: {"subject": "...", "body": "..."}`;
     const { aiComplete } = await import('@/lib/ai/client');

@@ -1,4 +1,4 @@
-import { db, AgentCtx } from '@/lib/agent/core';
+import { db, AgentCtx, FULL_ACCESS } from '@/lib/agent/core';
 import { likeExact } from '@/lib/sql';
 
 /**
@@ -21,6 +21,7 @@ export async function systemCtx(tenantId: string, actingEmail?: string | null): 
     tenantId,
     role: 'manager',
     isManager: true,
+    access: FULL_ACCESS,
     profile: profile || { full_name: 'Bloomgard automation' },
     tenant,
   };
