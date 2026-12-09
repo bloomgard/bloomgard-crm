@@ -147,6 +147,40 @@ test.describe.serial('Mail privacy: each person sees only their own mail', () =>
     expect(open.messages[0]).toMatchObject({ dir: 'out', to: [`client-${tag}@e2e.test`] });
   });
 
+  test('a colleague’s mail that comes in on your address is your incoming mail, not their Sent', async ({ request }) => {
+    test.setTimeout(60_000);
+    const box = async (t: string, folder: string) => ((await (await request.get(url(`/api/mail?folder=${folder}&q=${encodeURIComponent(tag)}`), { headers: authed(t) })).json()).threads as any[]).map((x) => x.subject as string);
+    // the admin writes to a client with the agent in Cc; the agent's mailbox forwards it in on their address
+    const subject = `Colleague cc ${tag}`;
+    const res = await request.post(url('/api/inbound-email'), { headers: { 'Content-Type': 'application/json' }, data: {
+      type: 'email.received',
+      data: { from: `Admin <${actor.email}>`, to: [mate.inbound], cc: [`client-${tag}@e2e.test`, mate.email], bcc: [], subject, text: `Please follow up ${tag}`,
+        email_id: `e2e_${tag}_cc`, message_id: `<cc-${tag}@e2e.test>` },
+    } });
+    expect(res.status(), await res.text()).toBe(200);
+    const row = await inboundRow(subject, actor.tenantId);
+    const owner = await waitFor(async () => {
+      const { data } = await admin().from('master_data').select('metadata').eq('tenant_id', actor.tenantId).eq('category', 'email_owner').eq('label', row.id).maybeSingle();
+      return data?.metadata || null;
+    }, 20_000, 1000, 'the owner record');
+    expect(owner).toMatchObject({ owner: mate.email, via: 'personal' });
+    expect(await box(mate.token, 'inbox')).toContain(subject);
+    expect(await box(token, 'sent')).not.toContain(subject);
+    expect(await box(token, 'inbox')).not.toContain(subject);
+
+    // the sender's own address only in To (not Cc/Bcc) is not a sent copy either
+    const own = `Own address in To ${tag}`;
+    const r2 = await request.post(url('/api/inbound-email'), { headers: { 'Content-Type': 'application/json' }, data: {
+      type: 'email.received',
+      data: { from: `Priya <${mate.email}>`, to: [mate.inbound], cc: [], bcc: [], subject: own, text: `Note ${tag}`,
+        email_id: `e2e_${tag}_own`, message_id: `<own-${tag}@e2e.test>` },
+    } });
+    expect(r2.status(), await r2.text()).toBe(200);
+    await inboundRow(own, actor.tenantId);
+    await waitFor(async () => ((await box(mate.token, 'inbox')).includes(own) ? true : null), 20_000, 1000, 'own-address mail in the Inbox');
+    expect(await box(mate.token, 'sent')).not.toContain(own);
+  });
+
   test('Bloomgard AI says which account it checked and lists only that person’s mail', async ({ request }) => {
     test.setTimeout(150_000);
     const r = await ask(request, mate.token, `List my emails that mention ${tag}.`);

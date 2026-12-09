@@ -176,16 +176,20 @@ export async function POST(request: Request) {
     if (insertError) {
       console.error('Error inserting inbound email:', insertError);
     }
-    // From someone on the team: a copy of mail they sent from their own mailbox (their Bloomgard
-    // address in Bcc) is their Sent mail; one they forwarded in ("Fwd: …") is their incoming mail.
+    // From someone on the team. It is a copy of mail they sent from their own mailbox (their Sent
+    // mail) only when their own Bloomgard address is in its Cc or Bcc. One they forwarded in
+    // ("Fwd: …") is their incoming mail. Anything else is mail to whoever's address it came in on:
+    // a colleague writing to the CEO, whose mailbox forwards here, is the CEO's incoming mail.
     const senderAddr = bare(clientEmail);
     let sentCopy: { owner: string; to: string[] } | null = null;
     if (senderAddr) {
-      const { data: member } = await supabase.from('profiles').select('email').eq('tenant_id', tenant.id).ilike('email', likeExact(senderAddr)).maybeSingle();
+      const { data: member } = await supabase.from('profiles').select('email, inbound_email').eq('tenant_id', tenant.id).ilike('email', likeExact(senderAddr)).maybeSingle();
       if (member?.email) {
         const me = String(member.email).toLowerCase();
+        const myAddr = String(member.inbound_email || '').toLowerCase().trim();
+        const copiedToMe = !!myAddr && [...listOf(payload.data?.cc), ...listOf(payload.data?.bcc)].includes(myAddr);
         if (/^\s*(fwd?|fw)\s*:/i.test(String(payload.data?.subject || ''))) ownerEmail = ownerEmail || me;
-        else sentCopy = { owner: me, to: [...listOf(payload.data?.to), ...listOf(payload.data?.cc)].filter((a: string) => !ours(a) && a !== senderAddr) };
+        else if (copiedToMe) sentCopy = { owner: me, to: [...listOf(payload.data?.to), ...listOf(payload.data?.cc)].filter((a: string) => !ours(a) && a !== senderAddr) };
       }
     }
     // mail that came in on someone's own address is theirs alone (lib/mail/threads.ts)
