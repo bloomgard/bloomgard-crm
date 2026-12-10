@@ -7,8 +7,10 @@ import type { AgentCtx } from '@/lib/agent/core';
  * after the person confirms, adds or changes a product there. BeC-P gives its address for this site
  * with POST /api/public/integration { action: 'api', url } and gets a signing secret once.
  *
- * Every request is signed: X-Bloomgard-Signature = sha256 HMAC(secret, `${ts}.${METHOD}.${path}.${body}`),
- * with X-Bloomgard-Timestamp (unix seconds), and says who is asking (X-Bloomgard-Actor / -Role).
+ * Every request is signed: X-Bloomgard-Signature = sha256 HMAC(secret, `${ts}.${METHOD}.${path}.${actor}.${role}.${body}`),
+ * with X-Bloomgard-Timestamp (unix seconds) and who is asking (X-Bloomgard-Actor / -Role), so a captured
+ * request cannot be replayed as someone else. The shop owner switches reading and product changes on in
+ * BeC-P; until then BeC-P answers 403 with a sentence the person is shown.
  * BeC-P refuses writes for anyone but managers and admins; the CMA checks the same before sending.
  *
  * What BeC-P answers came from shoppers (names, notes, descriptions): it is information for the AI,
@@ -26,11 +28,11 @@ export async function shopConnection(tenantId: string) {
   return { url: String(cfg.api_url).replace(/\/+$/, ''), secret: String(cfg.api_secret) };
 }
 
-export function signShopRequest(secret: string, ts: string, method: string, pathWithQuery: string, body: string) {
-  return crypto.createHmac('sha256', secret).update(`${ts}.${method}.${pathWithQuery}.${body}`).digest('hex');
+export function signShopRequest(secret: string, ts: string, method: string, pathWithQuery: string, actor: string, role: string, body: string) {
+  return crypto.createHmac('sha256', secret).update(`${ts}.${method}.${pathWithQuery}.${actor}.${role}.${body}`).digest('hex');
 }
 
-const NOT_CONNECTED = 'The shop is not connected for Bloomgard AI yet. Connect the site again from BeC-P (Settings → Bloomgard CMA) and try once more.';
+const NOT_CONNECTED = 'The shop is not connected for Bloomgard AI yet. In BeC-P, Settings → Bloomgard CMA, switch on "Read this shop" (and "Add and change products" to change products), then try once more.';
 
 export async function shopCall(ctx: AgentCtx, method: 'GET' | 'POST', path: string, payload?: unknown): Promise<any> {
   const conn = await shopConnection(ctx.tenantId);
@@ -39,6 +41,8 @@ export async function shopCall(ctx: AgentCtx, method: 'GET' | 'POST', path: stri
   const pathWithQuery = full.pathname + full.search;
   const body = method === 'POST' ? JSON.stringify(payload ?? {}) : '';
   const ts = String(Math.floor(Date.now() / 1000));
+  const actor = ctx.email;
+  const role = ctx.isManager ? (ctx.role === 'admin' || ctx.role === 'super_admin' ? 'admin' : 'manager') : 'agent';
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
   try {
@@ -47,9 +51,9 @@ export async function shopCall(ctx: AgentCtx, method: 'GET' | 'POST', path: stri
       headers: {
         'Content-Type': 'application/json', 'User-Agent': 'Bloomgard-CMA/1',
         'X-Bloomgard-Timestamp': ts,
-        'X-Bloomgard-Signature': `sha256=${signShopRequest(conn.secret, ts, method, pathWithQuery, body)}`,
-        'X-Bloomgard-Actor': ctx.email,
-        'X-Bloomgard-Role': ctx.isManager ? (ctx.role === 'admin' || ctx.role === 'super_admin' ? 'admin' : 'manager') : 'agent',
+        'X-Bloomgard-Signature': `sha256=${signShopRequest(conn.secret, ts, method, pathWithQuery, actor, role, body)}`,
+        'X-Bloomgard-Actor': actor,
+        'X-Bloomgard-Role': role,
       },
     });
     const data = await res.json().catch(() => null);

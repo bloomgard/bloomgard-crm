@@ -232,8 +232,8 @@ Change shapes:
     limit: { type: 'integer', description: 'Default 25, max 100.' },
   }),
   fn('shop_orders', 'Orders from the connected website shop, newest first, with customer, items, total and the CMA quote number.', {
-    query: { type: 'string', description: 'Match order number, customer name, email or company.' },
-    status: { type: 'string', description: 'Only this status, e.g. awaiting_payment, paid, shipped, cancelled.' },
+    query: { type: 'string', description: 'Match order number, customer name, email, company or item name.' },
+    status: { type: 'string', enum: ['awaiting_payment', 'confirmed', 'paid', 'paid_stock_short', 'shipped', 'cancelled', 'expired'], description: 'Only this status.' },
     limit: { type: 'integer', description: 'Default 20, max 100.' },
   }),
   fn('shop_customers', 'Customers of the connected website shop with how many orders, how much they spent, and their first and last order. Use it to brief the person about customers.', {
@@ -242,13 +242,13 @@ Change shapes:
   }),
   fn('shop_add_product', 'Prepare a new product in the connected website shop (managers/admins). It goes on sale there and into the Shop inventory sheet. The user must confirm.', {
     name: { type: 'string' }, price: { type: 'number', description: 'Price in the shop\'s currency.' },
-    stock: { type: 'integer', description: 'How many are in stock, default 0.' },
-    sku: { type: 'string', description: 'Optional; the shop makes one if left out.' },
+    stock: { type: 'integer', description: 'Units to sell, default 0.' },
+    sku: { type: 'string', description: 'Optional; the shop makes one from the name if left out. An SKU already in use is refused.' },
     category: { type: 'string' }, unit: { type: 'string', description: 'e.g. PCS, KG, BOX.' }, description: { type: 'string' },
   }, ['name', 'price']),
   fn('shop_update_product', 'Prepare a change to one product in the connected website shop (managers/admins): name, price, stock, category, unit, description, or take it off sale (active false). Give only what changes. The user must confirm.', {
     sku: { type: 'string' },
-    name: { type: 'string' }, price: { type: 'number' }, stock: { type: 'integer' }, active: { type: 'boolean' },
+    name: { type: 'string' }, price: { type: 'number' }, stock: { type: 'integer', description: 'Units left to sell (units held for unpaid orders stay on top).' }, active: { type: 'boolean' },
     category: { type: 'string' }, unit: { type: 'string' }, description: { type: 'string' },
   }, ['sku']),
 ];
@@ -1269,7 +1269,7 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
       case 'shop_add_product': {
         needManager(ctx);
         const { cleanProduct, shopConnection } = await import('@/lib/platform/shopApi');
-        if (!(await shopConnection(ctx.tenantId))) throw new Error('The shop is not connected for Bloomgard AI yet. Connect the site again from BeC-P and try once more.');
+        if (!(await shopConnection(ctx.tenantId))) throw new Error('The shop is not connected for Bloomgard AI yet. In BeC-P, Settings → Bloomgard CMA, switch on "Read this shop" and "Add and change products", then try once more.');
         const p = cleanProduct(a, false);
         action = {
           kind: 'shop_add_product', title: 'Add a product to the website shop', risk: 'external',

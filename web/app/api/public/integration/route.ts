@@ -13,7 +13,8 @@ export const maxDuration = 60;
  *                                                 them to be switched on in Permissions → { automations, pending, request_id }
  *   POST { action: 'webhook', url }               where stage changes are sent → { secret } (stages)
  *   POST { action: 'api', url }                   BeC-P's address for this site, so Bloomgard AI can read the shop
- *                                                 and, once a person confirms, change products → { secret }
+ *                                                 and, once a person confirms, change products → { secret };
+ *                                                 url null when the shop owner switches that off
  *                                                 (signs every CMA request; see lib/platform/shopApi.ts)
  */
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -34,6 +35,8 @@ export async function POST(request: Request) {
   if (body?.action === 'api') {
     // the CMA calling BeC-P, as the signed-in person: nothing here changes the workspace, so no permission
     try {
+      // no url: the shop owner switched Bloomgard AI off in BeC-P
+      if (!body.url) { await saveConfig(c.tenantId, { api_url: null, api_secret: null }); return Response.json({ ok: true }); }
       const url = validateUrl('webhook', String(body.url || ''));
       const secret = `bga_${crypto.randomBytes(24).toString('base64url')}`;
       await saveConfig(c.tenantId, { api_url: url, api_secret: secret });

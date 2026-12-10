@@ -138,7 +138,8 @@ test.describe.serial('BeC-P integration', () => {
       req.on('end', () => {
         const send = (status: number, body: any) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
         const ts = String(req.headers['x-bloomgard-timestamp'] || '');
-        const want = crypto.createHmac('sha256', secret).update(`${ts}.${req.method}.${req.url}.${raw}`).digest('hex');
+        const who = `${req.headers['x-bloomgard-actor']}.${req.headers['x-bloomgard-role']}`;
+        const want = crypto.createHmac('sha256', secret).update(`${ts}.${req.method}.${req.url}.${who}.${raw}`).digest('hex');
         if (req.headers['x-bloomgard-signature'] !== `sha256=${want}` || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return send(401, { error: 'Bad signature.' });
         const role = String(req.headers['x-bloomgard-role']);
         seen.push({ method: req.method!, path: req.url!, actor: String(req.headers['x-bloomgard-actor']), role });
@@ -190,6 +191,9 @@ test.describe.serial('BeC-P integration', () => {
       const again = await (await shop('/api/public/integration', { action: 'api', url: base })).json();
       expect(again.secret).not.toBe(secret);
       expect((await (await exec('shop_update_product', { sku: 'SAMPLE-1', price: 1 })).json()).error).toMatch(/bad signature/i);
+      // the owner switches Bloomgard AI off in BeC-P: the CMA forgets the address and says so
+      expect((await shop('/api/public/integration', { action: 'api', url: null })).status).toBe(200);
+      expect((await (await exec('shop_update_product', { sku: 'SAMPLE-1', price: 1 })).json()).error).toMatch(/not connected/i);
     } finally {
       server.close();
     }
