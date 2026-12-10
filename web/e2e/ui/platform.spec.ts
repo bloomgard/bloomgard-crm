@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { admin, resolveActor, Actor, Cleanup, waitFor } from '../helpers/db';
 import { runTag } from '../helpers/env';
 import { makeQuote, TestQuote } from '../helpers/fixtures';
-import { openAppFresh as openApp, go, openSetting, pageErrors } from './_app';
+import { openAppFresh as openApp, go, openSetting, pageErrors, captureDialogs } from './_app';
 
 /**
  * The workspace platform in the browser: the Permissions list (approve runs the change), notifications,
@@ -41,6 +41,30 @@ test.describe.serial('Workspace platform', () => {
     await openSetting(page, 'Plugins');
     await expect(page.getByText('Webhook', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText('WhatsApp')).toHaveCount(0);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
+  test('Plugins: an admin connects Bloomgard for eCommerce, changes its permissions and disconnects', async ({ page }) => {
+    captureDialogs(page);
+    const plugin = () => admin().from('master_data').select('metadata').eq('tenant_id', actor.tenantId).eq('category', 'plugin').contains('metadata', { type: 'ecommerce' });
+    cleanup.add(async () => { await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'plugin').contains('metadata', { type: 'ecommerce' }); });
+    const errors = pageErrors(page);
+    await openApp(page);
+    await openSetting(page, 'Plugins');
+    const card = page.locator('[data-plugin="ecommerce"]');
+    await expect(card).toContainText('Not connected', { timeout: 20_000 });
+    await card.getByLabel(/Be told when the stage/).uncheck();
+    await card.getByRole('button', { name: 'Make a key' }).click();
+    await expect(card.locator('code').filter({ hasText: /^bgk_/ })).toBeVisible();
+    await waitFor(async () => ((await plugin()).data?.[0]?.metadata as any)?.config?.scopes?.length === 3, 15_000, 500, 'three permissions');
+    await expect(card.getByRole('button', { name: 'Make a new key' })).toBeVisible();
+    await page.screenshot({ path: 'test-results/becp-plugin-card.png', fullPage: false });
+    // a permission changed without a new key
+    await card.getByLabel(/Keep a "Shop inventory"/).uncheck();
+    await card.getByRole('button', { name: 'Save permissions' }).click();
+    await waitFor(async () => !((await plugin()).data?.[0]?.metadata as any)?.config?.scopes?.includes('inventory'), 15_000, 500, 'inventory taken back');
+    await card.getByRole('button', { name: 'Disconnect' }).click();
+    await expect(card).toContainText('Not connected');
     expect(errors, errors.join('\n')).toEqual([]);
   });
 

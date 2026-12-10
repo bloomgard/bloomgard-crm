@@ -59,15 +59,22 @@ Connects your online shop through BeC-P, the Bloomgard e-commerce plugin. Your w
 BeC-P, and BeC-P talks to the CMA with its own key. Choose what the key may do, make it, and paste it
 into BeC-P.
 
+Only an **admin** decides what the key may do. When an admin ticks the boxes, that applies at once.
+When a manager makes a key or changes the boxes, the key starts with no permissions and the request
+waits in **Permissions** until an admin approves it. To change permissions later, tick the boxes and
+**Save permissions**: the key stays the same, so BeC-P stays connected.
+
 | Permission | What happens |
 |---|---|
 | Orders | Website orders and enquiries become quotes. |
 | Inventory | A **Shop inventory** datasheet shows live price and stock, and Bloomgard AI replies from it. |
-| Automations | Adds five automations: email the quote after an order (with a dispatch task), shipped, cancelled, quote for an enquiry, and an AI reply to client emails. The last two wait on the OK list. |
+| Automations | Adds five automations: email the quote after an order (with a dispatch task), shipped, cancelled, quote for an enquiry, and an AI reply to client emails. The last two wait in Permissions. |
 | Stages | BeC-P hears when the stage of a website order changes. |
 
 The key cannot read your quotes, emails, customers or other company data. The AI reply automation
-drafts for **every** client email in the workspace, not only shop customers. If you already use
+drafts only for emails about quotes that came from the website, and each draft waits in Permissions.
+People sign in to BeC-P with their CMA account. BeC-P is told each person's role and what an admin
+lets them see (User Access → May see). If you already use
 **Website orders: tag and confirm**, switch it off, or customers get two emails.
 
 ## Accounting export

@@ -68,7 +68,9 @@ test.describe('Hardening', () => {
     expect(ruleFor('/api/signup')?.name).toBe('auth');
     expect(ruleFor('/api/agent/chat')?.name).toBe('ai');
     expect(ruleFor('/api/followups/drafts')?.name).toBe('ai');
-    expect(ruleFor('/api/public/quotes')?.name).toBe('public');
+    expect(ruleFor('/api/public/quotes')?.name).toBe('integration');           // BeC-P: shared Vercel addresses
+    expect(ruleFor('/api/public/integration/me')?.name).toBe('integration');
+    expect(ruleFor('/api/public/share/abc')?.name).toBe('public');
     expect(ruleFor('/api/inbox')?.name).toBe('api');
     expect(ruleFor('/dashboard')).toBeNull();
     expect(ipOf(new Headers({ 'x-forwarded-for': '1.2.3.4, 10.0.0.1' }))).toBe('1.2.3.4');

@@ -1,7 +1,8 @@
 import crypto from 'crypto';
-import { createRec, getRec, updateRec } from './store';
+import { createRec, getRec, listRecs, updateRec } from './store';
 import { getPlugin } from './plugins';
-import type { PluginData, WorkflowData } from './types';
+import type { PluginData, TaskData, WorkflowData } from './types';
+import type { AgentCtx } from '@/lib/agent/core';
 
 /**
  * Bloomgard for eCommerce (BeC-P): the only door between a company's websites and this workspace.
@@ -20,9 +21,16 @@ export type Scope = (typeof SCOPES)[number]['id'];
 export const SHEET_NAME = 'Shop inventory';
 const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
-export async function issueEcommerceToken(tenantId: string, scopes: unknown): Promise<string> {
-  const picked = SCOPES.map((s) => s.id).filter((id) => Array.isArray(scopes) && scopes.includes(id));
-  if (!picked.length) throw new Error('Pick at least one permission.');
+const pick = (scopes: unknown) => SCOPES.map((s) => s.id).filter((id) => Array.isArray(scopes) && scopes.includes(id));
+
+/**
+ * A new key. An admin's choice of permissions applies at once; a manager's waits on the Permissions
+ * list for an admin, and the key starts with none (it can still say which workspace it is in).
+ */
+export async function issueEcommerceToken(tenantId: string, scopes: unknown, grant = true): Promise<string> {
+  const chosen = pick(scopes);
+  if (!chosen.length) throw new Error('Pick at least one permission.');
+  const picked = grant ? chosen : [];
   const token = `bgk_${crypto.randomBytes(24).toString('base64url')}`;
   const cur = await getPlugin(tenantId, 'ecommerce');
   // a new key keeps what was already set up (sheet, automations, address)
@@ -69,9 +77,10 @@ export const SHOP_AUTOMATIONS: Flow[] = [
     ] },
   },
   {
-    // waits on the OK list until someone switches that off in Automations
+    // waits in Permissions until someone switches that off in Automations; only for website orders,
+    // so it never drafts for the workspace's other client mail
     key: 'email_reply', name: 'Shop: AI replies to client emails from the inventory',
-    workflow: { ...base, trigger: { type: 'email.received' }, actions: [
+    workflow: { ...base, conditions: [{ field: 'source', op: 'eq', value: 'website' }], trigger: { type: 'email.received' }, actions: [
       { type: 'ai_reply', approval: true, params: { datasheet: SHEET_NAME, instructions: 'For questions about products, price or stock, use only the Shop inventory datasheet.' } },
     ] },
   },
@@ -89,4 +98,53 @@ export async function installAutomations(tenantId: string, createdBy: string, in
   }
   await saveConfig(tenantId, { automations: ids });
   return ids;
+}
+
+const isAdmin = (role: string) => role === 'admin' || role === 'super_admin';
+const label = (ids: string[]) => ids.map((id) => SCOPES.find((s) => s.id === id)?.label || id);
+
+/** Open requests on the Permissions list to change what BeC-P may do. */
+export async function pendingScopeRequests(tenantId: string) {
+  const tasks = await listRecs<TaskData>(tenantId, 'task', { limit: 300 });
+  return tasks.filter((t) => t.data.status === 'open' && t.data.action?.kind === 'ecommerce_scopes');
+}
+
+/**
+ * Change what the connection may do without a new key. An admin's change applies now; a manager's
+ * goes on the Permissions list (replacing any request still open) for an admin to approve.
+ */
+export async function changeScopes(ctx: AgentCtx, scopes: unknown): Promise<{ applied: boolean; scopes: string[]; request_id?: string }> {
+  const chosen = pick(scopes);
+  const cur = await getPlugin(ctx.tenantId, 'ecommerce');
+  if (!cur?.data.enabled) throw new Error('Make a key first.');
+  if (isAdmin(ctx.role)) {
+    await saveConfig(ctx.tenantId, { scopes: chosen });
+    return { applied: true, scopes: chosen };
+  }
+  if (!chosen.length) throw new Error('Pick at least one permission, or disconnect.');
+  const { decideTask, createTask } = await import('./tasks');
+  for (const t of await pendingScopeRequests(ctx.tenantId)) await decideTask(ctx, t.id, 'dismiss').catch(() => {});
+  const was: string[] = cur.data.config.scopes || [];
+  const task = await createTask(ctx.tenantId, {
+    title: 'Bloomgard for eCommerce: change what it may do',
+    type: 'approval', source: 'user', source_label: 'Plugins: Bloomgard for eCommerce', created_by: ctx.email,
+    note: `Asked by ${ctx.email}. Only an admin can approve this.`,
+    action: {
+      kind: 'ecommerce_scopes', title: 'Give Bloomgard for eCommerce these permissions',
+      summary: label(chosen).join('; '),
+      details: [['Now', label(was).join('; ') || 'nothing'], ['After', label(chosen).join('; ')]],
+      payload: { scopes: chosen },
+    },
+  });
+  return { applied: false, scopes: was, request_id: task.id };
+}
+
+/** Approve on the Permissions list. Only an admin may; the connection must still exist. */
+export async function approveScopes(ctx: AgentCtx, payload: any): Promise<{ message: string }> {
+  if (!isAdmin(ctx.role)) throw new Error('Only an admin can change what Bloomgard for eCommerce may do. That is not allowed for your role.');
+  const cur = await getPlugin(ctx.tenantId, 'ecommerce');
+  if (!cur?.data.enabled) throw new Error('Bloomgard for eCommerce is not connected any more.');
+  const chosen = pick(payload?.scopes);
+  await saveConfig(ctx.tenantId, { scopes: chosen });
+  return { message: `Bloomgard for eCommerce may now: ${label(chosen).join('; ') || 'nothing'}.` };
 }

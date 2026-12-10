@@ -26,6 +26,10 @@ export const RULES: Array<{ name: string; match: RegExp; limit: number; windowMs
   { name: 'auth', match: /^\/api\/(signup|reset-password|create-user)(\/|$)/, limit: 20, windowMs: 10 * 60_000 },
   // anything that asks the AI: cost
   { name: 'ai', match: /^\/api\/(agent\/chat|ask-ai|ai-auto-reply|ai\/|trigger-agent|agent-coordinator|workflows\/from-text|master-data\/ai-map|followups\/drafts)(\/|$)/, limit: 60, windowMs: 60_000, perSession: 30 },
+  // Bloomgard for eCommerce (BeC-P) calls from shared Vercel addresses for every shop and every
+  // signed-in person: a wider allowance per address, and per person for sign-in checks. The routes
+  // also limit each key on their own, and its keys are far too long to guess.
+  { name: 'integration', match: /^\/api\/public\/(integration|quotes|automations)(\/|$)/, limit: 1200, windowMs: 60_000, perSession: 120 },
   // links and tokens anyone can try
   { name: 'public', match: /^\/api\/public\//, limit: 60, windowMs: 60_000 },
   // email webhooks come from Resend in bursts

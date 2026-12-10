@@ -14,7 +14,7 @@ type Plugin = {
   type: string; name: string; blurb: string; category: string; needsAccount: boolean; needs?: string;
   fields: Field[]; hasEvents: boolean; state: State;
 };
-type Payload = { can_manage: boolean; scopes: Array<{ id: string; label: string }>; events: Array<{ type: string; label: string }>; plugins: Plugin[] };
+type Payload = { can_manage: boolean; is_admin?: boolean; ecommerce_pending?: Array<{ id: string; scopes: string[]; by: string | null }>; scopes: Array<{ id: string; label: string }>; events: Array<{ type: string; label: string }>; plugins: Plugin[] };
 
 const GROUPS = ["Automation", "Data in", "Accounting", "Channels"];
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : "");
@@ -53,7 +53,7 @@ export default function PluginsView({ isManager }: { isManager: boolean }) {
             <h3 id={`pg-${g}`} className={s.groupTitle}>{g}</h3>
             <div className={s.list}>
               {items.map((p) => (
-                <PluginCard key={p.type} p={p} events={data.events} scopes={data.scopes} canManage={canManage} onChanged={load} />
+                <PluginCard key={p.type} p={p} events={data.events} scopes={data.scopes} canManage={canManage} onChanged={load} isAdmin={!!data.is_admin} pending={data.ecommerce_pending || []} />
               ))}
             </div>
           </section>
@@ -63,7 +63,7 @@ export default function PluginsView({ isManager }: { isManager: boolean }) {
   );
 }
 
-function PluginCard({ p, events, scopes, canManage, onChanged }: { p: Plugin; events: Payload["events"]; scopes: Payload["scopes"]; canManage: boolean; onChanged: () => void }) {
+function PluginCard({ p, events, scopes, canManage, onChanged, isAdmin, pending }: { p: Plugin; events: Payload["events"]; scopes: Payload["scopes"]; canManage: boolean; onChanged: () => void; isAdmin: boolean; pending: NonNullable<Payload["ecommerce_pending"]> }) {
   const on = !!p.state?.enabled;
   const [config, setConfig] = useState<Record<string, string>>(() => Object.fromEntries(p.fields.map((f) => [f.key, String(p.state?.config?.[f.key] ?? "")])));
   const [picked, setPicked] = useState<string[]>(p.state?.events || ["quote.created", "quote.status_changed"]);
@@ -163,7 +163,7 @@ function PluginCard({ p, events, scopes, canManage, onChanged }: { p: Plugin; ev
       )}
 
       {p.type === "inbound_api" && <InboundApi p={p} canManage={canManage} onChanged={onChanged} />}
-      {p.type === "ecommerce" && <Ecommerce p={p} scopes={scopes} canManage={canManage} onChanged={onChanged} />}
+      {p.type === "ecommerce" && <Ecommerce p={p} scopes={scopes} canManage={canManage} onChanged={onChanged} isAdmin={isAdmin} pending={pending} />}
       {p.type === "accounting_export" && <Export canManage={canManage} />}
 
       {p.state?.last_delivery && (
@@ -248,9 +248,15 @@ function InboundApi({ p, canManage, onChanged }: { p: Plugin; canManage: boolean
 }
 
 /** The key BeC-P connects with, and what it is allowed to do. */
-function Ecommerce({ p, scopes, canManage, onChanged }: { p: Plugin; scopes: Payload["scopes"]; canManage: boolean; onChanged: () => void }) {
+function Ecommerce({ p, scopes, canManage, onChanged, isAdmin, pending }: { p: Plugin; scopes: Payload["scopes"]; canManage: boolean; onChanged: () => void; isAdmin: boolean; pending: NonNullable<Payload["ecommerce_pending"]> }) {
   const on = !!p.state?.enabled;
-  const [picked, setPicked] = useState<string[]>(p.state?.config?.scopes || scopes.map((x) => x.id));
+  const granted: string[] = p.state?.config?.scopes || [];
+  const [picked, setPicked] = useState<string[]>(on ? granted : scopes.map((x) => x.id));
+  // follow what is saved only when that changes, so a reload never undoes boxes just ticked
+  const savedKey = JSON.stringify([...granted].sort());
+  useEffect(() => { if (on) setPicked(JSON.parse(savedKey)); }, [savedKey, on]);
+  const changed = on && JSON.stringify([...picked].sort()) !== JSON.stringify([...granted].sort());
+  const nameOf = (id: string) => scopes.find((x) => x.id === id)?.label || id;
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -258,7 +264,7 @@ function Ecommerce({ p, scopes, canManage, onChanged }: { p: Plugin; scopes: Pay
   const act = async (body: Record<string, unknown>, question?: string) => {
     if (question && !window.confirm(question)) return;
     setBusy(true); setErr("");
-    try { const out = await api<{ token?: string }>("/api/plugins", { json: { type: "ecommerce", ...body } }); setToken(out.token || ""); onChanged(); }
+    try { const out = await api<{ token?: string }>("/api/plugins", { json: { type: "ecommerce", ...body } }); if (out.token || body.action === "rotate") setToken(out.token || ""); onChanged(); }
     catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
 
@@ -267,8 +273,8 @@ function Ecommerce({ p, scopes, canManage, onChanged }: { p: Plugin; scopes: Pay
       <p className={s.muted}>
         {on ? <>Connected with a key ending <code>••••{p.state?.config?.token_last4}</code>, made {when(p.state?.config?.issued_at)}.</> : "Not connected. Choose what BeC-P may do, then make a key and paste it into BeC-P."}
       </p>
-      <fieldset className={s.events} disabled={!canManage}>
-        <legend className={s.label}>BeC-P may</legend>
+      <fieldset className={s.events} disabled={!canManage} data-testid="ecommerce-scopes">
+        <legend className={s.label}>{on ? "BeC-P may" : "BeC-P will be allowed to"}</legend>
         {scopes.map((x) => (
           <label key={x.id} className={s.check}>
             <input type="checkbox" checked={picked.includes(x.id)} onChange={(e) => setPicked((cur) => e.target.checked ? [...cur, x.id] : cur.filter((y) => y !== x.id))} />
@@ -276,9 +282,21 @@ function Ecommerce({ p, scopes, canManage, onChanged }: { p: Plugin; scopes: Pay
           </label>
         ))}
       </fieldset>
+      {on && !granted.length && !pending.length && <p className={s.muted}>It may do nothing yet.</p>}
+      {pending.map((r) => (
+        <p key={r.id} className={s.muted} data-testid="ecommerce-pending">
+          Waiting for an admin in Permissions{r.by ? ` (asked by ${r.by})` : ""}: {r.scopes.map(nameOf).join("; ") || "nothing"}.
+        </p>
+      ))}
+      {canManage && !isAdmin && <p className={s.muted}>What you pick waits in Permissions until an admin approves it.</p>}
       {canManage && (
         <div className={s.actions}>
-          <button type="button" className={s.btn} disabled={busy || !picked.length}
+          {changed && (
+            <button type="button" className={s.btn} disabled={busy} onClick={() => act({ action: "scopes", scopes: picked })}>
+              {isAdmin ? "Save permissions" : "Ask an admin"}
+            </button>
+          )}
+          <button type="button" className={changed ? s.btnGhost : s.btn} disabled={busy || !picked.length}
             onClick={() => act({ action: "rotate", scopes: picked }, on ? "Make a new key with these permissions? The current key stops working straight away." : undefined)}>
             {busy ? "Working…" : on ? "Make a new key" : "Make a key"}
           </button>

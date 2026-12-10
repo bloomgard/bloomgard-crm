@@ -2,7 +2,7 @@ import { withCtx } from '@/lib/platform/route';
 import {
   catalog, catalogEntry, listPlugins, redact, upsertPlugin, issueInboundToken, testPlugin, PLUGIN_EVENTS,
 } from '@/lib/platform/plugins';
-import { issueEcommerceToken, SCOPES } from '@/lib/platform/ecommerce';
+import { changeScopes, issueEcommerceToken, pendingScopeRequests, SCOPES } from '@/lib/platform/ecommerce';
 import type { PluginType } from '@/lib/platform/types';
 
 /**
@@ -18,6 +18,8 @@ export const GET = withCtx(async (ctx) => {
     can_manage: ctx.isManager,
     events: PLUGIN_EVENTS,
     scopes: SCOPES,
+    is_admin: ctx.role === 'admin' || ctx.role === 'super_admin',
+    ecommerce_pending: (await pendingScopeRequests(ctx.tenantId)).map((t) => ({ id: t.id, scopes: t.data.action?.payload?.scopes || [], by: t.data.created_by || null })),
     plugins: catalog().map((c) => {
       const p = mine.find((x) => x.data.type === c.type) || null;
       return { ...c, state: redact(p) };
@@ -33,8 +35,13 @@ export const POST = withCtx(async (ctx, _req, body) => {
   if (body.action === 'test') {
     return testPlugin(ctx.tenantId, type, ctx.email);
   }
-  if (body.action === 'rotate' && type === 'ecommerce') {
-    return { token: await issueEcommerceToken(ctx.tenantId, body.scopes) };
+  if (type === 'ecommerce' && (body.action === 'rotate' || body.action === 'scopes')) {
+    const admin = ctx.role === 'admin' || ctx.role === 'super_admin';
+    if (body.action === 'scopes') return changeScopes(ctx, body.scopes);
+    // a manager's key starts with no permissions; what they picked waits for an admin
+    const token = await issueEcommerceToken(ctx.tenantId, body.scopes, admin);
+    const pending = admin ? null : await changeScopes(ctx, body.scopes);
+    return { token, ...(pending ? { pending: true, request_id: pending.request_id } : {}) };
   }
   if (body.action === 'rotate') {
     if (type !== 'inbound_api') throw new Error('Only the Inbound API has a token to rotate.');

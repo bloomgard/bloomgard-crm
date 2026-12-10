@@ -69,11 +69,18 @@ export async function decideTask(ctx: AgentCtx, id: string, decision: 'approve' 
     return rec;
   }
 
+  // only an admin decides what Bloomgard for eCommerce may do; refuse before touching the request
+  if (d.action.kind === 'ecommerce_scopes' && ctx.role !== 'admin' && ctx.role !== 'super_admin') {
+    throw new Error('Only an admin can change what Bloomgard for eCommerce may do. That is not allowed for your role.');
+  }
   // approve: the person may have edited the draft (e.g. the email body) before approving
   const payload = o.payload && typeof o.payload === 'object' ? { ...d.action.payload, ...o.payload } : d.action.payload;
   const { executeAction } = await import('@/lib/agent/tools');
   try {
-    const out = await executeAction(d.action.kind, payload, ctx);
+    // a change to what Bloomgard for eCommerce may do has its own check: admins only
+    const out = d.action.kind === 'ecommerce_scopes'
+      ? await (await import('./ecommerce')).approveScopes(ctx, payload)
+      : await executeAction(d.action.kind, payload, ctx);
     const rec = await updateRec<TaskData>(ctx.tenantId, 'task', id, { status: 'done', decided_by: ctx.email, decided_at: now, result: out.message, action: { ...d.action, payload } });
     await emitSafe({ type: 'task.completed', tenantId: ctx.tenantId, quoteId: d.quote_id || null, actorEmail: ctx.email, data: { task_id: id, title: task.title } });
     return rec;
