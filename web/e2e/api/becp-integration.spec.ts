@@ -41,6 +41,7 @@ test.describe.serial('BeC-P integration', () => {
       await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'plugin').contains('metadata', { type: 'ecommerce' });
       await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'task').contains('metadata', { action: { kind: 'ecommerce_scopes' } });
       await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'task').contains('metadata', { action: { kind: 'ecommerce_automations' } });
+      await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'notification').ilike('label', '%eCommerce%');
       await admin().from('profiles').delete().eq('id', u.user!.id); await admin().auth.admin.deleteUser(u.user!.id).catch(() => {});
     });
   });

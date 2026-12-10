@@ -2,7 +2,7 @@ import { withCtx } from '@/lib/platform/route';
 import {
   catalog, catalogEntry, listPlugins, redact, upsertPlugin, issueInboundToken, testPlugin, PLUGIN_EVENTS,
 } from '@/lib/platform/plugins';
-import { changeScopes, issueEcommerceToken, pendingScopeRequests, SCOPES } from '@/lib/platform/ecommerce';
+import { changeScopes, issueEcommerceToken, pendingAutomationRequest, pendingScopeRequests, SCOPES } from '@/lib/platform/ecommerce';
 import type { PluginType } from '@/lib/platform/types';
 
 /**
@@ -20,6 +20,7 @@ export const GET = withCtx(async (ctx) => {
     scopes: SCOPES,
     is_admin: ctx.role === 'admin' || ctx.role === 'super_admin',
     ecommerce_pending: (await pendingScopeRequests(ctx.tenantId)).map((t) => ({ id: t.id, scopes: t.data.action?.payload?.scopes || [], by: t.data.created_by || null })),
+    ecommerce_automations_pending: await pendingAutomationRequest(ctx.tenantId).then((t) => t ? { id: t.id, names: String(t.data.action?.summary || '').split('; ').filter(Boolean) } : null),
     plugins: catalog().map((c) => {
       const p = mine.find((x) => x.data.type === c.type) || null;
       return { ...c, state: redact(p) };

@@ -14,7 +14,7 @@ type Plugin = {
   type: string; name: string; blurb: string; category: string; needsAccount: boolean; needs?: string;
   fields: Field[]; hasEvents: boolean; state: State;
 };
-type Payload = { can_manage: boolean; is_admin?: boolean; ecommerce_pending?: Array<{ id: string; scopes: string[]; by: string | null }>; scopes: Array<{ id: string; label: string }>; events: Array<{ type: string; label: string }>; plugins: Plugin[] };
+type Payload = { can_manage: boolean; is_admin?: boolean; ecommerce_pending?: Array<{ id: string; scopes: string[]; by: string | null }>; ecommerce_automations_pending?: { id: string; names: string[] } | null; scopes: Array<{ id: string; label: string }>; events: Array<{ type: string; label: string }>; plugins: Plugin[] };
 
 const GROUPS = ["Automation", "Data in", "Accounting", "Channels"];
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : "");
@@ -53,7 +53,7 @@ export default function PluginsView({ isManager }: { isManager: boolean }) {
             <h3 id={`pg-${g}`} className={s.groupTitle}>{g}</h3>
             <div className={s.list}>
               {items.map((p) => (
-                <PluginCard key={p.type} p={p} events={data.events} scopes={data.scopes} canManage={canManage} onChanged={load} isAdmin={!!data.is_admin} pending={data.ecommerce_pending || []} />
+                <PluginCard key={p.type} p={p} events={data.events} scopes={data.scopes} canManage={canManage} onChanged={load} isAdmin={!!data.is_admin} pending={data.ecommerce_pending || []} autoPending={data.ecommerce_automations_pending || null} />
               ))}
             </div>
           </section>
@@ -63,7 +63,7 @@ export default function PluginsView({ isManager }: { isManager: boolean }) {
   );
 }
 
-function PluginCard({ p, events, scopes, canManage, onChanged, isAdmin, pending }: { p: Plugin; events: Payload["events"]; scopes: Payload["scopes"]; canManage: boolean; onChanged: () => void; isAdmin: boolean; pending: NonNullable<Payload["ecommerce_pending"]> }) {
+function PluginCard({ p, events, scopes, canManage, onChanged, isAdmin, pending, autoPending }: { p: Plugin; events: Payload["events"]; scopes: Payload["scopes"]; canManage: boolean; onChanged: () => void; isAdmin: boolean; pending: NonNullable<Payload["ecommerce_pending"]>; autoPending: Payload["ecommerce_automations_pending"] }) {
   const on = !!p.state?.enabled;
   const [config, setConfig] = useState<Record<string, string>>(() => Object.fromEntries(p.fields.map((f) => [f.key, String(p.state?.config?.[f.key] ?? "")])));
   const [picked, setPicked] = useState<string[]>(p.state?.events || ["quote.created", "quote.status_changed"]);
@@ -163,7 +163,7 @@ function PluginCard({ p, events, scopes, canManage, onChanged, isAdmin, pending 
       )}
 
       {p.type === "inbound_api" && <InboundApi p={p} canManage={canManage} onChanged={onChanged} />}
-      {p.type === "ecommerce" && <Ecommerce p={p} scopes={scopes} canManage={canManage} onChanged={onChanged} isAdmin={isAdmin} pending={pending} />}
+      {p.type === "ecommerce" && <Ecommerce p={p} scopes={scopes} canManage={canManage} onChanged={onChanged} isAdmin={isAdmin} pending={pending} autoPending={autoPending} />}
       {p.type === "accounting_export" && <Export canManage={canManage} />}
 
       {p.state?.last_delivery && (
@@ -248,7 +248,7 @@ function InboundApi({ p, canManage, onChanged }: { p: Plugin; canManage: boolean
 }
 
 /** The key BeC-P connects with, and what it is allowed to do. */
-function Ecommerce({ p, scopes, canManage, onChanged, isAdmin, pending }: { p: Plugin; scopes: Payload["scopes"]; canManage: boolean; onChanged: () => void; isAdmin: boolean; pending: NonNullable<Payload["ecommerce_pending"]> }) {
+function Ecommerce({ p, scopes, canManage, onChanged, isAdmin, pending, autoPending }: { p: Plugin; scopes: Payload["scopes"]; canManage: boolean; onChanged: () => void; isAdmin: boolean; pending: NonNullable<Payload["ecommerce_pending"]>; autoPending?: Payload["ecommerce_automations_pending"] }) {
   const on = !!p.state?.enabled;
   const granted: string[] = p.state?.config?.scopes || [];
   const [picked, setPicked] = useState<string[]>(on ? granted : scopes.map((x) => x.id));
@@ -288,6 +288,11 @@ function Ecommerce({ p, scopes, canManage, onChanged, isAdmin, pending }: { p: P
           Waiting for an admin in Permissions{r.by ? ` (asked by ${r.by})` : ""}: {r.scopes.map(nameOf).join("; ") || "nothing"}.
         </p>
       ))}
+      {autoPending && (
+        <p className={s.muted} data-testid="ecommerce-automations-pending">
+          Its shop automations are off until someone approves them in Permissions: {autoPending.names.join("; ")}.
+        </p>
+      )}
       {canManage && !isAdmin && <p className={s.muted}>What you pick waits in Permissions until an admin approves it.</p>}
       {canManage && (
         <div className={s.actions}>
