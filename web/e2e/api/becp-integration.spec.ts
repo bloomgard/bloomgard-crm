@@ -40,6 +40,7 @@ test.describe.serial('BeC-P integration', () => {
       if (cfg.sheet_id) await fetch(url('/api/datasheets'), { method: 'POST', headers: authed(adminToken) as any, body: JSON.stringify({ action: 'delete', id: cfg.sheet_id }) });
       await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'plugin').contains('metadata', { type: 'ecommerce' });
       await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'task').contains('metadata', { action: { kind: 'ecommerce_scopes' } });
+      await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'task').contains('metadata', { action: { kind: 'ecommerce_automations' } });
       await admin().from('profiles').delete().eq('id', u.user!.id); await admin().auth.admin.deleteUser(u.user!.id).catch(() => {});
     });
   });
@@ -93,8 +94,20 @@ test.describe.serial('BeC-P integration', () => {
     expect((await (await shop('/api/public/integration', { action: 'inventory', columns: ['SKU', 'Name', 'Stock'], rows: [['S1', 'Test item', '3'], ['S2', 'Other', '9']] })).json()).rows).toBe(2);
     const auto = await shop('/api/public/integration', { action: 'automations' });
     expect(auto.status, await auto.clone().text()).toBe(200);
-    const ids = (await auto.json()).automations;
+    const installed = await auto.json();
+    const ids = installed.automations;
     expect(Object.keys(ids).sort()).toEqual(['email_reply', 'enquiry_received', 'order_cancelled', 'order_confirmed', 'order_shipped']);
+    // they email customers: made switched off, with one request in Permissions to switch them on
+    expect(installed).toMatchObject({ pending: true, request_id: expect.any(String) });
+    const enabled = async () => ((await admin().from('master_data').select('metadata').in('id', Object.values(ids))).data || []).map((r: any) => r.metadata.enabled);
+    expect(await enabled()).toEqual([false, false, false, false, false]);
+    expect((await shop(`/api/public/automations/${ids.order_shipped}`, {})).status).toBe(409);   // off until approved
+    // asking again does not add a second request
+    expect((await (await shop('/api/public/integration', { action: 'automations' })).json()).request_id).toBe(installed.request_id);
+    const { data: req } = await admin().from('master_data').select('metadata').eq('id', installed.request_id).single();
+    expect((req!.metadata as any).action.kind).toBe('ecommerce_automations');
+    expect((await decide(installed.request_id, adminToken)).status).toBe(200);
+    expect(await enabled()).toEqual([true, true, true, true, true]);
     // the AI reply automation drafts only for website orders
     const { data: reply } = await admin().from('master_data').select('metadata').eq('id', ids.email_reply).single();
     expect((reply!.metadata as any).conditions).toEqual([{ field: 'source', op: 'eq', value: 'website' }]);

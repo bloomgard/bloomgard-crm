@@ -86,18 +86,80 @@ export const SHOP_AUTOMATIONS: Flow[] = [
   },
 ];
 
-/** Create the shop automations once each. One a person edited or switched off is left as it is. */
+/**
+ * Create the shop automations once each, switched OFF, and put one request on the Permissions list:
+ * they email customers, so a manager or admin switches them on by approving it. One a person edited,
+ * switched on or off themselves is left as it is.
+ */
 export async function installAutomations(tenantId: string, createdBy: string, installed: Record<string, string>) {
   const { validateWorkflow, validationEnv } = await import('./workflows');
   const env = await validationEnv(tenantId);
   const ids = { ...installed };
+  const made: string[] = [];
   for (const flow of SHOP_AUTOMATIONS) {
     if (ids[flow.key] && await getRec<WorkflowData>(tenantId, 'workflow', ids[flow.key])) continue;
-    const w = validateWorkflow({ ...structuredClone(flow.workflow), enabled: true, created_by: createdBy, runs: 0, last_run_at: null }, env);
+    const w = validateWorkflow({ ...structuredClone(flow.workflow), enabled: false, created_by: createdBy, runs: 0, last_run_at: null }, env);
     ids[flow.key] = (await createRec<WorkflowData>(tenantId, 'workflow', flow.name, w)).id;
+    made.push(ids[flow.key]);
   }
   await saveConfig(tenantId, { automations: ids });
-  return ids;
+  const request = await requestAutomations(tenantId, made);
+  return { ids, request_id: request?.id || null };
+}
+
+/** The open request to switch BeC-P's automations on, if any. */
+export async function pendingAutomationRequest(tenantId: string) {
+  const tasks = await listRecs<TaskData>(tenantId, 'task', { limit: 300 });
+  return tasks.find((t) => t.data.status === 'open' && t.data.action?.kind === 'ecommerce_automations') || null;
+}
+
+/** One request covering every BeC-P automation still off and never approved; an open one is widened, not repeated. */
+async function requestAutomations(tenantId: string, made: string[]) {
+  const open = await pendingAutomationRequest(tenantId);
+  const cur = await getPlugin(tenantId, 'ecommerce');
+  const all = Object.values(cur?.data.config?.automations || {}) as string[];
+  const approved: string[] = cur?.data.config?.automations_approved || [];
+  const wanted: Array<{ id: string; name: string; sentence: string }> = [];
+  const { describeWorkflow } = await import('./workflowTemplates');
+  for (const id of all) {
+    if (approved.includes(id) && !made.includes(id)) continue;
+    const rec = await getRec<WorkflowData>(tenantId, 'workflow', id);
+    if (rec && !rec.data.enabled) wanted.push({ id, name: rec.title, sentence: describeWorkflow(rec.data) });
+  }
+  if (!wanted.length) return open;
+  const action = {
+    kind: 'ecommerce_automations', title: `Switch on ${wanted.length} shop automation${wanted.length === 1 ? '' : 's'} from Bloomgard for eCommerce`,
+    summary: wanted.map((w) => w.name).join('; '),
+    details: wanted.map((w) => [w.name, w.sentence] as [string, string]),
+    payload: { ids: wanted.map((w) => w.id) },
+  };
+  if (open) { await updateRec<TaskData>(tenantId, 'task', open.id, { action }); return open; }
+  const { createTask } = await import('./tasks');
+  return createTask(tenantId, {
+    title: 'Bloomgard for eCommerce wants to switch on its shop automations',
+    type: 'approval', source: 'user', source_label: 'Plugins: Bloomgard for eCommerce',
+    note: 'They email your customers when BeC-P calls them (orders, shipping, cancellations). Approve to switch them on; they stay off until then.',
+    action,
+  });
+}
+
+/** Approve on the Permissions list: switch on the shop automations it names that still exist. */
+export async function approveAutomations(ctx: AgentCtx, payload: any): Promise<{ message: string }> {
+  if (!ctx.isManager) throw new Error('Only managers and admins can switch on automations. That is not allowed for your role.');
+  const cur = await getPlugin(ctx.tenantId, 'ecommerce');
+  if (!cur?.data.enabled) throw new Error('Bloomgard for eCommerce is not connected any more.');
+  if (!(cur.data.config.scopes || []).includes('automations')) throw new Error('Bloomgard for eCommerce no longer has permission to set up automations.');
+  const mine = Object.values(cur.data.config.automations || {}) as string[];
+  const ids = (Array.isArray(payload?.ids) ? payload.ids : []).filter((id: string) => mine.includes(id));
+  const on: string[] = [];
+  for (const id of ids) {
+    const rec = await getRec<WorkflowData>(ctx.tenantId, 'workflow', id);
+    if (!rec) continue;
+    await updateRec<WorkflowData>(ctx.tenantId, 'workflow', id, { enabled: true });
+    on.push(rec.title);
+  }
+  await saveConfig(ctx.tenantId, { automations_approved: [...new Set([...(cur.data.config.automations_approved || []), ...ids])] });
+  return { message: on.length ? `Switched on: ${on.join('; ')}.` : 'Nothing to switch on: those automations were removed.' };
 }
 
 const isAdmin = (role: string) => role === 'admin' || role === 'super_admin';

@@ -80,7 +80,9 @@ export async function decideTask(ctx: AgentCtx, id: string, decision: 'approve' 
     // a change to what Bloomgard for eCommerce may do has its own check: admins only
     const out = d.action.kind === 'ecommerce_scopes'
       ? await (await import('./ecommerce')).approveScopes(ctx, payload)
-      : await executeAction(d.action.kind, payload, ctx);
+      : d.action.kind === 'ecommerce_automations'
+        ? await (await import('./ecommerce')).approveAutomations(ctx, payload)
+        : await executeAction(d.action.kind, payload, ctx);
     const rec = await updateRec<TaskData>(ctx.tenantId, 'task', id, { status: 'done', decided_by: ctx.email, decided_at: now, result: out.message, action: { ...d.action, payload } });
     await emitSafe({ type: 'task.completed', tenantId: ctx.tenantId, quoteId: d.quote_id || null, actorEmail: ctx.email, data: { task_id: id, title: task.title } });
     return rec;

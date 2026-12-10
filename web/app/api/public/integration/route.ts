@@ -9,7 +9,8 @@ export const maxDuration = 60;
  * Bloomgard for eCommerce → CMA. Authorization: Bearer <the e-commerce connection key>.
  *   GET                                        → { workspace, scopes, automations }
  *   POST { action: 'inventory', columns, rows }   writes the "Shop inventory" datasheet     (inventory)
- *   POST { action: 'automations' }                creates the shop automations once         (automations)
+ *   POST { action: 'automations' }                creates the shop automations once, switched off, and asks for
+ *                                                 them to be switched on in Permissions → { automations, pending, request_id }
  *   POST { action: 'webhook', url }               where stage changes are sent → { secret } (stages)
  */
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -52,7 +53,8 @@ export async function POST(request: Request) {
     }
 
     if (body.action === 'automations') {
-      return Response.json({ ok: true, automations: await installAutomations(c.tenantId, ctx.email, c.config.automations || {}) });
+      const out = await installAutomations(c.tenantId, ctx.email, c.config.automations || {});
+      return Response.json({ ok: true, automations: out.ids, pending: !!out.request_id, request_id: out.request_id });
     }
 
     const url = validateUrl('webhook', String(body.url || ''));
