@@ -125,6 +125,8 @@ export async function createQuoteFromAnalysis(o: {
   status?: string | null;
   /** the sender's own reference, e.g. a website order number */
   reference?: string | null;
+  /** saved with the quote in the same insert, e.g. which integration made it */
+  extraMeta?: Record<string, string>;
 }) {
   const { tenantId, emailId, analysis, agentEmail } = o;
   {
@@ -188,6 +190,7 @@ export async function createQuoteFromAnalysis(o: {
       source: o.source || 'inbound_email',
       source_summary: analysis.summary || '',
       source_email_id: emailId || null,
+      ...(o.extraMeta || {}),
       ...(o.reference ? { reference: String(o.reference).slice(0, 120) } : {}),
     };
     const { toTag, DEFAULT_TAG } = await import('@/lib/tags');

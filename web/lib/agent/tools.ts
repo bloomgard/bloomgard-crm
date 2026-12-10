@@ -1305,7 +1305,10 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
       if (qn) {
         const quote = await findQuote(ctx, qn);
         if (quote && mayEditQuote(ctx, quote)) {   // logged on the quote only if they may change it
-          const meta = quote.custom_metadata || {};
+          // read the whole record: `quote` carries only the form sections, and writing that back would drop the rest
+          const { data: fresh, error: readErr } = await db.from('quotations').select('custom_metadata').eq('id', quote.id).single();
+          if (readErr) throw new Error(readErr.message);
+          const meta: any = { ...(fresh?.custom_metadata || {}) };
           meta.agent_conversations = [...(meta.agent_conversations || []), { role: 'agent', content: p.body, timestamp: new Date().toISOString() }];
           await db.from('quotations').update({ custom_metadata: meta, last_contact_date: new Date().toISOString() }).eq('id', quote.id);
           await db.from('email_threads').update({ triage_status: 'outgoing', ai_draft_text: null, last_updated: new Date().toISOString() }).eq('quote_id', quote.id);

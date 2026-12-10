@@ -2,6 +2,7 @@ import { withCtx } from '@/lib/platform/route';
 import {
   catalog, catalogEntry, listPlugins, redact, upsertPlugin, issueInboundToken, testPlugin, PLUGIN_EVENTS,
 } from '@/lib/platform/plugins';
+import { issueEcommerceToken, SCOPES } from '@/lib/platform/ecommerce';
 import type { PluginType } from '@/lib/platform/types';
 
 /**
@@ -16,6 +17,7 @@ export const GET = withCtx(async (ctx) => {
   return {
     can_manage: ctx.isManager,
     events: PLUGIN_EVENTS,
+    scopes: SCOPES,
     plugins: catalog().map((c) => {
       const p = mine.find((x) => x.data.type === c.type) || null;
       return { ...c, state: redact(p) };
@@ -31,12 +33,15 @@ export const POST = withCtx(async (ctx, _req, body) => {
   if (body.action === 'test') {
     return testPlugin(ctx.tenantId, type, ctx.email);
   }
+  if (body.action === 'rotate' && type === 'ecommerce') {
+    return { token: await issueEcommerceToken(ctx.tenantId, body.scopes) };
+  }
   if (body.action === 'rotate') {
     if (type !== 'inbound_api') throw new Error('Only the Inbound API has a token to rotate.');
     const token = await issueInboundToken(ctx.tenantId);
     return { token };
   }
-  if (type === 'inbound_api' && body.enabled === true) {
+  if ((type === 'inbound_api' || type === 'ecommerce') && body.enabled === true) {
     throw new Error('Generate a token to switch the Inbound API on.');
   }
   const rec = await upsertPlugin(ctx.tenantId, type, {

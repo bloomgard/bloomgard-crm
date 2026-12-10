@@ -14,7 +14,7 @@ type Plugin = {
   type: string; name: string; blurb: string; category: string; needsAccount: boolean; needs?: string;
   fields: Field[]; hasEvents: boolean; state: State;
 };
-type Payload = { can_manage: boolean; events: Array<{ type: string; label: string }>; plugins: Plugin[] };
+type Payload = { can_manage: boolean; scopes: Array<{ id: string; label: string }>; events: Array<{ type: string; label: string }>; plugins: Plugin[] };
 
 const GROUPS = ["Automation", "Data in", "Accounting", "Channels"];
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : "");
@@ -53,7 +53,7 @@ export default function PluginsView({ isManager }: { isManager: boolean }) {
             <h3 id={`pg-${g}`} className={s.groupTitle}>{g}</h3>
             <div className={s.list}>
               {items.map((p) => (
-                <PluginCard key={p.type} p={p} events={data.events} canManage={canManage} onChanged={load} />
+                <PluginCard key={p.type} p={p} events={data.events} scopes={data.scopes} canManage={canManage} onChanged={load} />
               ))}
             </div>
           </section>
@@ -63,7 +63,7 @@ export default function PluginsView({ isManager }: { isManager: boolean }) {
   );
 }
 
-function PluginCard({ p, events, canManage, onChanged }: { p: Plugin; events: Payload["events"]; canManage: boolean; onChanged: () => void }) {
+function PluginCard({ p, events, scopes, canManage, onChanged }: { p: Plugin; events: Payload["events"]; scopes: Payload["scopes"]; canManage: boolean; onChanged: () => void }) {
   const on = !!p.state?.enabled;
   const [config, setConfig] = useState<Record<string, string>>(() => Object.fromEntries(p.fields.map((f) => [f.key, String(p.state?.config?.[f.key] ?? "")])));
   const [picked, setPicked] = useState<string[]>(p.state?.events || ["quote.created", "quote.status_changed"]);
@@ -163,6 +163,7 @@ function PluginCard({ p, events, canManage, onChanged }: { p: Plugin; events: Pa
       )}
 
       {p.type === "inbound_api" && <InboundApi p={p} canManage={canManage} onChanged={onChanged} />}
+      {p.type === "ecommerce" && <Ecommerce p={p} scopes={scopes} canManage={canManage} onChanged={onChanged} />}
       {p.type === "accounting_export" && <Export canManage={canManage} />}
 
       {p.state?.last_delivery && (
@@ -240,6 +241,55 @@ function InboundApi({ p, canManage, onChanged }: { p: Plugin; canManage: boolean
           </dl>
           <p>Send it from your website's server (its backend code), never from code that runs in the shopper's browser: anyone could read the token there. Automations see these quotes as coming from <b>website</b> (Automations → condition <i>Came from</i> is <i>website</i>).</p>
         </details>
+      )}
+      {err && <p className={s.error} role="alert">{err}</p>}
+    </div>
+  );
+}
+
+/** The key BeC-P connects with, and what it is allowed to do. */
+function Ecommerce({ p, scopes, canManage, onChanged }: { p: Plugin; scopes: Payload["scopes"]; canManage: boolean; onChanged: () => void }) {
+  const on = !!p.state?.enabled;
+  const [picked, setPicked] = useState<string[]>(p.state?.config?.scopes || scopes.map((x) => x.id));
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const act = async (body: Record<string, unknown>, question?: string) => {
+    if (question && !window.confirm(question)) return;
+    setBusy(true); setErr("");
+    try { const out = await api<{ token?: string }>("/api/plugins", { json: { type: "ecommerce", ...body } }); setToken(out.token || ""); onChanged(); }
+    catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  };
+
+  return (
+    <div className={s.inbound}>
+      <p className={s.muted}>
+        {on ? <>Connected with a key ending <code>••••{p.state?.config?.token_last4}</code>, made {when(p.state?.config?.issued_at)}.</> : "Not connected. Choose what BeC-P may do, then make a key and paste it into BeC-P."}
+      </p>
+      <fieldset className={s.events} disabled={!canManage}>
+        <legend className={s.label}>BeC-P may</legend>
+        {scopes.map((x) => (
+          <label key={x.id} className={s.check}>
+            <input type="checkbox" checked={picked.includes(x.id)} onChange={(e) => setPicked((cur) => e.target.checked ? [...cur, x.id] : cur.filter((y) => y !== x.id))} />
+            {x.label}
+          </label>
+        ))}
+      </fieldset>
+      {canManage && (
+        <div className={s.actions}>
+          <button type="button" className={s.btn} disabled={busy || !picked.length}
+            onClick={() => act({ action: "rotate", scopes: picked }, on ? "Make a new key with these permissions? The current key stops working straight away." : undefined)}>
+            {busy ? "Working…" : on ? "Make a new key" : "Make a key"}
+          </button>
+          {on && <button type="button" className={s.btnGhost} disabled={busy} onClick={() => act({ enabled: false }, "Disconnect BeC-P? Website orders will stop reaching the CMA.")}>Disconnect</button>}
+        </div>
+      )}
+      {token && (
+        <div className={s.tokenBox} role="status">
+          <p><b>Copy this key now.</b> It is shown only once.</p>
+          <code className={s.token}>{token}</code>
+        </div>
       )}
       {err && <p className={s.error} role="alert">{err}</p>}
     </div>
