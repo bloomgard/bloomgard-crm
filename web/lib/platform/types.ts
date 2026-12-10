@@ -1,5 +1,5 @@
 /**
- * Shared shapes for the workspace platform: the OK list (tasks), workflows, notifications, team
+ * Shared shapes for the workspace platform: the Permissions list (tasks), workflows, notifications, team
  * notes, plugins, and the AI builder's sandbox (changesets), plus saved views and skills.
  * Every record lives in the tenant-scoped store (lib/platform/store.ts).
  */
@@ -13,7 +13,7 @@ export type Kind =
 
 export type Rec<T = any> = { id: string; tenant_id: string; kind: Kind; title: string; data: T; created_at: string };
 
-/* ---------------------------------------------------------------- tasks: the OK list */
+/* ---------------------------------------------------------------- tasks: the Permissions list */
 
 /** An action the AI or a workflow prepared, in the same shape the chat's confirm cards use. */
 export type PreparedAction = {
@@ -112,7 +112,7 @@ export type ActionType =
 export type WorkflowAction = {
   type: ActionType;
   params: Record<string, any>;
-  approval?: boolean;   // put it on the OK list instead of doing it; always on for anything a client sees
+  approval?: boolean;   // put it in Permissions instead of doing it; always on for anything a client sees
 };
 
 export type WorkflowData = {

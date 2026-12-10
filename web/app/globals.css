@@ -707,7 +707,7 @@ html:has(.jaali.dark) body { background-color: #0b0e1a !important; }
 .set-row__go { width: 16px; height: 16px; flex: none; margin-top: 4px; color: var(--color-gray-300); transition: color .15s, transform .15s; }
 .set-row:hover .set-row__go { color: var(--color-gray-600); transform: translateX(2px); }
 
-/* ---- sidebar count (the OK list) ---- */
+/* ---- sidebar count (the Permissions list) ---- */
 .nav-count { min-width: 20px; height: 18px; padding: 0 6px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-family: var(--font-mono), monospace; font-size: 10.5px; font-weight: 600; color: #fff; background: var(--sindoor); }
 
 /* ---- quote panel: the client link ---- */

@@ -32,7 +32,7 @@ const TOPICS = [
     points: [
       "Automations run at any time of day, every few hours, or once on a date. Describe one in your own words and the AI builds it.",
       "New AI steps: “AI checks something” and “AI does it”, for anything the ready-made steps don’t cover.",
-      "Approvals on the OK list, a Team page with chat, and website orders that start automations.",
+      "Approvals in Permissions, a Team page with chat, and website orders that start automations.",
     ],
   },
 ];

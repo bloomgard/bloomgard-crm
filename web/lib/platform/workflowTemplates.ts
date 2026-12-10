@@ -257,7 +257,7 @@ export const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   {
     id: 'big-quote',
     name: 'Big quotes get a second look',
-    blurb: 'A new quote over ₹5,00,000 puts a pricing check on the OK list for the managers before it goes out.',
+    blurb: 'A new quote over ₹5,00,000 puts a pricing check in Permissions for the managers before it goes out.',
     workflow: {
       trigger: { type: 'quote.created' }, conditions: [{ field: 'amount', op: 'gt', value: 500000 }],
       actions: [

@@ -210,7 +210,7 @@ test.describe.serial('Website orders and colour tags', () => {
     const { data: items } = await admin().from('quotation_items').select('item_rate, quantity, uom').eq('quotation_id', out.quote_id);
     expect(items![0]).toMatchObject({ uom: 'PCS' });
     expect(Number(items![0].item_rate)).toBe(1250);
-    // the automation: blue tag, a customer link waiting on the OK list, managers told
+    // the automation: blue tag, a customer link waiting in Permissions, managers told
     expect(q!.custom_fields.color_tag).toBe('blue');
     const { data: tasks } = await store('task').contains('metadata', { source_ref: workflow.id });
     expect(tasks).toHaveLength(1);

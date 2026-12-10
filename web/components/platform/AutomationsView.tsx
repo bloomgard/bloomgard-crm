@@ -144,7 +144,7 @@ export default function AutomationsView({ isManager, onOpenQuote, onAskAI }: Pro
   };
 
   const runNow = (w: Listed) => {
-    if (!confirm(`Run "${w.name}" now on every quote it matches today (at most 25)? Emails still only go to the OK list.`)) return;
+    if (!confirm(`Run "${w.name}" now on every quote it matches today (at most 25)? Emails still only go to Permissions.`)) return;
     run(`run-${w.id}`, async () => {
       const out = await api<{ runs: number }>(`/api/workflows/${w.id}/run`, { json: {} });
       setNotice(out.runs ? `Ran on ${out.runs} quote${out.runs === 1 ? "" : "s"}. See Recent runs below.` : "Nothing matched today.");
@@ -193,7 +193,7 @@ export default function AutomationsView({ isManager, onOpenQuote, onAskAI }: Pro
     <div className={s.wrap}>
       <p className={s.intro}>
         Rules that run on their own: when something happens (a quote, an email, a date, an order from your website, a number crossing a line), check conditions, then act.
-        Once on, they act without asking; a step set to wait for an OK goes to the OK list first.
+        Once on, they act without asking; a step set to wait for an OK goes to Permissions first.
       </p>
 
       {notice && <p className={s.notice} role="status">{notice}</p>}
@@ -541,7 +541,7 @@ function Builder(p: {
               <ActionParams a={a} i={i} meta={meta} onChange={(next) => p.onPatchAction(i, next)} />
               {APPROVABLE.has(a.type) && (
                 <>
-                  <Switch on={!!a.approval} showLabel label="Wait for an OK on the OK list first" onChange={() => p.onPatchAction(i, { ...a, approval: !a.approval })} />
+                  <Switch on={!!a.approval} showLabel label="Wait for an OK in Permissions first" onChange={() => p.onPatchAction(i, { ...a, approval: !a.approval })} />
                   {CLIENT_FACING.has(a.type) && !a.approval && <p className={s.lock}>Sends to the client on its own. Turn the switch on to check each email first.</p>}
                 </>
               )}

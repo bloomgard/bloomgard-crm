@@ -78,7 +78,7 @@ add `{{from}}` and `{{subject}}`.
 write each client a short follow-up in our usual tone, and give me a task with the list". Bloomgard
 AI carries it out with the same tools as the Home chat (quotes, emails, company data, tasks, notes,
 tags, leads), makes at most 6 changes per run, and cannot change users, settings, the quote form or
-the catalogue. Turn on **Wait for an OK** to have each change approved on the OK list first.
+the catalogue. Turn on **Wait for an OK** to have each change approved in Permissions first.
 
 **AI checks something** is an "only if" for things the condition fields cannot test, like what an
 email is about. On a no, the steps after it are skipped.
@@ -101,8 +101,8 @@ are planned.
 
 - **Applying it is the permission.** Once a person applies an automation, it acts on its own,
   emails to clients included: that is what an automation is for. To check something by hand, turn
-  on **Wait for an OK on the OK list first** for that step (emails, AI follow-ups, status changes
-  and log entries have it); the step then waits on the [OK list](/crm/platform/ok-list) instead.
+  on **Wait for an OK in Permissions first** for that step (emails, AI follow-ups, status changes
+  and log entries have it); the step then waits on the [Permissions](/crm/platform/ok-list) instead.
   Outside automations, Bloomgard AI never changes anything without your OK.
 - **Try before you trust it.** **Dry run** shows which quotes match today and what each step
   would do, and changes nothing.

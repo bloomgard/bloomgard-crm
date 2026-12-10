@@ -102,7 +102,7 @@ test.describe.serial('Automations (workflows)', () => {
     expect((await other.json()).workflows).toBe(0);
   });
 
-  test('an applied automation emails on its own; a step set to ask first waits on the OK list', async ({ request }) => {
+  test('an applied automation emails on its own; a step set to ask first waits in Permissions', async ({ request }) => {
     const make = async (name: string, approval: boolean) => {
       const res = await post(request, '/api/workflows', {
         name: `E2E ${tag} ${name}`,
@@ -125,7 +125,7 @@ test.describe.serial('Automations (workflows)', () => {
     const { data: copy } = await store('outbound_email').like('label', `E2E ${tag} auto%`);
     expect(copy![0].metadata).toMatchObject({ source: 'automation', sent_by: null, ai_drafted: true });
 
-    // asks first: lands on the OK list, nothing sent
+    // asks first: lands in Permissions, nothing sent
     const ask = await make('ask', true);
     await post(request, `/api/workflows/${ask.id}/run`, { quote_id: q.id });
     const { data: tasks } = await store('task').contains('metadata', { source_ref: ask.id });

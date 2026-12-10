@@ -34,7 +34,7 @@ const isOverdue = (iso?: string | null) => !!iso && new Date(iso).getTime() < ne
 const sourceLabel = (t: TaskData) => t.source_label || (t.source === "ai" ? "Bloomgard AI" : t.source === "workflow" ? "Workflow" : t.created_by || "Team");
 
 /**
- * The OK list: everything waiting on a person. Approvals are actions the AI or a workflow has
+ * The Permissions list: everything waiting on a person. Approvals are actions the AI or a workflow has
  * prepared, which happen only when someone presses Approve; to-dos are plain tasks for the team.
  */
 export default function TasksView({ isManager, userId, userEmail, onOpenQuote, onCountsChange }: Props) {
@@ -213,7 +213,7 @@ export default function TasksView({ isManager, userId, userEmail, onOpenQuote, o
 
   return (
     <div className={s.wrap}>
-      {/* the page heading ("OK list") is the dashboard's; this row only holds the action */}
+      {/* the page heading ("Permissions") is the dashboard's; this row only holds the action */}
       <header className={s.head} style={{ justifyContent: "flex-end" }}>
         <button type="button" className={s.btn} onClick={() => setAdding((v) => !v)} aria-expanded={adding}>{adding ? "Close" : "New task"}</button>
       </header>

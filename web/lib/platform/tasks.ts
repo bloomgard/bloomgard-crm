@@ -4,7 +4,7 @@ import { notify } from './notify';
 import type { PreparedAction, Rec, TaskData } from './types';
 
 /**
- * The OK list. Two kinds of item share it:
+ * The Permissions list. Two kinds of item share it:
  *  - approvals: something the AI or a workflow prepared that needs a person's OK before it happens
  *    (Approve runs it exactly as a confirmed chat card would, permissions re-checked);
  *  - to-dos: plain tasks a person or the AI assigns to someone.

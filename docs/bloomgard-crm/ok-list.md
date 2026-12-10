@@ -1,14 +1,14 @@
 ---
-title: The OK list
+title: The Permissions list
 description: Approvals waiting for a person, and to-dos the team gives each other.
 order: 10
 section: Automation & teamwork
 ---
 
-# The OK list
+# The Permissions list
 
 
-**OK list** in the sidebar holds everything that waits on a person. The number beside it is how
+**Permissions** in the sidebar holds everything that waits on a person. The number beside it is how
 many are open for you.
 
 | Tab | What is in it |

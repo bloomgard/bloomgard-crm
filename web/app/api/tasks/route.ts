@@ -6,7 +6,7 @@ import { quoteForCtx } from '@/lib/platform/comments';
 import type { TaskData } from '@/lib/platform/types';
 
 /**
- * The OK list. GET ?status=open|closed|all &scope=mine|all
+ * The Permissions list. GET ?status=open|closed|all &scope=mine|all
  *  - managers see every task in the workspace (scope=mine narrows to theirs);
  *  - agents see what is assigned to them, what they created, unassigned to-dos, and approvals on
  *    quotes they own.

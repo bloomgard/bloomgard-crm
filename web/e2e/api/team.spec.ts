@@ -5,7 +5,7 @@ import { userToken, authed } from '../helpers/agent';
 import { makeQuote, TestQuote } from '../helpers/fixtures';
 
 /**
- * The team platform: the OK list (approvals run exactly what they say, dismissing changes nothing),
+ * The team platform: the Permissions list (approvals run exactly what they say, dismissing changes nothing),
  * to-dos and assignment, @mention notes, notifications, the Team page, and that nothing crosses
  * workspaces. Every record it makes is removed afterwards.
  */

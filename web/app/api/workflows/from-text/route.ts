@@ -36,7 +36,7 @@ ACTIONS (type: params):
 ${ACTION_OPTIONS.map((a) => `- ${a.type}: ${a.label}`).join('\n')}
   change_status {status} · add_log_entry {module, values:{field: value}} · set_tag {color} · assign {to: email} · add_note {body} · send_email {to: "client"|email, subject, body} · send_quote_link {subject?, message?} · create_task {title, assign_to?: email|"owner", due_in_days?, note?} · notify {to: "managers"|"owner"|email, title, body?} · ai_follow_up {instructions?} · ai_reply {datasheet?: name, instructions?} · ai_summary {to: "note"|"notify", instructions?} · ai_tag {rules} · ai_check {question} · ai_task {instructions} · webhook {text} · slack {text} · http_request {url: https, method: POST|GET|PUT|PATCH, body?} · stats_report {to: "managers"|"slack"|email, title?}
   Text can use {{client}} {{contact}} {{qn}} {{amount}} {{status}} {{days_quiet}} {{owner}} {{tag}} {{reference}} {{from}} {{subject}}.
-  approval:true makes a step wait on the OK list for a person; leave it false unless the request asks for a check.
+  approval:true makes a step wait in Permissions for a person; leave it false unless the request asks for a check.
 
 WHEN NOTHING READY-MADE FITS
   Never drop part of the request. For anything the steps above cannot do as asked (several quotes at once, reading data and deciding, writing something custom, a mix of steps), use ai_task with the instructions in plain words: Bloomgard AI carries them out with the same tools as the chat (quotes, emails, company data, tasks, notes, tags, leads, sending email). It cannot change users, settings, the form or the catalogue.

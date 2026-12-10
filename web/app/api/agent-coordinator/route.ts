@@ -159,7 +159,7 @@ export async function POST(request: Request) {
           - Achieve the assigned task over this phone call.`;
 
           // Nothing reaches a client without a person's OK. An AI phone call is client-facing, so
-          // instead of dialing it goes on the OK list with its script; a person makes (or approves)
+          // instead of dialing it goes in Permissions with its script; a person makes (or approves)
           // the call. Automatic AI calls come back once a calls provider is connected in Plugins.
           const { createTask } = await import('@/lib/platform/tasks');
           const callTask = {
@@ -172,7 +172,7 @@ export async function POST(request: Request) {
           await createTask(tenantId, { ...callTask, assigned_to: quote.created_by_email || null })
             .catch(() => createTask(tenantId, { ...callTask, assigned_to: null }));
           await supabase.from('quotations').update({ follow_up_status: 'Call Task Created', last_contact_date: new Date().toISOString() }).eq('id', quote.id);
-          await supabase.from('status_logs').insert([{ quotation_id: quote.id, old_status: quote.status, new_status: quote.status, comments: `Follow-up agent [${agent.name}] asked for a call; it is on the OK list for a person.` }]);
+          await supabase.from('status_logs').insert([{ quotation_id: quote.id, old_status: quote.status, new_status: quote.status, comments: `Follow-up agent [${agent.name}] asked for a call; it is in Permissions for a person.` }]);
           
           processedCount++;
 

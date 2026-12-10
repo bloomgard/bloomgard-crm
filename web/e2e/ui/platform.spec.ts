@@ -5,7 +5,7 @@ import { makeQuote, TestQuote } from '../helpers/fixtures';
 import { openAppFresh as openApp, go, openSetting, pageErrors } from './_app';
 
 /**
- * The workspace platform in the browser: the OK list (approve runs the change), notifications,
+ * The workspace platform in the browser: the Permissions list (approve runs the change), notifications,
  * team notes on a quote, Studio (apply and roll back a drafted change, which shows up on Quotes),
  * and the Automations and Plugins settings pages.
  */
@@ -27,10 +27,10 @@ test.describe.serial('Workspace platform', () => {
     await cleanup.run();
   });
 
-  test('the sidebar has the OK list and Studio, and each new screen opens cleanly', async ({ page }) => {
+  test('the sidebar has the Permissions list and Studio, and each new screen opens cleanly', async ({ page }) => {
     const errors = pageErrors(page);
     await openApp(page);
-    for (const [nav, heading] of [['OK list', 'OK list'], ['Studio', 'Studio'], ['Team', 'Team']] as const) {
+    for (const [nav, heading] of [['Permissions', 'Permissions'], ['Studio', 'Studio'], ['Team', 'Team']] as const) {
       await go(page, nav);
       await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible();
     }
@@ -44,16 +44,16 @@ test.describe.serial('Workspace platform', () => {
     expect(errors, errors.join('\n')).toEqual([]);
   });
 
-  test('an approval on the OK list runs exactly when approved', async ({ page }) => {
+  test('an approval in Permissions runs exactly when approved', async ({ page }) => {
     await admin().from('master_data').insert({
       tenant_id: actor.tenantId, category: 'task', label: `Move ${q.qn} ${tag}`,
       metadata: {
         type: 'approval', status: 'open', source: 'workflow', source_label: `Workflow: test ${tag}`, quote_id: q.id, qn: q.qn, created_by: actor.email,
-        action: { kind: 'update_quote_status', title: 'Change quote status', summary: `${q.qn}: Inquiry → ${stage}`, details: [['Status', `Inquiry → ${stage}`]], payload: { qn: q.qn, status: stage, comment: `Approved from the OK list ${tag}` } },
+        action: { kind: 'update_quote_status', title: 'Change quote status', summary: `${q.qn}: Inquiry → ${stage}`, details: [['Status', `Inquiry → ${stage}`]], payload: { qn: q.qn, status: stage, comment: `Approved from Permissions ${tag}` } },
       },
     });
     await openApp(page);
-    await go(page, 'OK list');
+    await go(page, 'Permissions');
     await page.getByRole('tab', { name: /Needs your OK/ }).click();
     const approve = page.getByRole('button', { name: `Approve Move ${q.qn} ${tag}` });
     await expect(approve).toBeVisible({ timeout: 20_000 });
@@ -61,7 +61,7 @@ test.describe.serial('Workspace platform', () => {
     await approve.click();
     await waitFor(async () => (await admin().from('quotations').select('status').eq('id', q.id).single()).data!.status === stage, 20_000, 1000, 'status moved');
     const { data: log } = await admin().from('status_logs').select('changed_by, comments').eq('quotation_id', q.id).eq('new_status', stage);
-    expect(log?.[0]).toMatchObject({ changed_by: actor.email, comments: `Approved from the OK list ${tag}` });
+    expect(log?.[0]).toMatchObject({ changed_by: actor.email, comments: `Approved from Permissions ${tag}` });
   });
 
   test('a team note is posted on the quote and the bell shows a notification that opens its quote', async ({ page }) => {

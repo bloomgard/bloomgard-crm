@@ -120,7 +120,7 @@ const HELP: Record<string, { text: string; href: string }> = {
   'settings:personalization': { text: 'Switch between the light (Kora) and dark (Raat) themes.', href: 'configuration/settings/#personalization' },
   'settings:ai-personality': { text: 'Set tone, English level, how eager the replies sound, and your own instructions. Add routing rules to forward certain mail to a teammate.', href: 'ai/ai-assistant/#ai-settings-managersadmins' },
   'settings:quote-template': { text: 'Set your company name and logo and edit the HTML used for quote PDFs. Use {{field_name}} to insert quote values and {{company_logo}} for your logo.', href: 'configuration/settings/#quote-template' },
-  'settings:automations': { text: 'Rules that run by themselves: when something happens to a quote, check conditions, then act. Anything a client would see waits on the OK list for a person.', href: 'platform/automations/' },
+  'settings:automations': { text: 'Rules that run by themselves: when something happens to a quote, check conditions, then act. Anything a client would see waits in Permissions for a person.', href: 'platform/automations/' },
   'settings:plugins': { text: 'Connect Bloomgard to other tools: a signed webhook, Slack, an inbound API for your website form, and an accounting export.', href: 'platform/plugins/' },
   tasks: { text: 'Approvals the AI and your automations prepared, and to-dos the team assigned. Approve runs the change exactly as shown. Automations only wait here for steps set to ask first.', href: 'platform/ok-list/' },
   team: { text: 'Each person\'s quotes, pipeline value, wins, open tasks and quiet quotes, and a feed of what moved. Managers and admins only.', href: 'platform/team/' },
@@ -186,7 +186,7 @@ export default function ClientDashboard() {
   const [records, setRecords] = useState([]);
   const [currentView, setCurrentView] = useState("home"); // the AI command centre is the landing view
   useEffect(() => {
-    const names: Record<string, string> = { home: 'Home', pipeline: 'Quotes', inbox: 'Inbox', alerts: 'Follow ups', leadgen: 'Lead Gen', docs: 'Documents', settings: 'Settings', new_entry: 'New quote', agents: 'Agents', tasks: 'OK list', team: 'Team', studio: 'Studio' };
+    const names: Record<string, string> = { home: 'Home', pipeline: 'Quotes', inbox: 'Inbox', alerts: 'Follow ups', leadgen: 'Lead Gen', docs: 'Documents', settings: 'Settings', new_entry: 'New quote', agents: 'Agents', tasks: 'Permissions', team: 'Team', studio: 'Studio' };
     document.title = `${names[currentView] || 'Workspace'} · Bloomgard CMA`;
   }, [currentView]);
   const [settingsSubView, setSettingsSubView] = useState<'menu' | 'master-data' | 'users' | 'blueprint' | 'email' | 'data' | string>('menu');
@@ -1056,7 +1056,7 @@ export default function ClientDashboard() {
 
   const [prefillNote, setPrefillNote] = useState<null | { client: string; qn: string; count: number; before: any }>(null);
 
-  // ── Platform: the OK list badge, requests handed to the AI, saved quote views ──
+  // ── Platform: the Permissions list badge, requests handed to the AI, saved quote views ──
   const [taskCounts, setTaskCounts] = useState<{ approvals: number; todos: number }>({ approvals: 0, todos: 0 });
   const [pendingAsk, setPendingAsk] = useState('');
   const [savedViews, setSavedViews] = useState<any[]>([]);
@@ -2234,7 +2234,7 @@ Command: ${dashCommand}`;
             ['pipeline', <div key='pipeline' className='flex items-center gap-2'><Rocket className='w-4 h-4' /> Quotes</div>],
             ['inbox', <div key='inbox' className='flex items-center gap-2'><Inbox className='w-4 h-4' /> Inbox</div>],
             ['alerts', <div key='alerts' className='flex items-center gap-2'><Bell className='w-4 h-4' /> Follow ups</div>],
-            ['tasks', <div key='tasks' className='flex items-center gap-2'><CheckSquare className='w-4 h-4' /> OK list</div>],
+            ['tasks', <div key='tasks' className='flex items-center gap-2'><CheckSquare className='w-4 h-4' /> Permissions</div>],
             ['leadgen', <div key='leadgen' className='flex items-center gap-2'><Magnet className='w-4 h-4' /> Lead Gen</div>],
             ['docs', <div key='docs' className='flex items-center gap-2'><FileText className='w-4 h-4' /> Docs</div>],
             // everyone plans and chats; People & activity inside it is for managers and admins
@@ -2332,7 +2332,7 @@ Command: ${dashCommand}`;
         {currentView === "tasks" && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-5xl mx-auto">
             <header className="mb-6">
-              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">OK list</h2><DocsLink view="tasks" /></div>
+              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">Permissions</h2><DocsLink view="tasks" /></div>
               <p className="text-sm text-gray-600 mt-1">What waits on a person: changes the AI and your automations prepared, and to-dos the team gave each other.</p>
             </header>
             <TasksView

@@ -102,7 +102,7 @@ function PeopleActivity({ isManager, onOpenQuote }: Props) {
   if (!isManager) {
     return (
       <div className={s.wrap}>
-        <p className={s.empty}>Only managers and admins see the team view. Your own tasks are on the OK list.</p>
+        <p className={s.empty}>Only managers and admins see the team view. Your own tasks are in Permissions.</p>
       </div>
     );
   }

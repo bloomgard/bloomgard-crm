@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'Bloomgard CMA',
     short_name: 'Bloomgard',
-    description: 'Your sales desk, run by AI: quotes, inbox, follow-ups and the OK list.',
+    description: 'Your sales desk, run by AI: quotes, inbox, follow-ups and the Permissions list.',
     start_url: '/dashboard',
     scope: '/',
     display: 'standalone',
@@ -17,7 +17,7 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: '/brand/app-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
     shortcuts: [
-      { name: 'OK list', url: '/dashboard?view=tasks' },
+      { name: 'Permissions', url: '/dashboard?view=tasks' },
       { name: 'New quote', url: '/dashboard?view=new_entry' },
     ],
   };
