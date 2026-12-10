@@ -255,8 +255,12 @@ export function cleanManifest(raw: any): Manifest {
   };
 }
 
-const autoHash = (a: AppAutomation) => sha256(JSON.stringify([a.trigger, a.conditions, a.actions])).slice(0, 12);
-const stepsHash = (w: Pick<WorkflowData, 'trigger' | 'conditions' | 'actions'>) => sha256(JSON.stringify([w.trigger, w.conditions, w.actions]));
+/** JSON with keys sorted: the database stores objects with its own key order, so plain JSON would not compare. */
+const canon = (v: any): string => Array.isArray(v) ? `[${v.map(canon).join(',')}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}`
+  : JSON.stringify(v ?? null);
+const autoHash = (a: AppAutomation) => sha256(canon([a.trigger, a.conditions, a.actions])).slice(0, 12);
+const stepsHash = (w: Pick<WorkflowData, 'trigger' | 'conditions' | 'actions'>) => sha256(canon([w.trigger, w.conditions, w.actions]));
 const hostOf = (u: string | null) => (u ? new URL(u).host : '');
 
 /** Everything a manifest asks for, as grant keys. */

@@ -72,5 +72,11 @@ export const POST = withCtx(async (ctx, _req, body) => {
     config: body.config && typeof body.config === 'object' ? body.config : undefined,
     events: Array.isArray(body.events) ? body.events : undefined,
   });
+  // disconnecting the older shop connection switches its automations off, as for any plugin: a shop
+  // moved to the plugin framework would otherwise answer the same customer twice
+  if (type === 'ecommerce' && body.enabled === false) {
+    const { updateRec } = await import('@/lib/platform/store');
+    for (const id of Object.values(rec.data.config?.automations || {}) as string[]) await updateRec(ctx.tenantId, 'workflow', id, { enabled: false }).catch(() => {});
+  }
   return { plugin: redact(rec) };
 }, { managerOnly: true });

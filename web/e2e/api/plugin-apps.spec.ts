@@ -38,7 +38,7 @@ test.describe.serial('Plugins from any company', () => {
     permissions: ['quotes.create', 'datasheets.write', 'automations', 'events', 'ai.tools'],
     api_url: base, events: ['quote.status_changed'],
     datasheets: [{ key: 'stock', name: `E2E stock ${tag}`, use_when: 'never, it is a test' }],
-    automations: [{ key: 'packing', name: 'Plan packing', trigger: { type: 'webhook.in' }, conditions: [], actions: [{ type: 'create_task', params: { title: 'Pack {{order_no}} (e2e)', due_in_days: 1 } }] }],
+    automations: [{ key: 'packing', name: 'Plan packing', trigger: { type: 'webhook.in' }, conditions: [], actions: [{ type: 'create_task', params: { title: 'Pack {{order_no}} (e2e)', due_in_days: 1, assign_to: 'owner' } }] }],   // keys the database reorders
     tools: [
       { name: 'list_products', title: 'Reading products', effect: 'read', description: 'Products in the test shop with price.', input_schema: { type: 'object', properties: { query: { type: 'string' } } } },
       { name: 'set_price', title: 'Change a price', effect: 'write', preview: true, description: 'Change the price of one product.', input_schema: { type: 'object', required: ['sku', 'price'], properties: { sku: { type: 'string' }, price: { type: 'number', minimum: 0 } } } },

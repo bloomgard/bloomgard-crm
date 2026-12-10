@@ -204,7 +204,13 @@ test.describe.serial('BeC-P integration', () => {
     expect(r).toMatchObject({ applied: true, scopes: ['inventory'] });
     expect((await shop('/api/public/quotes', { client_name: 'x' })).status).toBe(403);
     expect((await shop('/api/public/integration', { action: 'automations' })).status).toBe(403);
+    const { data: p } = await admin().from('master_data').select('metadata').eq('tenant_id', actor.tenantId).eq('category', 'plugin').contains('metadata', { type: 'ecommerce' }).single();
+    const flows = Object.values((p!.metadata as any).config.automations || {}) as string[];
     expect((await plugins({ enabled: false })).status).toBe(200);
     expect((await shop('/api/public/integration')).status).toBe(401);
+    // its shop automations go off with it, so a shop moved to the plugin framework never answers twice
+    const on = ((await admin().from('master_data').select('metadata').in('id', flows)).data || []).map((r: any) => r.metadata.enabled);
+    expect(flows.length).toBe(5);
+    expect(on).toEqual([false, false, false, false, false]);
   });
 });
