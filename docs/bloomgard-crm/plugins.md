@@ -53,6 +53,23 @@ give someone a task, or post to Slack.
 **Call it from your website's server**, never from code that runs in the shopper's browser: anyone
 could read the token there. **Make a new token** replaces it; the old one stops working at once.
 
+## Bloomgard for eCommerce
+
+Connects your online shop through BeC-P, the Bloomgard e-commerce plugin. Your website talks only to
+BeC-P, and BeC-P talks to the CMA with its own key. Choose what the key may do, make it, and paste it
+into BeC-P.
+
+| Permission | What happens |
+|---|---|
+| Orders | Website orders and enquiries become quotes. |
+| Inventory | A **Shop inventory** datasheet shows live price and stock, and Bloomgard AI replies from it. |
+| Automations | Adds five automations: email the quote after an order (with a dispatch task), shipped, cancelled, quote for an enquiry, and an AI reply to client emails. The last two wait on the OK list. |
+| Stages | BeC-P hears when the stage of a website order changes. |
+
+The key cannot read your quotes, emails, customers or other company data. The AI reply automation
+drafts for **every** client email in the workspace, not only shop customers. If you already use
+**Website orders: tag and confirm**, switch it off, or customers get two emails.
+
 ## Accounting export
 
 Pick a date range and **Download**: one line per item of every approved quote.

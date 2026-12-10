@@ -162,7 +162,7 @@ export type CommentData = {
 
 /* ---------------------------------------------------------------- plugins */
 
-export type PluginType = 'webhook' | 'slack' | 'inbound_api' | 'accounting_export' | 'whatsapp' | 'calls';
+export type PluginType = 'webhook' | 'slack' | 'inbound_api' | 'accounting_export' | 'whatsapp' | 'calls' | 'ecommerce';
 
 export type PluginData = {
   type: PluginType;
