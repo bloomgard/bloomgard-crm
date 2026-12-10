@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import crypto from 'crypto';
+import http from 'http';
+import type { AddressInfo } from 'net';
 import { createClient } from '@supabase/supabase-js';
 import { admin, resolveActor, Actor, Cleanup } from '../helpers/db';
 import { ENV, runTag, need } from '../helpers/env';
@@ -109,7 +112,10 @@ test.describe.serial('BeC-P integration', () => {
     expect((req!.metadata as any).action.kind).toBe('ecommerce_automations');
     expect((await decide(installed.request_id, adminToken)).status).toBe(200);
     expect(await enabled()).toEqual([true, true, true, true, true]);
-    // the AI reply automation drafts only for website orders
+    // that approval is the permission: no step then waits for an OK per email
+    const steps = ((await admin().from('master_data').select('metadata').in('id', Object.values(ids))).data || []).flatMap((r: any) => r.metadata.actions);
+    expect(steps.filter((a: any) => a.approval)).toEqual([]);
+    // the AI reply automation answers only for website orders
     const { data: reply } = await admin().from('master_data').select('metadata').eq('id', ids.email_reply).single();
     expect((reply!.metadata as any).conditions).toEqual([{ field: 'source', op: 'eq', value: 'website' }]);
     // it may run only the automations it set up
@@ -118,6 +124,75 @@ test.describe.serial('BeC-P integration', () => {
     expect((await shop(`/api/public/automations/${other!.id}`, {})).status).toBe(403);
     const hook = await (await shop('/api/public/integration', { action: 'webhook', url: 'https://example.com/becp-stages' })).json();
     expect(hook.secret).toMatch(/^bgs_/);
+  });
+
+  test('Bloomgard AI reads and changes the shop through BeC-P, signed, and only for managers', async () => {
+    test.skip(!/localhost|127\.0\.0\.1/.test(ENV.baseUrl), 'needs a local mock shop the CMA can reach');
+    // a mock BeC-P: checks every signature, keeps products in memory, records who asked
+    let secret = '';
+    const seen: Array<{ method: string; path: string; actor: string; role: string }> = [];
+    const products: any[] = [{ sku: 'SAMPLE-1', name: 'Sample product', category: 'Samples', unit: 'PCS', price: 499, stock: 10, active: true }];
+    const server = http.createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        const send = (status: number, body: any) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
+        const ts = String(req.headers['x-bloomgard-timestamp'] || '');
+        const want = crypto.createHmac('sha256', secret).update(`${ts}.${req.method}.${req.url}.${raw}`).digest('hex');
+        if (req.headers['x-bloomgard-signature'] !== `sha256=${want}` || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return send(401, { error: 'Bad signature.' });
+        const role = String(req.headers['x-bloomgard-role']);
+        seen.push({ method: req.method!, path: req.url!, actor: String(req.headers['x-bloomgard-actor']), role });
+        const u = new URL(req.url!, 'http://x');
+        const path = u.pathname.replace(/^\/cma-api\/site1/, '');
+        if (req.method === 'GET' && path === '/products') return send(200, { products: products.filter((p) => !u.searchParams.get('q') || JSON.stringify(p).toLowerCase().includes(u.searchParams.get('q')!.toLowerCase())) });
+        if (req.method === 'POST' && role === 'agent') return send(403, { error: 'Only managers and admins can change products.' });
+        if (req.method === 'POST' && path === '/products') { const p = { sku: `SKU-${products.length + 1}`, active: true, ...JSON.parse(raw) }; products.push(p); return send(200, { product: p }); }
+        const m = path.match(/^\/products\/(.+)$/);
+        if (req.method === 'POST' && m) { const p = products.find((x) => x.sku === decodeURIComponent(m[1])); if (!p) return send(404, { error: 'No such product.' }); Object.assign(p, JSON.parse(raw)); return send(200, { product: p }); }
+        send(404, { error: 'Not found.' });
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const base = `http://localhost:${(server.address() as AddressInfo).port}/cma-api/site1`;
+    const exec = (kind: string, payload: any, token = adminToken) => fetch(url('/api/agent/execute'), { method: 'POST', headers: authed(token) as any, body: JSON.stringify({ kind, payload }) });
+    try {
+      // before BeC-P gives its address, the AI says the shop is not connected
+      const early = await (await exec('shop_add_product', { name: 'X', price: 1 })).json();
+      expect(early.error).toMatch(/not connected/i);
+
+      const reg = await (await shop('/api/public/integration', { action: 'api', url: base })).json();
+      expect(reg.secret).toMatch(/^bga_/);
+      secret = reg.secret;
+      expect((await shop('/api/public/integration', { action: 'api', url: 'http://evil.example/x' })).status).toBe(400);   // https only
+      // the secret never reaches the browser
+      const listed = JSON.stringify(await (await fetch(url('/api/plugins'), { headers: authed(adminToken) as any })).json());
+      expect(listed).not.toContain(secret);
+
+      // an admin adds a product (after pressing Confirm in the chat), signed and named
+      const add = await (await exec('shop_add_product', { name: `E2E Mug ${tag}`, price: 249.5, stock: 7, unit: 'PCS' })).json();
+      expect(add.ok).toBe(true);
+      expect(add.message).toContain(`E2E Mug ${tag}`);
+      expect(products.find((p) => p.name === `E2E Mug ${tag}`)).toMatchObject({ price: 249.5, stock: 7 });
+      expect(seen.at(-1)).toMatchObject({ method: 'POST', actor: actor.email, role: 'admin' });
+
+      // a manager changes the price; the CMA looks the product up first
+      const upd = await (await exec('shop_update_product', { sku: 'SAMPLE-1', price: 599 }, manager.token)).json();
+      expect(upd.ok).toBe(true);
+      expect(products[0].price).toBe(599);
+      expect(seen.slice(-2).map((x) => x.method)).toEqual(['GET', 'POST']);
+      expect(seen.at(-1)).toMatchObject({ actor: manager.email, role: 'manager' });
+
+      // nonsense is refused before anything is sent
+      expect((await (await exec('shop_update_product', { sku: 'SAMPLE-1', stock: -3 })).json()).error).toMatch(/whole number/);
+      expect((await (await exec('shop_update_product', { sku: 'NOPE-9', price: 1 })).json()).error).toMatch(/no product/i);
+
+      // a new secret (BeC-P reconnecting) makes the old one useless
+      const again = await (await shop('/api/public/integration', { action: 'api', url: base })).json();
+      expect(again.secret).not.toBe(secret);
+      expect((await (await exec('shop_update_product', { sku: 'SAMPLE-1', price: 1 })).json()).error).toMatch(/bad signature/i);
+    } finally {
+      server.close();
+    }
   });
 
   test('taking a permission back, then disconnecting, shuts it out at once', async () => {

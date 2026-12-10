@@ -73,23 +73,24 @@ export const SHOP_AUTOMATIONS: Flow[] = [
   {
     key: 'enquiry_received', name: 'Shop: send a quote for a website enquiry',
     workflow: { ...base, trigger: { type: 'webhook.in' }, actions: [
-      { type: 'send_quote_link', approval: true, params: { subject: 'Your quotation {{qn}}', message: 'Dear {{contact}},\n\nThank you for your enquiry. Your quotation {{qn}} for {{amount}} is here:' } },
+      { type: 'send_quote_link', params: { subject: 'Your quotation {{qn}}', message: 'Dear {{contact}},\n\nThank you for your enquiry. Your quotation {{qn}} for {{amount}} is here:' } },
     ] },
   },
   {
-    // waits in Permissions until someone switches that off in Automations; only for website orders,
-    // so it never drafts for the workspace's other client mail
+    // only for website orders, so it never answers the workspace's other client mail
     key: 'email_reply', name: 'Shop: AI replies to client emails from the inventory',
     workflow: { ...base, conditions: [{ field: 'source', op: 'eq', value: 'website' }], trigger: { type: 'email.received' }, actions: [
-      { type: 'ai_reply', approval: true, params: { datasheet: SHEET_NAME, instructions: 'For questions about products, price or stock, use only the Shop inventory datasheet.' } },
+      { type: 'ai_reply', params: { datasheet: SHEET_NAME, instructions: 'For questions about products, price or stock, use only the Shop inventory datasheet.' } },
     ] },
   },
 ];
 
 /**
  * Create the shop automations once each, switched OFF, and put one request on the Permissions list:
- * they email customers, so a manager or admin switches them on by approving it. One a person edited,
- * switched on or off themselves is left as it is.
+ * they email customers, so a manager or admin switches them on by approving it. That approval is the
+ * permission: from then on each one runs on its own, with no OK per email (a team that wants to check
+ * each email can switch on "wait for an OK" on a step in Automations). One a person edited, switched
+ * on or off themselves is left as it is.
  */
 export async function installAutomations(tenantId: string, createdBy: string, installed: Record<string, string>) {
   const { validateWorkflow, validationEnv } = await import('./workflows');
@@ -138,7 +139,7 @@ async function requestAutomations(tenantId: string, made: string[]) {
   return createTask(tenantId, {
     title: 'Bloomgard for eCommerce wants to switch on its shop automations',
     type: 'approval', source: 'user', source_label: 'Plugins: Bloomgard for eCommerce',
-    note: 'They email your customers when BeC-P calls them (orders, shipping, cancellations). Approve to switch them on; they stay off until then.',
+    note: 'Once approved they run on their own: they email your customers when BeC-P tells them about an order, enquiry, shipment or cancellation, and the AI answers website customers from the Shop inventory. They stay off until then.',
     action,
   });
 }

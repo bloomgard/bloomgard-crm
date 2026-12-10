@@ -68,14 +68,21 @@ waits in **Permissions** until an admin approves it. To change permissions later
 |---|---|
 | Orders | Website orders and enquiries become quotes. |
 | Inventory | A **Shop inventory** datasheet shows live price and stock, and Bloomgard AI replies from it. |
-| Automations | Adds five automations: email the quote after an order (with a dispatch task), shipped, cancelled, quote for an enquiry, and an AI reply to client emails. The last two wait in Permissions. |
+| Automations | Adds five automations: email the quote after an order (with a dispatch task), shipped, cancelled, quote for an enquiry, and an AI reply to client emails. They start switched off and wait in Permissions; once approved they run on their own. |
 | Stages | BeC-P hears when the stage of a website order changes. |
 
 The key cannot read your quotes, emails, customers or other company data. The AI reply automation
-drafts only for emails about quotes that came from the website, and each draft waits in Permissions.
+answers only emails about quotes that came from the website. To check each email before it goes,
+switch on **Wait for an OK in Permissions first** on that step in Automations.
 People sign in to BeC-P with their CMA account. BeC-P is told each person's role and what an admin
 lets them see (User Access → May see). If you already use
 **Website orders: tag and confirm**, switch it off, or customers get two emails.
+
+**Ask Bloomgard AI about your shop.** Once BeC-P is connected, ask on Home things like "brief me about
+my shop customers", "what sold this month?" or "add a product: Steel mug, ₹249, 20 in stock".
+Bloomgard AI reads products, orders and customers live from BeC-P. It adds or changes a product only
+after you press **Confirm**, and only for managers and admins. Orders and customers are company
+data: an agent sees them only if an admin allows company data for them (User Access → May see).
 
 ## Accounting export
 

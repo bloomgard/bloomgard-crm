@@ -45,6 +45,6 @@ export default defineConfig({
 
   // Serve the production build locally unless pointed at a deployed URL.
   webServer: isLocal
-    ? { command: `npx next start -p ${PORT}`, url: BASE_URL, timeout: 120_000, reuseExistingServer: true }
+    ? { command: `npx next start -p ${PORT}`, url: BASE_URL, timeout: 120_000, reuseExistingServer: true, env: { E2E_LOCAL_URLS: '1' } }
     : undefined,
 });

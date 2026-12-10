@@ -12,6 +12,9 @@ export const maxDuration = 60;
  *   POST { action: 'automations' }                creates the shop automations once, switched off, and asks for
  *                                                 them to be switched on in Permissions → { automations, pending, request_id }
  *   POST { action: 'webhook', url }               where stage changes are sent → { secret } (stages)
+ *   POST { action: 'api', url }                   BeC-P's address for this site, so Bloomgard AI can read the shop
+ *                                                 and, once a person confirms, change products → { secret }
+ *                                                 (signs every CMA request; see lib/platform/shopApi.ts)
  */
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
 const connection = (request: Request) => findIntegration((request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim());
@@ -28,6 +31,15 @@ export async function POST(request: Request) {
   if (!c) return fail('Invalid or disabled connection key.', 401);
   let body: any;
   try { body = await request.json(); } catch { return fail('Send a JSON body.'); }
+  if (body?.action === 'api') {
+    // the CMA calling BeC-P, as the signed-in person: nothing here changes the workspace, so no permission
+    try {
+      const url = validateUrl('webhook', String(body.url || ''));
+      const secret = `bga_${crypto.randomBytes(24).toString('base64url')}`;
+      await saveConfig(c.tenantId, { api_url: url, api_secret: secret });
+      return Response.json({ ok: true, secret });
+    } catch (e: any) { return fail(e.message || 'Could not do that.'); }
+  }
   const needs: Record<string, Scope> = { inventory: 'inventory', automations: 'automations', webhook: 'stages' };
   const scope = needs[body?.action];
   if (!scope) return fail('Unknown action.');

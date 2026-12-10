@@ -82,7 +82,7 @@ export function redact(p: Rec<PluginData> | null) {
   if (config.secret) config.secret = `••••${last4(config.secret)}`;
   if (config.url && p.data.type === 'slack') config.url = String(config.url).replace(/(hooks\.slack\.com\/services\/)(.+)(.{4})$/, '$1••••$3');
   delete config.token_hash;
-  if (p.data.type === 'ecommerce') delete config.secret;
+  if (p.data.type === 'ecommerce') { delete config.secret; delete config.api_secret; }
   return { id: p.id, ...p.data, config };
 }
 
@@ -91,7 +91,8 @@ export function validateUrl(type: PluginType, raw: string): string {
   const s = String(raw || '').trim();
   let u: URL;
   try { u = new URL(s); } catch { throw new Error(`"${s}" is not a valid URL.`); }
-  const localDev = process.env.NODE_ENV !== 'production' && u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname);
+  // the local e2e run serves a production build and sets E2E_LOCAL_URLS=1 to reach its own mocks
+  const localDev = (process.env.NODE_ENV !== 'production' || process.env.E2E_LOCAL_URLS === '1') && u.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(u.hostname);
   if (u.protocol !== 'https:' && !localDev) throw new Error('Use an https:// address.');
   if (type === 'slack' && !s.startsWith('https://hooks.slack.com/')) throw new Error('A Slack incoming webhook URL starts with https://hooks.slack.com/.');
   return s;
