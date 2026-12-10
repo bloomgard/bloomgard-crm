@@ -83,6 +83,7 @@ export function redact(p: Rec<PluginData> | null) {
   if (config.url && p.data.type === 'slack') config.url = String(config.url).replace(/(hooks\.slack\.com\/services\/)(.+)(.{4})$/, '$1••••$3');
   delete config.token_hash;
   if (p.data.type === 'ecommerce') { delete config.secret; delete config.api_secret; }
+  if (p.data.type === 'app') delete config.secret;
   return { id: p.id, ...p.data, config };
 }
 
@@ -242,11 +243,18 @@ export async function deliverToPlugins(ev: PlatformEvent): Promise<number> {
     && (p.data.events || DEFAULT_EVENTS).includes(ev.type));
   // BeC-P is told only about stage changes, and below only for quotes it made itself
   const shop = ev.type === 'quote.status_changed' ? all.find((p) => p.data.type === 'ecommerce' && p.data.enabled && p.data.config?.url && p.data.config?.scopes?.includes('stages')) : null;
-  if (!targets.length && !shop) return 0;
+  // plugins from any company hear only about quotes they created (apps.ts checks what each may get)
+  const apps = ev.quoteId && all.some((p) => p.data.type === 'app' && p.data.enabled);
+  if (!targets.length && !shop && !apps) return 0;
   const [quote, wsName] = await Promise.all([quoteSummary(ev.tenantId, ev.quoteId), workspaceName(ev.tenantId)]);
   if (shop && quote?.via === 'ecommerce') targets.push(shop);
   const results = await Promise.all(targets.map((p) => deliverOne(p, ev, quote, wsName)));
-  return results.filter((r) => r.ok).length;
+  let appSent = 0;
+  if (apps && quote?.via?.startsWith('app:')) {
+    const { deliverToApps } = await import('./apps');
+    appSent = await deliverToApps(ev, quote, () => ({ event: ev.type, workspace: { id: ev.tenantId, name: wsName }, quote, data: ev.data || {}, actor: ev.actorEmail || null, sent_at: new Date().toISOString() }));
+  }
+  return results.filter((r) => r.ok).length + appSent;
 }
 
 /** A workflow's "post to Slack" / "call webhook" step: send one message through an enabled plugin. */

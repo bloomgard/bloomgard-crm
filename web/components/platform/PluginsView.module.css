@@ -74,3 +74,11 @@
 .fields code { font-size: 12px; background: var(--color-gray-100); padding: 1px 5px; border-radius: 5px; }
 .fields p { line-height: 1.55; color: var(--color-gray-600); }
 @media (max-width: 640px) { .fields dl { grid-template-columns: minmax(0, 1fr); } }
+
+/* a plugin from another company: what it asks for, one line each, grouped */
+.appItems { display: flex; flex-direction: column; gap: 12px; border: 0; padding: 0; margin: 0; }
+.appItems legend { margin-bottom: 6px; }
+.appGroup { display: flex; flex-direction: column; gap: 6px; }
+.appGroup .check { display: flex; align-items: flex-start; line-height: 1.45; }
+.appGroup .check input { margin-top: 3px; flex: none; }
+.waiting { color: var(--color-gray-500); font-style: normal; }

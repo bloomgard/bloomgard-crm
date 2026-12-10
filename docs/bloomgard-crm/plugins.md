@@ -84,6 +84,24 @@ Bloomgard AI reads products, orders and customers live from BeC-P. It adds or ch
 after you press **Confirm**, and only for managers and admins. Orders and customers are company
 data: an agent sees them only if an admin allows company data for them (User Access → May see).
 
+## Plugins from other companies
+
+Any company can build a plugin for Bloomgard: a shop, an ERP, a delivery or payments system. You
+need nothing from Bloomgard to connect one:
+
+1. **Connect a plugin** (managers and admins) shows a key once. Paste it into the plugin.
+2. The plugin tells Bloomgard what it needs: create quotes, keep a datasheet, add automations, be told
+   about the quotes it made, and tools Bloomgard AI can use.
+3. That arrives as **one request in Permissions**, in plain words. Only an admin can approve it.
+   Nothing works before that. Once approved it works on its own: its automations run without an OK per
+   email, and Bloomgard AI can use its tools. A tool that changes something there (adding a product,
+   say) still shows a **Confirm** card to the person who asked.
+4. If the plugin later asks for more, only the new part waits in Permissions.
+
+On the plugin's card an admin can untick any single thing to take it back, **Try a tool** to see what
+Bloomgard AI would get, make a new key, or **Disconnect** it (its automations are switched off; what it
+already made stays). Building one: [Build a plugin](plugin-developers.md).
+
 ## Accounting export
 
 Pick a date range and **Download**: one line per item of every approved quote.

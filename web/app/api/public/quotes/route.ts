@@ -1,5 +1,6 @@
 import { db } from '@/lib/agent/core';
 import { findIntegration, findTenantByInboundToken } from '@/lib/platform/plugins';
+import { findApp, requirePerm } from '@/lib/platform/apps';
 
 export const maxDuration = 30;
 
@@ -37,7 +38,10 @@ export async function POST(request: Request) {
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
   const shop = await findIntegration(token);
   if (shop && !shop.config.scopes?.includes('orders')) return bad('This connection has no "orders" permission.', 403);
-  const tenantId = shop?.tenantId || await findTenantByInboundToken(token);
+  // a plugin from any company, with the "quotes.create" permission an admin approved
+  const app = shop ? null : await findApp(token);
+  if (app) { try { requirePerm(app, 'quotes.create'); } catch (e: any) { return bad(e.message, 403); } }
+  const tenantId = shop?.tenantId || app?.tenant_id || await findTenantByInboundToken(token);
   if (!tenantId) return bad('Invalid or disabled API token.', 401);
   if (limited(token)) return bad('Too many requests. Try again in a minute.', 429);
 
@@ -69,11 +73,12 @@ export async function POST(request: Request) {
     if (!status) return bad(`status must be one of this workspace's stages: ${stages.join(', ')}.`);
   }
 
-  // BeC-P repeats a request it got no answer to: give it the quote it already made
-  const site = shop ? str(body?.site_id, 60) : '';
-  if (shop && reference) {
+  // a plugin repeats a request it got no answer to: give it the quote it already made
+  const via = shop ? 'ecommerce' : app ? `app:${app.data.config.app_id}` : '';
+  const site = via ? str(body?.site_id, 60) : '';
+  if (via && reference) {
     const { data: had } = await db.from('quotations').select('id, qn_number, status').eq('tenant_id', tenantId)
-      .eq('custom_metadata->>integration', 'ecommerce').eq('custom_metadata->>integration_site', site).eq('custom_metadata->>reference', reference).limit(1);
+      .eq('custom_metadata->>integration', via).eq('custom_metadata->>integration_site', site).eq('custom_metadata->>reference', reference).limit(1);
     if (had?.[0]) return Response.json({ qn_number: had[0].qn_number, quote_id: had[0].id, status: had[0].status, existed: true });
   }
 
@@ -90,7 +95,7 @@ export async function POST(request: Request) {
   const owner = (await systemCtx(tenantId).catch(() => null))?.email || null;
   const { createQuoteFromAnalysis } = await import('@/lib/quoteFromEmail');
   let out: any;
-  try { out = await createQuoteFromAnalysis({ tenantId, analysis, agentEmail: owner, source: 'inbound_api', tag: body?.tag || null, status, reference: reference || null, extraMeta: shop ? { integration: 'ecommerce', integration_site: site } : undefined }); }
+  try { out = await createQuoteFromAnalysis({ tenantId, analysis, agentEmail: owner, source: 'inbound_api', tag: body?.tag || null, status, reference: reference || null, extraMeta: via ? { integration: via, integration_site: site } : undefined }); }
   catch (e: any) { return bad(e.message || 'Could not create the quote.', 500); }
 
   // record where it came from (the enquiry route labels everything as an inbound email)

@@ -14,7 +14,15 @@ type Plugin = {
   type: string; name: string; blurb: string; category: string; needsAccount: boolean; needs?: string;
   fields: Field[]; hasEvents: boolean; state: State;
 };
-type Payload = { can_manage: boolean; is_admin?: boolean; ecommerce_pending?: Array<{ id: string; scopes: string[]; by: string | null }>; ecommerce_automations_pending?: { id: string; names: string[] } | null; scopes: Array<{ id: string; label: string }>; events: Array<{ type: string; label: string }>; plugins: Plugin[] };
+type AppItem = { key: string; kind: string; text: string; granted: boolean };
+type App = {
+  id: string; connected: boolean; registered: boolean; key_last4: string | null; issued_at: string | null; issued_by: string | null;
+  name: string | null; provider: string | null; description: string | null; homepage: string | null; version: string | null;
+  app_id: string | null; host: string | null; registered_at: string | null; items: AppItem[];
+  read_tools: Array<{ name: string; title: string }>; request_id: string | null;
+  last_call: { at: string; ok: boolean; error?: string } | null;
+};
+type Payload = { apps?: App[]; can_manage: boolean; is_admin?: boolean; ecommerce_pending?: Array<{ id: string; scopes: string[]; by: string | null }>; ecommerce_automations_pending?: { id: string; names: string[] } | null; scopes: Array<{ id: string; label: string }>; events: Array<{ type: string; label: string }>; plugins: Plugin[] };
 
 const GROUPS = ["Automation", "Data in", "Accounting", "Channels"];
 const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : "");
@@ -59,7 +67,148 @@ export default function PluginsView({ isManager }: { isManager: boolean }) {
           </section>
         );
       })}
+      <Apps apps={data.apps || []} canManage={canManage} isAdmin={!!data.is_admin} onChanged={load} />
     </div>
+  );
+}
+
+/**
+ * Plugins made by any company. A manager makes a key; the plugin sends the CMA its manifest (what it
+ * needs); an admin approves that once in Permissions. Admins can take any single part back here.
+ */
+function Apps({ apps, canManage, isAdmin, onChanged }: { apps: App[]; canManage: boolean; isAdmin: boolean; onChanged: () => void }) {
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const connect = async () => {
+    setBusy(true); setErr("");
+    try { const out = await api<{ token: string }>("/api/plugins", { json: { type: "app", action: "key" } }); setToken(out.token); onChanged(); }
+    catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  };
+  return (
+    <section className={s.group} aria-labelledby="pg-apps" data-testid="apps">
+      <h3 id="pg-apps" className={s.groupTitle}>Plugins from other companies</h3>
+      <p className={s.muted}>
+        Any company can build a plugin for Bloomgard. It says what it needs (create quotes, keep a datasheet, add
+        automations, give Bloomgard AI tools) and an admin approves that once, in Permissions. Nothing works before that.
+      </p>
+      <div className={s.list}>
+        {apps.map((a) => <AppCard key={a.id} a={a} canManage={canManage} isAdmin={isAdmin} onChanged={onChanged} />)}
+      </div>
+      {canManage && (
+        <div className={s.actions}>
+          <button type="button" className={s.btn} disabled={busy} onClick={connect}>{busy ? "Working…" : "Connect a plugin"}</button>
+        </div>
+      )}
+      {token && (
+        <div className={s.tokenBox} role="status">
+          <p><b>Copy this key now and paste it into the plugin.</b> It is shown only once. The plugin then tells Bloomgard what it needs, and an admin approves that in Permissions.</p>
+          <code className={s.token}>{token}</code>
+        </div>
+      )}
+      {err && <p className={s.error} role="alert">{err}</p>}
+    </section>
+  );
+}
+
+const KIND_ORDER = ["Permission", "Talks to", "Datasheet", "Automation", "AI tool that reads", "AI tool that changes things", "Is told"];
+
+function AppCard({ a, canManage, isAdmin, onChanged }: { a: App; canManage: boolean; isAdmin: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [token, setToken] = useState("");
+  const [tool, setTool] = useState(a.read_tools[0]?.name || "");
+  const [input, setInput] = useState("{}");
+  const [answer, setAnswer] = useState("");
+  const waiting = a.items.filter((i) => !i.granted).length;
+  const status = !a.registered ? "Not set up yet" : waiting ? "Waiting for approval" : "On";
+
+  const act = async (label: string, body: Record<string, unknown>, question?: string) => {
+    if (question && !window.confirm(question)) return;
+    setBusy(label); setMsg(null);
+    try {
+      const out = await api<any>("/api/plugins", { json: { type: "app", id: a.id, ...body } });
+      if (out?.token) setToken(out.token);
+      onChanged();
+    } catch (e: any) { setMsg({ ok: false, text: e.message }); } finally { setBusy(""); }
+  };
+  const tryIt = async () => {
+    let parsed: unknown;
+    try { parsed = JSON.parse(input || "{}"); } catch { setMsg({ ok: false, text: "The input is not valid JSON." }); return; }
+    setBusy("try"); setMsg(null); setAnswer("");
+    try { const out = await api<any>("/api/plugins", { json: { type: "app", id: a.id, action: "try", tool, input: parsed } }); setAnswer(JSON.stringify(out.result, null, 2)); }
+    catch (e: any) { setMsg({ ok: false, text: e.message }); } finally { setBusy(""); }
+  };
+
+  const groups = KIND_ORDER.map((k) => [k, a.items.filter((i) => i.kind === k)] as const).filter(([, l]) => l.length);
+
+  return (
+    <article className={s.card} data-plugin="app" data-app={a.app_id || ""}>
+      <header className={s.head}>
+        <div className={s.titleCol}>
+          <h4 className={s.name}>{a.name || "New plugin"}</h4>
+          <p className={s.blurb}>
+            {a.registered
+              ? <>{a.provider}{a.version ? ` · version ${a.version}` : ""}{a.host ? ` · ${a.host}` : ""}{a.description ? <><br />{a.description}</> : null}</>
+              : <>Key ending <code>••••{a.key_last4}</code> made {when(a.issued_at || undefined)}{a.issued_by ? ` by ${a.issued_by}` : ""}. Paste it into the plugin; it will say here what it needs.</>}
+          </p>
+        </div>
+        <span className={`${s.pill} ${status === "On" ? s.pillOn : s.pillWait}`}>{status}</span>
+      </header>
+
+      {groups.length > 0 && (
+        <fieldset className={s.appItems} disabled={!isAdmin || !!busy} data-testid="app-items">
+          <legend className={s.label}>{isAdmin ? "What it may do (untick to take it back)" : "What it asks for"}</legend>
+          {groups.map(([k, l]) => (
+            <div key={k} className={s.appGroup}>
+              <p className={s.help}>{k}</p>
+              {l.map((i) => (
+                <label key={i.key} className={s.check}>
+                  <input type="checkbox" checked={i.granted} onChange={(e) => act(`grant:${i.key}`, { action: "grant", key: i.key, on: e.target.checked })} />
+                  <span>{i.text}{!i.granted && <em className={s.waiting}> · waiting for approval</em>}</span>
+                </label>
+              ))}
+            </div>
+          ))}
+        </fieldset>
+      )}
+      {waiting > 0 && <p className={s.muted}>{isAdmin ? "Approve it in Permissions, or tick what you allow here." : "Waiting for an admin to approve it in Permissions."}</p>}
+
+      {isAdmin && a.read_tools.length > 0 && (
+        <details className={s.fields}>
+          <summary>Try a tool</summary>
+          <label className={s.field}>
+            <span className={s.label}>Tool</span>
+            <select className={s.input} value={tool} onChange={(e) => setTool(e.target.value)}>
+              {a.read_tools.map((t) => <option key={t.name} value={t.name}>{t.title}</option>)}
+            </select>
+          </label>
+          <label className={s.field}>
+            <span className={s.label}>Input (JSON)</span>
+            <textarea className={s.input} rows={3} value={input} onChange={(e) => setInput(e.target.value)} spellCheck={false} />
+          </label>
+          <div className={s.actions}><button type="button" className={s.btnGhost} disabled={!!busy || !tool} onClick={tryIt}>{busy === "try" ? "Asking…" : "Run"}</button></div>
+          {answer && <pre className={s.curl}>{answer}</pre>}
+        </details>
+      )}
+
+      {canManage && (
+        <div className={s.actions}>
+          <button type="button" className={s.btnGhost} disabled={!!busy} onClick={() => act("key", { action: "key" }, "Make a new key? The current one stops working straight away.")}>{busy === "key" ? "Working…" : "Make a new key"}</button>
+          <button type="button" className={s.btnGhost} disabled={!!busy} onClick={() => act("off", { action: "disconnect" }, `Disconnect ${a.name || "this plugin"}? Its key stops working and its automations are switched off. What it already made stays.`)}>Disconnect</button>
+        </div>
+      )}
+      {token && (
+        <div className={s.tokenBox} role="status">
+          <p><b>Copy this key now.</b> It is shown only once.</p>
+          <code className={s.token}>{token}</code>
+        </div>
+      )}
+      {a.last_call && (
+        <p className={`${s.last} ${a.last_call.ok ? "" : s.lastBad}`}>Last call {when(a.last_call.at)}: {a.last_call.ok ? "answered" : a.last_call.error}</p>
+      )}
+      {msg && <p className={msg.ok ? s.ok : s.error} role="status">{msg.text}</p>}
+    </article>
   );
 }
 

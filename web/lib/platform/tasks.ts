@@ -73,6 +73,10 @@ export async function decideTask(ctx: AgentCtx, id: string, decision: 'approve' 
   if (d.action.kind === 'ecommerce_scopes' && ctx.role !== 'admin' && ctx.role !== 'super_admin') {
     throw new Error('Only an admin can change what Bloomgard for eCommerce may do. That is not allowed for your role.');
   }
+  // only an admin gives a plugin permissions
+  if (d.action.kind === 'app_grant' && ctx.role !== 'admin' && ctx.role !== 'super_admin') {
+    throw new Error('Only an admin can give a plugin permissions. That is not allowed for your role.');
+  }
   // approve: the person may have edited the draft (e.g. the email body) before approving
   const payload = o.payload && typeof o.payload === 'object' ? { ...d.action.payload, ...o.payload } : d.action.payload;
   const { executeAction } = await import('@/lib/agent/tools');
@@ -82,7 +86,9 @@ export async function decideTask(ctx: AgentCtx, id: string, decision: 'approve' 
       ? await (await import('./ecommerce')).approveScopes(ctx, payload)
       : d.action.kind === 'ecommerce_automations'
         ? await (await import('./ecommerce')).approveAutomations(ctx, payload)
-        : await executeAction(d.action.kind, payload, ctx);
+        : d.action.kind === 'app_grant'
+          ? await (await import('./apps')).approveApp(ctx, payload)
+          : await executeAction(d.action.kind, payload, ctx);
     const rec = await updateRec<TaskData>(ctx.tenantId, 'task', id, { status: 'done', decided_by: ctx.email, decided_at: now, result: out.message, action: { ...d.action, payload } });
     await emitSafe({ type: 'task.completed', tenantId: ctx.tenantId, quoteId: d.quote_id || null, actorEmail: ctx.email, data: { task_id: id, title: task.title } });
     return rec;

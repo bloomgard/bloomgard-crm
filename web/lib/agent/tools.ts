@@ -253,7 +253,7 @@ Change shapes:
   }, ['sku']),
 ];
 
-const WRITE_TOOLS = new Set(['send_email', 'create_quote', 'update_quote_status', 'set_quote_tag', 'create_datasheet', 'update_datasheet', 'update_master_item', 'add_master_item', 'update_settings', 'add_log_entry', 'change_form', 'add_user', 'create_task', 'add_note', 'share_quote', 'convert_lead', 'update_lead', 'new_product', 'keep_attachments', 'shop_add_product', 'shop_update_product']);
+const WRITE_TOOLS = new Set(['send_email', 'create_quote', 'update_quote_status', 'set_quote_tag', 'create_datasheet', 'update_datasheet', 'update_master_item', 'add_master_item', 'update_settings', 'add_log_entry', 'change_form', 'add_user', 'create_task', 'add_note', 'share_quote', 'convert_lead', 'update_lead', 'new_product', 'keep_attachments', 'shop_add_product', 'shop_update_product', 'app_tool']);
 export const isWriteTool = (name: string) => WRITE_TOOLS.has(name);
 
 export const TOOL_LABELS: Record<string, string> = {
@@ -504,6 +504,12 @@ export type ToolOutput = { result: any; blocks?: any[]; pending?: any };
 
 export async function runTool(name: string, a: any, ctx: AgentCtx): Promise<ToolOutput> {
   if (COMPANY_READ_TOOLS.has(name) && !mayReadCompany(ctx)) return { result: { error: NO_COMPANY_READ } };
+  // "<plugin>__<tool>": a tool from a plugin an admin approved (lib/platform/apps.ts)
+  const apps = await import('@/lib/platform/apps');
+  if (apps.isAppToolName(name)) {
+    try { return await apps.runAppTool(ctx, name, a) as ToolOutput; }
+    catch (e: any) { return { result: { error: e.message } }; }
+  }
   switch (name) {
     case 'get_overview': {
       const o = await buildOverview(ctx);
@@ -1266,6 +1272,12 @@ export async function prepare(name: string, a: any, ctx: AgentCtx): Promise<Tool
         };
         break;
       }
+      case 'app_tool': {
+        // re-checked on Confirm: still approved, still this person's role, input still fits
+        const { prepareAppTool } = await import('@/lib/platform/apps');
+        action = await prepareAppTool(ctx, String(a?.tool || ''), a?.input);
+        break;
+      }
       case 'shop_add_product': {
         needManager(ctx);
         const { cleanProduct, shopConnection } = await import('@/lib/platform/shopApi');
@@ -1576,6 +1588,10 @@ export async function executeAction(kind: string, raw: any, ctx: AgentCtx): Prom
       const { addComment } = await import('@/lib/platform/comments');
       const c = await addComment(ctx.tenantId, { quote_id: q.id, qn: q.qn_number, body: p.body, author_id: ctx.userId, author_email: ctx.email, author_name: ctx.profile?.full_name || null } as any);
       return { ok: true, message: `Note added to ${q.qn_number}${c.data.mentions?.length ? `; ${c.data.mentions.length} ${c.data.mentions.length === 1 ? 'person was' : 'people were'} notified` : ''}.`, refresh: ['quotes'] };
+    }
+    case 'app_tool': {
+      const { executeAppTool } = await import('@/lib/platform/apps');
+      return executeAppTool(ctx, p);
     }
     case 'shop_add_product': case 'shop_update_product': {
       needManager(ctx);

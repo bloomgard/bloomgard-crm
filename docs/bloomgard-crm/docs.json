@@ -59,6 +59,7 @@
       "title": "Developers",
       "pages": [
         "api-reference",
+        "plugin-developers",
         "data-model"
       ]
     },
