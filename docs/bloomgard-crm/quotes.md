@@ -78,8 +78,8 @@ dropdown, paragraph, attachment or formula.
 
 A quote moves through **your workspace's own pipeline**. The stages are whatever the
 **Master Status** field lists in the [Field Configurator](/crm/configuration/settings#master-status) — the
-buttons on an open quote, the Quotes filter, the Status Log and Bloomgard AI all offer those
-same stages and nothing else. A new workspace starts with *Inquiry, Quotation Given,
+Status Log on an open quote, the Quotes filter and Bloomgard AI all offer those same stages and
+nothing else. To move a quote, open it and use **Add entry** in its Status Log. A new workspace starts with *Inquiry, Quotation Given,
 Approved, Lost*.
 
 Two names mean something to the product wherever they appear:

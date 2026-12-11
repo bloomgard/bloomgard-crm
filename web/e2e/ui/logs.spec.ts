@@ -140,7 +140,7 @@ test.describe.serial('Log modules', () => {
 
   // The transition row used to offer a fixed Draft/Pending/Approved/Rejected/Lost, which on a
   // workspace with its own pipeline set a status nothing else in the app knew about.
-  test('the quote viewer offers this workspace\'s own stages, and Escape closes it', async ({ page }) => {
+  test('the quote viewer offers this workspace\'s own stages in its Status Log, and Escape closes it', async ({ page }) => {
     await openApp(page);
     await go(page, 'Quotes');
     await page.getByText(q.qn, { exact: true }).first().click();
@@ -153,12 +153,13 @@ test.describe.serial('Log modules', () => {
       .flatMap((f: any) => String(f.options || '').split(',').map((o: string) => o.trim()))
       .filter(Boolean);
     expect(configured.length).toBeGreaterThan(0);
-    for (const stage of configured) {
-      await expect(panel.getByRole('button', { name: stage, exact: true })).toBeVisible();
-    }
-    for (const notOurs of ['Draft', 'Pending', 'Rejected']) {
-      if (!configured.includes(notOurs)) await expect(panel.getByRole('button', { name: notOurs, exact: true })).toHaveCount(0);
-    }
+    // the stage is chosen in the Status Log only: no separate row of stage buttons
+    await expect(panel.getByText('Current Status')).toHaveCount(0);
+    const log = panel.locator('[data-log-module="Status Log"]');
+    await log.getByRole('button', { name: 'Add entry' }).click();
+    const offered = (await log.locator('.log-add label', { hasText: 'Status' }).locator('select option').allTextContents()).map((o) => o.trim()).filter(Boolean);
+    for (const stage of configured) expect(offered).toContain(stage);
+    for (const notOurs of ['Draft', 'Pending', 'Rejected']) if (!configured.includes(notOurs)) expect(offered).not.toContain(notOurs);
 
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);

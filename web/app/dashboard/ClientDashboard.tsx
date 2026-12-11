@@ -4246,37 +4246,16 @@ Command: ${dashCommand}`;
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row gap-4 mb-8 p-5 bg-gray-50 border border-gray-200 rounded-2xl items-center shadow-sm">
-              <div className="min-w-[120px]">
-                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Current Status</p>
-                <p className="text-sm font-bold text-gray-900">{selectedRecord.status}</p>
-              </div>
-              <div className="flex-1 overflow-x-auto pb-1 scrollbar-hide w-full">
-                <div className="flex gap-2 mb-6">
-                  {/* The stages are this workspace's own (Field Configurator → Master Status),
-                      never a fixed list: a hardcoded one would set a status the pipeline has no name for. */}
-                  {selectedRecord.status === 'Lead' ? (
-                    <button
-                      onClick={() => updateStatus(selectedRecord.id, allStatuses.find((s: string) => s !== 'Lead') || 'Inquiry')}
-                      className="px-6 py-2.5 rounded-xl text-xs font-bold uppercase tracking-widest shadow-md active:scale-95 transition-all bg-gray-900 text-white w-full"
-                    >
-                      <Zap className="w-4 h-4 inline mr-2" /> Convert to Quote
-                    </button>
-                  ) : (
-                    (allStatuses as string[]).filter((s) => s !== 'Lead').map(s => (
-                      <button
-                        key={s}
-                        onClick={() => updateStatus(selectedRecord.id, s)}
-                        disabled={selectedRecord.status === s}
-                        className={`px-4 py-2 rounded-xl text-[10px] font-bold uppercase tracking-widest shadow-sm active:scale-95 transition-all whitespace-nowrap ${selectedRecord.status === s ? 'bg-gray-900 text-white shadow-md' : 'bg-white text-gray-600 border border-gray-200 hover:border-gray-400 hover:text-gray-900'}`}
-                      >
-                        {s}
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
+            {/* the stage is chosen in the Status Log below; a lead keeps its Convert button, which also turns
+                its AI-read items into line items */}
+            {selectedRecord.status === 'Lead' && (
+              <button
+                onClick={() => updateStatus(selectedRecord.id, allStatuses.find((s: string) => s !== 'Lead') || 'Inquiry')}
+                className="mb-8 px-6 py-2.5 rounded-xl text-xs font-bold uppercase tracking-widest shadow-md active:scale-95 transition-all bg-gray-900 text-white w-full"
+              >
+                <Zap className="w-4 h-4 inline mr-2" /> Convert to Quote
+              </button>
+            )}
 
             <LogModule
               section={statusLogSection}
