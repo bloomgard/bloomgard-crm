@@ -53,6 +53,25 @@ export const APP_EVENTS = [
 /** Automation steps a plugin may not use: they would send company data elsewhere or let an AI act broadly. */
 const BLOCKED_STEPS = new Set(['http_request', 'ai_task', 'webhook', 'slack']);
 
+/** What each step takes, listed in the spec so a plugin can tell what this CMA understands (e.g. create_task's done). */
+const STEP_PARAMS: Record<string, string[]> = {
+  change_status: ['status', 'comment'],
+  add_log_entry: ['module', 'values'],
+  create_task: ['title', 'assign_to', 'due_in_days', 'note', 'done'],
+  notify: ['to', 'title', 'body'],
+  send_email: ['to', 'subject', 'body'],
+  ai_follow_up: ['to', 'instructions'],
+  assign: ['to'],
+  add_note: ['body'],
+  set_tag: ['color'],
+  send_quote_link: ['subject', 'message'],
+  ai_reply: ['datasheet', 'instructions'],
+  ai_summary: ['to', 'instructions'],
+  ai_tag: ['rules'],
+  ai_check: ['question'],
+  stats_report: ['to', 'title'],
+};
+
 const ROLES = ['agent', 'manager', 'admin'] as const;
 type Role = (typeof ROLES)[number];
 
@@ -857,7 +876,7 @@ export async function appSpec() {
     permissions: APP_PERMISSIONS,
     events: APP_EVENTS,
     automation_triggers: TRIGGER_OPTIONS.map((t) => ({ type: t.type, label: t.label })),
-    automation_steps: ACTION_OPTIONS.filter((a) => !BLOCKED_STEPS.has(a.type)).map((a) => ({ type: a.type, label: a.label, emails_customers: !!a.clientFacing })),
+    automation_steps: ACTION_OPTIONS.filter((a) => !BLOCKED_STEPS.has(a.type)).map((a) => ({ type: a.type, label: a.label, emails_customers: !!a.clientFacing, params: STEP_PARAMS[a.type] || [] })),
     roles: ROLES,
     schema_keywords: [...SCHEMA_KEYS],
     limits: { tools: 30, automations: 20, datasheets: 5, manifest_bytes: 100_000, tool_answer_bytes: 200_000, call_timeout_seconds: 10, clock_skew_seconds: 300 },

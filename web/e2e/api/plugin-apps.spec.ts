@@ -105,6 +105,9 @@ test.describe.serial('Plugins from any company', () => {
   test('the vocabulary is public; a manager makes a key that can do nothing yet', async () => {
     const spec = await (await fetch(url('/api/public/plugin/spec'))).json();
     expect(spec.permissions.map((p: any) => p.id)).toEqual(['quotes.create', 'quotes.update', 'datasheets.write', 'automations', 'events', 'ai.tools']);
+    // each step says what it takes, so a plugin can tell what this CMA understands
+    expect(spec.automation_steps.find((x: any) => x.type === 'create_task').params).toContain('done');
+    for (const x of spec.automation_steps) expect(x.params.length, x.type).toBeGreaterThan(0);
     expect(spec.automation_steps.map((s: any) => s.type)).not.toContain('http_request');
 
     const r = await (await plugins({ action: 'key' }, manager.token)).json();

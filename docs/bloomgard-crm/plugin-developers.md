@@ -65,7 +65,7 @@ deletes the key and the secret and switches your automations off; data you alrea
       "conditions": [],
       "actions": [
         { "type": "send_quote_link", "params": { "subject": "Your order {{order_no}}", "message": "Dear {{contact}},\n\nThank you for order {{order_no}}." } },
-        { "type": "create_task", "params": { "title": "Pack and ship {{order_no}}", "assign_to": "owner", "due_in_days": 1 } }
+        { "type": "create_task", "params": { "title": "Order {{order_no}}: quote and bill emailed", "assign_to": "owner", "done": true } }
       ]
     }
   ],
@@ -95,7 +95,7 @@ deletes the key and the secret and switches your automations off; data you alrea
 | `api_url` | `https://` on a public host, no user name or password. Required for `events` and `tools`. Tools are called at `<api_url>/tools/<name>`, events go to `<api_url>/events`. |
 | `events` | `quote.status_changed`, `quote.updated`. Only ever about quotes **you** created. |
 | `datasheets` | Up to 5. `key`: lower-case, digits and `_`. The CMA makes each sheet the first time you write it and refuses if Company data already has a sheet of that name. |
-| `automations` | Up to 20. `trigger`, `conditions` and `actions` use the same vocabulary as Settings → Automations (see the spec). Steps that would send company data elsewhere or let an AI act broadly (`http_request`, `webhook`, `slack`, `ai_task`) are not allowed. They are checked against the workspace (stages, people) when you register. |
+| `automations` | Up to 20. `trigger`, `conditions` and `actions` use the same vocabulary as Settings → Automations (see the spec). Steps that would send company data elsewhere or let an AI act broadly (`http_request`, `webhook`, `slack`, `ai_task`) are not allowed. They are checked against the workspace (stages, people) when you register. The spec's `automation_steps` lists each step's `params`, so you can tell what this CMA understands. `create_task` with `"done": true` records what the automation did straight in Done (no due date, nobody notified) instead of making a to-do: use it for anything nobody has to act on. |
 | `tools` | Up to 30. `name`: lower-case, digits and `_`, 2–32 characters. `effect`: `read` or `write`. `min_role`: `agent`, `manager` or `admin` (default `agent` for read, `manager` for write). `personal_data: true` hides the tool from people who may not read company data. `preview: true` asks you to describe a change before the person confirms it. `input_schema`: a JSON Schema object using `type, description, properties, required, items, enum, minimum, maximum, minLength, maxLength, minItems, maxItems, default, format`; other keywords are dropped. |
 
 The whole manifest is at most 100 KB.
