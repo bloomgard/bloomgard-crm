@@ -13,7 +13,7 @@ import { ACTION_OPTIONS, APPROVABLE, OP_OPTIONS, TRIGGER_OPTIONS, inr } from './
 import { TAGS, tagOf, toTag } from '@/lib/tags';
 import { DEFAULT_TIME, QUOTE_FREE_FIELDS, STAT_METRICS, WEEKDAYS } from './workflowTemplates';
 import { IST, normTime, onceAt, slotDue } from './schedule';
-import type { StatMetric } from './types';
+import type { StatMetric, WorkflowVersionBase } from './types';
 import { FAST_MODEL, parseModelJson } from '@/lib/ai/models';
 import type {
   ActionType, Condition, PlatformEvent, Rec, Trigger, WorkflowAction, WorkflowData, WorkflowRunData,
@@ -242,6 +242,37 @@ type ValidationEnv = { statuses?: string[]; logModules?: Array<{ title: string; 
  * Clean a workflow and throw a readable error on anything that would not run. Pass `env` (the
  * workspace's stages, log modules and people) to check names against the workspace too.
  */
+/* ------------------------------------------------------------------ past versions */
+
+const canonical = (v: any): string => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join(',')}}`
+  : JSON.stringify(v ?? null);
+const versionOf = (name: string, d: Pick<WorkflowData, 'trigger' | 'conditions' | 'actions'>): WorkflowVersionBase =>
+  ({ name, trigger: d.trigger, conditions: d.conditions || [], actions: d.actions || [] });
+export const HISTORY_KEEP = 25;
+
+/**
+ * Before an automation's name, trigger, conditions or steps change: keep what was there, so anyone who
+ * can edit automations can put it back. The first change also keeps it as the original. Switching an
+ * automation on or off is not a new version.
+ */
+export function keepVersion(cur: { title: string; data: WorkflowData }, by: string, next: { name?: string; data: Pick<WorkflowData, 'trigger' | 'conditions' | 'actions'> }): Pick<WorkflowData, 'history' | 'original'> {
+  const before = versionOf(cur.title, cur.data);
+  const keep = { history: cur.data.history || [], original: cur.data.original || null };
+  if (canonical(before) === canonical(versionOf(next.name ?? cur.title, next.data))) return keep;
+  return {
+    original: keep.original || before,
+    history: [{ ...before, replaced_at: new Date().toISOString(), replaced_by: by }, ...keep.history].slice(0, HISTORY_KEEP),
+  };
+}
+
+/** The version to restore: 'original', or a place in the history (0 = the one before the latest change). */
+export function pickVersion(data: WorkflowData, which: unknown): WorkflowVersionBase {
+  const v = which === 'original' ? data.original : Number.isInteger(which) ? data.history?.[which as number] : null;
+  if (!v) throw new Error('That earlier version is not kept.');
+  return versionOf(v.name, v);
+}
+
 export function validateWorkflow(w: any, env: ValidationEnv = {}): WorkflowData {
   if (!w || typeof w !== 'object') throw new Error('Describe the automation: a trigger and at least one step.');
   const t = w.trigger || {};

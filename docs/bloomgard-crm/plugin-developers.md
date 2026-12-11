@@ -64,8 +64,8 @@ deletes the key and the secret and switches your automations off; data you alrea
       "trigger": { "type": "webhook.in" },
       "conditions": [],
       "actions": [
-        { "type": "send_quote_link", "params": { "subject": "Your order {{order_no}}", "message": "Dear {{contact}},\n\nThank you for order {{order_no}}." } },
-        { "type": "create_task", "params": { "title": "Order {{order_no}}: quote and bill emailed", "assign_to": "owner", "done": true } }
+        { "type": "send_email", "params": { "to": "client", "subject": "Your order {{order_no}}", "body": "Dear {{contact}},\n\nThank you for your order {{order_no}}. Your invoice: {{invoice_url}}\n\nRegards" } },
+        { "type": "create_task", "params": { "title": "Order {{order_no}}: bill emailed", "assign_to": "owner", "done": true } }
       ]
     }
   ],

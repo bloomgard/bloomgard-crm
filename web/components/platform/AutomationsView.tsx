@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Play, Plus, Sparkles, Trash2, X, ArrowUp, ArrowDown, FlaskConical, Pencil } from "lucide-react";
+import { Play, Plus, Sparkles, Trash2, X, ArrowUp, ArrowDown, FlaskConical, Pencil, History } from "lucide-react";
 import { api } from "@/lib/platform/client";
 import {
   ACTION_GROUPS, ACTION_OPTIONS, APPROVABLE, BASE_FIELDS, CLIENT_FACING, OP_OPTIONS, PLACEHOLDERS, STAT_METRICS, TRIGGER_GROUPS, TRIGGER_OPTIONS,
@@ -111,6 +111,7 @@ export default function AutomationsView({ isManager, onOpenQuote, onAskAI }: Pro
   const [dry, setDry] = useState<DryResult | null>(null);
   const [notice, setNotice] = useState("");
   const [aiText, setAiText] = useState("");
+  const [versionsOf, setVersionsOf] = useState<string | null>(null);
   const canEdit = isManager && (meta?.canEdit ?? true);
 
   const load = useCallback(async () => {
@@ -141,6 +142,16 @@ export default function AutomationsView({ isManager, onOpenQuote, onAskAI }: Pro
   const remove = (w: Listed) => {
     if (!confirm(`Delete "${w.name}"? It stops running straight away. Its run history is kept.`)) return;
     run(`del-${w.id}`, async () => { await api(`/api/workflows/${w.id}`, { method: "DELETE" }); await load(); });
+  };
+
+  // put an earlier version back; the current one is kept too, so a restore can itself be undone
+  const restore = (w: Listed, which: number | "original", label: string) => {
+    if (!confirm(`Put "${w.name}" back to ${label}? What it has now is kept under Past versions.`)) return;
+    run(`restore-${w.id}`, async () => {
+      await api(`/api/workflows/${w.id}`, { method: "PATCH", json: { restore: which } });
+      setNotice(`"${w.name}" is back to ${label}.`);
+      await load();
+    });
   };
 
   const runNow = (w: Listed) => {
@@ -232,11 +243,38 @@ export default function AutomationsView({ isManager, onOpenQuote, onAskAI }: Pro
                     <span className={s.rowName}>{w.name}{w.source === "ai" && <em className={s.tag}>Built by AI</em>}</span>
                     <span className={s.rowSentence}>{describeWorkflow(w, fieldLabel)}</span>
                     <span className={s.rowMeta}>{w.runs ? `Ran ${w.runs} time${w.runs === 1 ? "" : "s"} · last ${ago(w.last_run_at)}` : "Has not run yet"}{w.created_by ? ` · by ${w.created_by}` : ""}</span>
+                    {versionsOf === w.id && (
+                      <div className={s.versions} role="region" aria-label={`Past versions of ${w.name}`}>
+                        {!w.history?.length && !w.original ? <p className={s.emptySmall}>No earlier versions yet. Each change from now on keeps the version it replaced.</p> : (
+                          <ul>
+                            {(w.history || []).map((v, i) => (
+                              <li key={i}>
+                                <div>
+                                  <b>Before the change on {when(v.replaced_at)}</b> <span>by {v.replaced_by}</span>
+                                  <p>{v.name !== w.name ? `${v.name}: ` : ""}{describeWorkflow(v, fieldLabel)}</p>
+                                </div>
+                                {canEdit && <button className={s.secondary} disabled={busy === `restore-${w.id}`} onClick={() => restore(w, i, `the version from before ${when(v.replaced_at)}`)}>Restore</button>}
+                              </li>
+                            ))}
+                            {w.original && (
+                              <li>
+                                <div>
+                                  <b>Original</b> <span>as it was first set up</span>
+                                  <p>{w.original.name !== w.name ? `${w.original.name}: ` : ""}{describeWorkflow(w.original, fieldLabel)}</p>
+                                </div>
+                                {canEdit && <button className={s.secondary} disabled={busy === `restore-${w.id}`} onClick={() => restore(w, "original", "its original steps")}>Restore</button>}
+                              </li>
+                            )}
+                          </ul>
+                        )}
+                      </div>
+                    )}
                   </div>
                   {canEdit && (
                     <div className={s.rowActions}>
                       <button className={s.icon} onClick={() => runNow(w)} disabled={busy === `run-${w.id}`} title="Run now" aria-label={`Run ${w.name} now`}><Play aria-hidden /></button>
                       <button className={s.icon} onClick={() => edit(w)} title="Edit" aria-label={`Edit ${w.name}`}><Pencil aria-hidden /></button>
+                      <button className={s.icon} onClick={() => setVersionsOf(versionsOf === w.id ? null : w.id)} title="Past versions" aria-label={`Past versions of ${w.name}`} aria-expanded={versionsOf === w.id}><History aria-hidden /></button>
                       <button className={`${s.icon} ${s.danger}`} onClick={() => remove(w)} title="Delete" aria-label={`Delete ${w.name}`}><Trash2 aria-hidden /></button>
                     </div>
                   )}
@@ -284,6 +322,8 @@ export default function AutomationsView({ isManager, onOpenQuote, onAskAI }: Pro
     </div>
   );
 }
+
+const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 /* ------------------------------------------------------------------ builder */
 

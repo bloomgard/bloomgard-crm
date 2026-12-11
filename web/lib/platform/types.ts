@@ -127,7 +127,14 @@ export type WorkflowData = {
   last_run_at?: string | null;
   last_checked_at?: string | null; // the scheduler's last look at it: each time slot runs once
   updated_at?: string;
+  /** earlier versions, newest first: each one is what was there before a change, so a step deleted by mistake can be put back */
+  history?: WorkflowVersion[];
+  /** the version from before its first recorded change: always there to go back to */
+  original?: WorkflowVersionBase | null;
 };
+
+export type WorkflowVersionBase = { name: string; trigger: Trigger; conditions: Condition[]; actions: WorkflowAction[] };
+export type WorkflowVersion = WorkflowVersionBase & { replaced_at: string; replaced_by: string };
 
 export type WorkflowRunData = {
   workflow_id: string;

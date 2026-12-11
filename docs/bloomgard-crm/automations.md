@@ -62,7 +62,7 @@ Each condition picks a field, a comparison that suits it and a value, from lists
 |---|---|
 | **Quote** | move it to a stage · add a log entry · set the colour tag · hand it to someone · add a team note |
 | **Email** | send an email · email the client a link to the quote (their page to view, accept or ask for changes) |
-| **Team** | create a task · notify people in the app |
+| **Team** | create a task (in To-dos, or straight in Done as a record of what the automation did) · notify people in the app |
 | **AI** | write a follow-up to the client · **reply to the email using company data** (pick a [datasheet](/crm/sales/master-data), or let it use whichever applies) · summarise it for the team · pick the colour tag by your rule ("red if over ₹5 lakh, green for repeat clients") · **check something** and stop if not ("the email asks for a price") · **AI does it**: any instruction in your words |
 | **API** | call your webhook · post to Slack · **call any https web address** with what you choose to send |
 | **Stats** | send the numbers (pipeline, open and quiet quotes, new this week, won this month, unread emails, new leads) to the managers, a person or Slack |
@@ -96,6 +96,15 @@ customer their quote link".
 
 There is no invoice document yet: the link shows the quote. Tax invoices with their own numbering
 are planned.
+
+## Past versions
+
+Every change to an automation's name, trigger, conditions or steps keeps the version it replaced. Click
+the clock on an automation to see them, newest first, with who changed it and when, and its
+**Original** at the bottom. **Restore** puts one back. What it had until then is kept too, so a restore
+can itself be undone. Switching an automation on or off is not a new version. Managers and admins can
+restore, as they are the ones who can edit automations. The last 25 versions are kept, and the original
+always is.
 
 ## The promises
 

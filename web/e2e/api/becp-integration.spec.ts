@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import http from 'http';
 import type { AddressInfo } from 'net';
 import { createClient } from '@supabase/supabase-js';
-import { admin, resolveActor, Actor, Cleanup } from '../helpers/db';
+import { admin, resolveActor, Actor, Cleanup, waitFor } from '../helpers/db';
 import { ENV, runTag, need } from '../helpers/env';
 import { userToken, authed } from '../helpers/agent';
 
@@ -14,7 +14,7 @@ import { userToken, authed } from '../helpers/agent';
  * the stage webhook. Every call is checked against what is granted at that moment.
  */
 test.describe.serial('BeC-P integration', () => {
-  let actor: Actor; let tag: string; let adminToken: string; let key = '';
+  let actor: Actor; let tag: string; let adminToken: string; let key = ''; let orderQn = '';
   let manager: { id: string; email: string; token: string };
   const cleanup = new Cleanup();
   const url = (p: string) => `${ENV.baseUrl}${p}`;
@@ -84,6 +84,7 @@ test.describe.serial('BeC-P integration', () => {
     const a = await shop('/api/public/quotes', order);
     expect(a.status, await a.clone().text()).toBe(200);
     const first = await a.json();
+    orderQn = first.qn_number;
     cleanup.add(async () => {
       await admin().from('quotation_items').delete().eq('quotation_id', first.quote_id); await admin().from('status_logs').delete().eq('quotation_id', first.quote_id);
       await admin().from('quotations').delete().eq('id', first.quote_id); await admin().from('clients').delete().eq('tenant_id', actor.tenantId).eq('company_name', order.client_name);
@@ -115,6 +116,21 @@ test.describe.serial('BeC-P integration', () => {
     // that approval is the permission: no step then waits for an OK per email
     const steps = ((await admin().from('master_data').select('metadata').in('id', Object.values(ids))).data || []).flatMap((r: any) => r.metadata.actions);
     expect(steps.filter((a: any) => a.approval)).toEqual([]);
+    // an order emails the customer the shop's bill only, never the CMA's own quote link; the record lands in Done
+    const ran = await shop(`/api/public/automations/${ids.order_confirmed}`, { qn: orderQn, order_no: `ORD-${tag}`, invoice_url: `https://shop.example/invoice/${tag}` });
+    expect(ran.status, await ran.clone().text()).toBe(200);
+    const mail = await waitFor(async () => {
+      const { data } = await admin().from('master_data').select('metadata').eq('tenant_id', actor.tenantId).eq('category', 'outbound_email').eq('label', `Your order ORD-${tag}`);
+      return data?.length ? data[0] : null;
+    });
+    cleanup.add(async () => { await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'outbound_email').eq('label', `Your order ORD-${tag}`); });
+    const text = JSON.stringify(mail);
+    expect(text).toContain(`https://shop.example/invoice/${tag}`);
+    expect(text).not.toMatch(/\/q\//);
+    const { data: record } = await admin().from('master_data').select('label, metadata').eq('tenant_id', actor.tenantId).eq('category', 'task').like('label', `Order ORD-${tag}%`);
+    expect(record).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ status: 'done' }) })]);
+    cleanup.add(async () => { await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'task').like('label', `Order ORD-${tag}%`); });
+
     // the AI reply automation answers only for website orders
     const { data: reply } = await admin().from('master_data').select('metadata').eq('id', ids.email_reply).single();
     expect((reply!.metadata as any).conditions).toEqual([{ field: 'source', op: 'eq', value: 'website' }]);

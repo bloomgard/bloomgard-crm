@@ -44,6 +44,36 @@ test.describe.serial('Workspace platform', () => {
     expect(errors, errors.join('\n')).toEqual([]);
   });
 
+  test('Automations: a step deleted by mistake is put back from Past versions', async ({ page }) => {
+    const errors = pageErrors(page);
+    const dialogs = captureDialogs(page);
+    const name = `E2E ${tag} versions`;
+    const first = { type: 'notify', params: { to: 'managers', title: `E2E ${tag} first` } };
+    const second = { type: 'create_task', params: { title: `E2E ${tag} pack it`, assign_to: 'owner', due_in_days: 1 } };
+    const { data: wf } = await admin().from('master_data').insert({
+      tenant_id: actor.tenantId, category: 'workflow', label: name,
+      metadata: { enabled: false, trigger: { type: 'manual' }, conditions: [], actions: [first], created_by: actor.email, source: 'user', runs: 0, last_run_at: null,
+        original: { name, trigger: { type: 'manual' }, conditions: [], actions: [first, second] },
+        history: [{ name, trigger: { type: 'manual' }, conditions: [], actions: [first, second], replaced_at: new Date().toISOString(), replaced_by: actor.email }] },
+    }).select('id').single();
+    cleanup.add(async () => { await admin().from('master_data').delete().eq('id', wf!.id); });
+
+    await openApp(page);
+    await openSetting(page, 'Automations');
+    await page.getByRole('button', { name: `Past versions of ${name}` }).click();
+    const panel = page.getByRole('region', { name: `Past versions of ${name}` });
+    await expect(panel.getByText('Original')).toBeVisible();
+    await expect(panel.getByText(`E2E ${tag} pack it`).first()).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('past-versions.png') });
+    await panel.getByRole('button', { name: 'Restore' }).last().click();
+    await expect(page.getByText(`"${name}" is back to its original steps.`)).toBeVisible({ timeout: 20_000 });
+    expect(dialogs.join('\n')).toMatch(/What it has now is kept under Past versions/);
+    const { data: after } = await admin().from('master_data').select('metadata').eq('id', wf!.id).single();
+    expect((after as any).metadata.actions.map((a: any) => a.type)).toEqual(['notify', 'create_task']);
+    expect((after as any).metadata.history).toHaveLength(2);
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
+
   test('Plugins: an admin connects Bloomgard for eCommerce, changes its permissions and disconnects', async ({ page }) => {
     captureDialogs(page);
     const plugin = () => admin().from('master_data').select('metadata').eq('tenant_id', actor.tenantId).eq('category', 'plugin').contains('metadata', { type: 'ecommerce' });

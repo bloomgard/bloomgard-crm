@@ -231,7 +231,9 @@ async function applyOne(ctx: AgentCtx, op: ChangeOp): Promise<Undo> {
       if (op.id) {
         const cur = await getRec(t, kind, op.id);
         if (!cur) throw new Error(`${kind} ${op.id} no longer exists.`);
-        await replaceRec(t, kind, op.id, { ...data, runs: (cur.data as any).runs, last_run_at: (cur.data as any).last_run_at, updated_at: new Date().toISOString() }, op.name);
+        // an automation keeps the version Bloomgard AI replaced, like any other change to it
+        const kept = kind === 'workflow' ? (await import('./workflows')).keepVersion(cur as any, `Bloomgard AI, for ${ctx.email}`, { name: op.name, data: data as any }) : {};
+        await replaceRec(t, kind, op.id, { ...data, ...kept, runs: (cur.data as any).runs, last_run_at: (cur.data as any).last_run_at, updated_at: new Date().toISOString() }, op.name);
         return { t: 'rec.replace', kind, id: op.id, title: cur.title, data: cur.data };
       }
       const rec = await createRec(t, kind, op.name, { ...data, runs: 0, last_run_at: null });

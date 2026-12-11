@@ -102,6 +102,49 @@ test.describe.serial('Automations (workflows)', () => {
     expect((await other.json()).workflows).toBe(0);
   });
 
+  test('a deleted step can be put back: every change keeps the version it replaced, and the original', async ({ request }) => {
+    const patch = (id: string, data: any) => request.patch(`${ENV.baseUrl}/api/workflows/${id}`, { headers: authed(token), data });
+    const two = [
+      { type: 'notify', params: { to: 'managers', title: `E2E ${tag} first` } },
+      { type: 'create_task', params: { title: `E2E ${tag} second`, assign_to: 'owner', due_in_days: 1 } },
+    ];
+    const res = await post(request, '/api/workflows', { name: `E2E ${tag} versions`, workflow: { trigger: { type: 'manual' }, conditions: [], actions: two } });
+    const wf = (await res.json()).workflow; made.push(wf.id);
+    const steps = async () => ((await admin().from('master_data').select('metadata').eq('id', wf.id).single()).data as any).metadata;
+
+    // switching it off and on is not a version
+    await patch(wf.id, { enabled: false }); await patch(wf.id, { enabled: true });
+    expect((await steps()).history || []).toHaveLength(0);
+
+    // the second step is deleted by mistake
+    const cut = await patch(wf.id, { workflow: { trigger: { type: 'manual' }, conditions: [], actions: [two[0]] } });
+    expect(cut.status(), await cut.text()).toBe(200);
+    let m = await steps();
+    expect(m.actions).toHaveLength(1);
+    expect(m.history).toHaveLength(1);
+    expect(m.history[0]).toMatchObject({ name: `E2E ${tag} versions`, replaced_by: expect.stringMatching(/@/) });
+    expect(m.history[0].actions.map((a: any) => a.params.title)).toEqual([`E2E ${tag} first`, `E2E ${tag} second`]);
+    expect(m.original.actions).toHaveLength(2);
+
+    // another edit, then back to the original
+    await patch(wf.id, { name: `E2E ${tag} renamed` });
+    const back = await patch(wf.id, { restore: 'original' });
+    expect(back.status(), await back.text()).toBe(200);
+    m = await steps();
+    expect(m.actions.map((a: any) => a.params.title)).toEqual([`E2E ${tag} first`, `E2E ${tag} second`]);
+    expect(m.enabled).toBe(true);
+    expect(((await admin().from('master_data').select('label').eq('id', wf.id).single()).data as any).label).toBe(`E2E ${tag} versions`);
+    // the restore is itself a version, so it can be undone
+    expect(m.history).toHaveLength(3);
+    expect(m.history[0].actions).toHaveLength(1);
+    expect(m.history[0].name).toBe(`E2E ${tag} renamed`);
+    const undo = await patch(wf.id, { restore: 0 });
+    expect(undo.status()).toBe(200);
+    expect((await steps()).actions).toHaveLength(1);
+
+    expect((await patch(wf.id, { restore: 99 })).status()).toBe(400);
+  });
+
   test('a step set to Done records what the automation did in Done, never as a to-do', async ({ request }) => {
     const res = await post(request, '/api/workflows', {
       name: `E2E ${tag} record`,

@@ -523,7 +523,10 @@ async function syncAutomations(rec: AppRec): Promise<AppRec> {
     }
     if (w && stepsHash(w.data) !== have!.steps) continue;      // a person edited it: theirs now
     const def = validateWorkflow({ trigger: a.trigger, conditions: a.conditions, actions: a.actions, enabled: true, created_by: `plugin:${m.id}`, source: 'template', runs: w?.data.runs || 0, last_run_at: w?.data.last_run_at || null }, env);
-    if (w) await updateRec<WorkflowData>(rec.tenant_id, 'workflow', w.id, def);
+    if (w) {
+      const { keepVersion } = await import('./workflows');
+      await updateRec<WorkflowData>(rec.tenant_id, 'workflow', w.id, { ...def, ...keepVersion(w, `${m.name} (plugin)`, { data: def }) });
+    }
     const id = w ? w.id : (await createRec<WorkflowData>(rec.tenant_id, 'workflow', `${m.name}: ${a.name}`, def)).id;
     installed[a.key] = { id, hash, steps: stepsHash(def), paused: false };
     changed = true;

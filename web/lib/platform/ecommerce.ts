@@ -52,11 +52,12 @@ type Flow = { key: string; name: string; workflow: Omit<WorkflowData, 'enabled'>
 const base = { conditions: [], source: 'template' as const };
 export const SHOP_AUTOMATIONS: Flow[] = [
   {
-    key: 'order_confirmed', name: 'Shop: email the quote and plan dispatch',
+    // the customer gets the shop's own bill, never the CMA's quote link: the quote is the sales record
+    key: 'order_confirmed', name: 'Shop: email the bill',
     workflow: { ...base, trigger: { type: 'webhook.in' }, actions: [
-      { type: 'send_quote_link', params: { subject: 'Your order {{order_no}}', message: 'Dear {{contact}},\n\nThank you for order {{order_no}}. Your invoice: {{invoice_url}}\n\nYour quotation {{qn}} for {{amount}} is here:' } },
+      { type: 'send_email', params: { to: 'client', subject: 'Your order {{order_no}}', body: 'Dear {{contact}},\n\nThank you for your order {{order_no}}. Your invoice: {{invoice_url}}\n\nRegards' } },
       // BeC packs and ships: the CMA only keeps a record, in Done, never a to-do that looks like it needs an OK
-      { type: 'create_task', params: { title: 'Order {{order_no}} · {{client}}: quote and bill emailed', assign_to: 'owner', done: true } },
+      { type: 'create_task', params: { title: 'Order {{order_no}} · {{client}}: bill emailed', assign_to: 'owner', done: true } },
     ] },
   },
   {
