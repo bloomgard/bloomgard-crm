@@ -4226,6 +4226,18 @@ Command: ${dashCommand}`;
                     if (error) { alert(`Could not change the colour: ${error.message}`); if (tenantId) fetchRecords(tenantId); }
                   }} />
                 </div>
+                {/* links a plugin put on the quote, such as the bill from the website shop */}
+                {Array.isArray(selectedRecord.custom_metadata?.plugin_links) && selectedRecord.custom_metadata.plugin_links.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2" data-testid="quote-plugin-links">
+                    {selectedRecord.custom_metadata.plugin_links.filter((l: any) => /^https?:\/\//.test(String(l?.url || ''))).map((l: any) => (
+                      <a key={`${l.label}-${l.url}`} href={l.url} target="_blank" rel="noopener noreferrer"
+                        title={`From ${l.by}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-white text-xs font-semibold text-gray-800 hover:border-gray-400">
+                        <span className="text-gray-400 font-normal">{l.by} ·</span> {l.label} ↗
+                      </a>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="flex gap-2">
                 <button onClick={() => loadRecordForEditing(selectedRecord)} className="w-10 h-10 bg-gray-50 border border-gray-200 rounded-lg flex items-center justify-center hover:bg-gray-100 text-gray-600 active:scale-95 transition-transform" title="Edit"><Pen className="w-4 h-4" /></button>

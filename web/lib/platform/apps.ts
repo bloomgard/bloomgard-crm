@@ -18,7 +18,8 @@ import type { PlatformEvent, PluginData, Rec, TaskData, WorkflowData } from './t
  *      less applies at once. An admin can take any single grant back in Settings → Plugins.
  *
  * What it can do, and nothing else (the CMA's fixed vocabulary, below):
- *   quotes.create    create quotes through /api/public/quotes (orders, enquiries)
+ *   quotes.create    create quotes through /api/public/quotes (orders, enquiries), with links such as its bill
+ *   quotes.update    change only quotes it created: links, a note in the status log, the stage, the tag
  *   datasheets.write keep the datasheets it named in Company data (only ones it made)
  *   automations      add the automations it describes, built from the CMA's own triggers and steps;
  *                    approved once, then they run on their own; it can start its own webhook.in ones
@@ -35,6 +36,7 @@ import type { PlatformEvent, PluginData, Rec, TaskData, WorkflowData } from './t
 
 export const APP_PERMISSIONS = [
   { id: 'quotes.create', label: 'Create quotes from its orders and enquiries' },
+  { id: 'quotes.update', label: 'Update the quotes it created: add a link (such as its bill), a note, a stage or a colour tag' },
   { id: 'datasheets.write', label: 'Keep its own datasheets in Company data up to date' },
   { id: 'automations', label: 'Add its automations, which run on their own once approved' },
   { id: 'events', label: 'Be told when the quotes it created change' },
@@ -594,6 +596,90 @@ export async function writeSheet(rec: AppRec, key: string, columns: unknown, row
   return { ok: true, id, rows: out.rows };
 }
 
+/* ------------------------------------------------------------------ its own quotes */
+
+export type QuoteLink = { label: string; url: string; by: string; at: string };
+
+/** links: [{ label, url }]: https addresses (a bill, a tracking page) shown on the quote. 3 at a time. */
+export function cleanLinks(raw: unknown, byName: string): QuoteLink[] {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) throw new AppError('links must be a list of { label, url }.');
+  if (raw.length > 3) throw new AppError('links: 3 at most at a time.');
+  const at = new Date().toISOString();
+  return raw.map((l: any, i: number) => {
+    const label = str(l?.label, 60);
+    if (!label) throw new AppError(`links[${i}].label is required, e.g. "Bill INV-0012".`);
+    let url: string;
+    try { url = appUrl(l?.url); } catch (e: any) { throw new AppError(`links[${i}].url: ${e.message.replace('api_url', 'it')}`); }
+    return { label, url, by: byName, at };
+  });
+}
+
+/** Same label replaces the older link; 6 at most, newest kept. */
+export const mergeLinks = (had: QuoteLink[] | undefined, add: QuoteLink[]) =>
+  [...(had || []).filter((h) => !add.some((a) => a.label.toLowerCase() === h.label.toLowerCase())), ...add].slice(-6);
+
+/**
+ * POST /api/public/plugin { action: 'quote', qn | reference (+ site_id), links?, note?, stage?, tag? }.
+ * Only quotes this plugin created. Every change goes in the quote's status log as done by the plugin.
+ */
+export async function updateOwnQuote(rec: AppRec, body: any) {
+  requirePerm(rec, 'quotes.update');
+  const m = rec.data.config.manifest!;
+  const via = `app:${m.id}`;
+  const by = `${m.name} (plugin)`;
+  let q: any = null;
+  const cols = 'id, qn_number, status, custom_fields, custom_metadata->plugin_links';
+  if (body?.qn) {
+    const { likeExact } = await import('@/lib/sql');
+    ({ data: q } = await db.from('quotations').select(cols).eq('tenant_id', rec.tenant_id).eq('custom_metadata->>integration', via).ilike('qn_number', likeExact(str(body.qn, 40))).maybeSingle());
+  } else if (body?.reference) {
+    ({ data: q } = await db.from('quotations').select(cols).eq('tenant_id', rec.tenant_id).eq('custom_metadata->>integration', via)
+      .eq('custom_metadata->>integration_site', str(body.site_id, 60)).eq('custom_metadata->>reference', str(body.reference, 120)).limit(1).maybeSingle());
+  } else throw new AppError('Say which quote: qn, or the reference (and site_id) you created it with.');
+  if (!q) throw new AppError('No quote that this plugin created matches that.', 404);
+
+  const links = cleanLinks(body.links, m.name);
+  const note = str(body.note, 500);
+  let stage: string | null = null;
+  if (body.stage != null && body.stage !== '') {
+    const { metaPlan } = await import('@/lib/agent/core');
+    const stages = (await metaPlan(rec.tenant_id)).statuses;
+    stage = stages.find((x: string) => x.toLowerCase() === str(body.stage, 60).toLowerCase()) || null;
+    if (!stage) throw new AppError(`stage must be one of this workspace's stages: ${stages.join(', ')}.`);
+  }
+  let tag: string | null = null;
+  if (body.tag != null && body.tag !== '') {
+    const { toTag, TAGS } = await import('@/lib/tags');
+    tag = toTag(body.tag) || null;
+    if (!tag) throw new AppError(`tag must be one of: ${TAGS.join(', ')}.`);
+  }
+  if (!links.length && !note && !stage && !tag) throw new AppError('Nothing to change: send links, note, stage or tag.');
+
+  const { data: full } = await db.from('quotations').select('custom_metadata').eq('id', q.id).single();
+  let meta = { ...(full?.custom_metadata || {}) };
+  if (links.length) meta.plugin_links = mergeLinks(meta.plugin_links, links);
+  const moved = stage && stage !== q.status ? stage : null;
+  if (moved) {
+    const [{ systemCtx }, { loadForm }, { mirrorStatusIntoMetadata }] = await Promise.all([import('./ctx'), import('@/lib/agent/tools'), import('@/lib/statusLog')]);
+    meta = mirrorStatusIntoMetadata(meta, (await loadForm(await systemCtx(rec.tenant_id))).modules, moved);
+  }
+  const upd: any = { custom_metadata: meta };
+  if (moved) { upd.status = moved; upd.last_contact_date = new Date().toISOString(); }
+  if (tag) upd.custom_fields = { ...(q.custom_fields || {}), color_tag: tag };
+  const { error } = await db.from('quotations').update(upd).eq('id', q.id).eq('tenant_id', rec.tenant_id);
+  if (error) throw new AppError(error.message, 500);
+
+  const said = [moved && `Stage ${q.status} → ${moved}`, tag && `Tag ${tag}`, ...links.map((l) => `${l.label}: ${l.url}`), note].filter(Boolean).join(' · ');
+  await db.from('status_logs').insert([{ quotation_id: q.id, old_status: q.status, new_status: moved || q.status, changed_by: by, comments: `By ${by}: ${said}`.slice(0, 1000) }]);
+  if (moved) {
+    // the plugin that moved it is not told about its own change
+    const { emit } = await import('./events');
+    await emit({ type: 'quote.status_changed', tenantId: rec.tenant_id, quoteId: q.id, actorEmail: null, data: { from: q.status, to: moved, qn: q.qn_number, by_plugin: m.id } }).catch(() => {});
+  }
+  return { ok: true, qn_number: q.qn_number, status: moved || q.status, links: meta.plugin_links || [] };
+}
+
 /* ------------------------------------------------------------------ calling the plugin */
 
 export function signAppRequest(secret: string, ts: string, method: string, pathWithQuery: string, actor: string, role: string, body: string) {
@@ -748,6 +834,7 @@ export const appToolLabel = (tools: Awaited<ReturnType<typeof appTools>>, full: 
 export async function deliverToApps(ev: PlatformEvent, quote: { via?: string | null } | null, payload: (extra?: string) => any): Promise<number> {
   if (!APP_EVENTS.some((e) => e.type === ev.type) || !quote?.via?.startsWith('app:')) return 0;
   const appId = quote.via.slice(4);
+  if (ev.data?.by_plugin === appId) return 0;   // its own change
   const rec = (await listApps(ev.tenantId)).find((a) => a.data.enabled && a.data.config.app_id === appId);
   const m = rec?.data.config.manifest;
   if (!rec || !m?.api_url || !can(rec, 'events') || !allowed(rec, `event:${ev.type}`) || !allowed(rec, `host:${hostOf(m.api_url)}`)) return 0;

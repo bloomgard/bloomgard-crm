@@ -1,5 +1,5 @@
 import { db } from '@/lib/agent/core';
-import { AppError, appStatus, findApp, registerApp, writeSheet } from '@/lib/platform/apps';
+import { AppError, appStatus, findApp, registerApp, updateOwnQuote, writeSheet } from '@/lib/platform/apps';
 
 export const maxDuration = 60;
 
@@ -8,6 +8,7 @@ export const maxDuration = 60;
  *   GET                                               → { workspace, ...status }: what it may do and what still waits
  *   POST { action: 'register', manifest, rotate_secret? } → { secret? (only when new), pending, request_id, ...status }
  *   POST { action: 'datasheet', key, columns, rows }  → replaces the rows of a datasheet its manifest names
+ *   POST { action: 'quote', qn | reference (+ site_id), links?, note?, stage?, tag? } → changes a quote it created (quotes.update)
  * Quotes: POST /api/public/quotes with the same key. Its own automations: POST /api/public/automations/<id>.
  * The vocabulary a manifest may use: GET /api/public/plugin/spec. Guide: docs/bloomgard-crm/plugin-developers.md
  */
@@ -46,7 +47,11 @@ export async function POST(request: Request) {
       if (!rec.data.config.manifest) return fail('Register a manifest first.', 409);
       return Response.json(await writeSheet(rec, String(body.key || ''), body.columns, body.rows));
     }
-    return fail('Unknown action. Use register or datasheet.');
+    if (body?.action === 'quote') {
+      if (!rec.data.config.manifest) return fail('Register a manifest first.', 409);
+      return Response.json(await updateOwnQuote(rec, body));
+    }
+    return fail('Unknown action. Use register, datasheet or quote.');
   } catch (e: any) {
     return fail(e.message || 'Could not do that.', e instanceof AppError ? e.status : 400);
   }

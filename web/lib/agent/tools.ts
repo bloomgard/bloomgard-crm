@@ -539,15 +539,18 @@ export async function runTool(name: string, a: any, ctx: AgentCtx): Promise<Tool
     case 'get_quote': {
       const q = await findQuote(ctx, a.qn);
       if (!q) return { result: { error: `No quote "${a.qn}" that you can access.` } };
-      const [{ data: logs }, { data: thread }] = await Promise.all([
+      const [{ data: logs }, { data: thread }, { data: extra }] = await Promise.all([
         db.from('status_logs').select('old_status, new_status, comments, created_at').eq('quotation_id', q.id).order('created_at', { ascending: false }).limit(10),
         db.from('email_threads').select('triage_status, ai_draft_text, last_updated').eq('quote_id', q.id).maybeSingle(),
+        db.from('quotations').select('links:custom_metadata->plugin_links').eq('id', q.id).maybeSingle(),
       ]);
       const convo = (q.custom_metadata?.agent_conversations || []).slice(-8).map((m: any) => ({ role: m.role, at: m.timestamp, text: clip(m.content, 500) }));
       return {
         result: {
           ...quoteCard(q), contact: q.clients?.contact_person, follow_up_due: q.follow_up_due_date,
           items: (q.quotation_items || []).map((i: any) => ({ code: i.item_code, name: i.item_name, qty: i.quantity, uom: i.uom, rate: i.item_rate })),
+          // links a plugin put on it, such as the bill from the website shop
+          ...(Array.isArray((extra as any)?.links) && (extra as any).links.length ? { links: (extra as any).links.map((l: any) => ({ label: l.label, url: l.url, from: l.by })) } : {}),
           conversation: convo, status_history: logs || [], thread: thread ? { state: thread.triage_status, has_ai_draft: !!thread.ai_draft_text } : null,
           log_modules: Object.fromEntries((await metaPlan(ctx.tenantId)).logs.map((l) => [l.title, (Array.isArray(q.custom_metadata?.[l.title]) ? q.custom_metadata[l.title] : []).slice(-10)])),
         },

@@ -12,7 +12,8 @@ payments system) without anyone at Bloomgard changing the CMA. Your plugin descr
 **manifest**. A workspace admin approves what it asks for **once**, in Permissions. From then on it
 works on its own:
 
-- it creates quotes from your orders and enquiries,
+- it creates quotes from your orders and enquiries, with a link to your bill or tracking page on them,
+- it updates the quotes it created: a new link, a note, the stage, the colour tag,
 - it keeps your datasheets up to date in Company data, so Bloomgard AI knows your prices and stock,
 - its automations (built from the CMA's own triggers and steps) run without an OK per email,
 - you are told when quotes you created change stage,
@@ -90,7 +91,7 @@ deletes the key and the secret and switches your automations off; data you alrea
 |---|---|
 | `id` | 3–24 characters: lower-case letters, digits and `-`, starting with a letter. One key belongs to one id; a workspace connects each id once. |
 | `name`, `provider` | Required. Shown to the admin and in Bloomgard AI's tool descriptions. |
-| `permissions` | Any of `quotes.create`, `datasheets.write`, `automations`, `events`, `ai.tools`. Each other section needs its permission. |
+| `permissions` | Any of `quotes.create`, `quotes.update`, `datasheets.write`, `automations`, `events`, `ai.tools`. Each other section needs its permission. Check `GET /api/public/plugin/spec` before asking for one: an older CMA refuses a permission it does not know. |
 | `api_url` | `https://` on a public host, no user name or password. Required for `events` and `tools`. Tools are called at `<api_url>/tools/<name>`, events go to `<api_url>/events`. |
 | `events` | `quote.status_changed`, `quote.updated`. Only ever about quotes **you** created. |
 | `datasheets` | Up to 5. `key`: lower-case, digits and `_`. The CMA makes each sheet the first time you write it and refuses if Company data already has a sheet of that name. |
@@ -108,7 +109,8 @@ All with `Authorization: Bearer <bgp_ key>` and JSON bodies. Base: the workspace
 | `GET /api/public/plugin` | | `{ workspaceId, workspace, app_id, registered, granted, waiting, automations, datasheets }`. `automations` maps your keys to the CMA's automation ids. |
 | `POST /api/public/plugin { action: "register", manifest, rotate_secret? }` | | Checks and stores the manifest; `{ ok, pending, request_id, secret? }`. `secret` only when it is new (first time, `rotate_secret: true`, or a new `api_url` host). |
 | `POST /api/public/plugin { action: "datasheet", key, columns, rows }` | `datasheets.write` and that sheet approved | Replaces the sheet's rows. `columns`: a list of column names (60 at most); `rows`: lists of values in that order. |
-| `POST /api/public/quotes` | `quotes.create` | Creates a quote. Same body as the [Inbound API](plugins.md#inbound-api), plus `site_id` if you serve several sites. Send `reference` (your order number): sending the same `reference` again returns the quote already made (`existed: true`) instead of a duplicate. |
+| `POST /api/public/quotes` | `quotes.create` | Creates a quote. Same body as the [Inbound API](plugins.md#inbound-api), plus `site_id` if you serve several sites, and `links`: up to 3 `{ "label": "Bill INV-0012", "url": "https://…" }` (https only), shown on the quote and read by Bloomgard AI. A link whose label has "bill" or "invoice" in it fills the "Billed by" column of the accounting export, so the order is not billed twice. Send `reference` (your order number): sending the same `reference` again returns the quote already made (`existed: true`) instead of a duplicate. |
+| `POST /api/public/plugin { action: "quote", qn or reference (+ site_id), links?, note?, stage?, tag? }` | `quotes.update` | Changes a quote **you** created (404 for any other). `links` as below; a link with the same label replaces the older one. `note`: up to 500 characters. `stage`: one of the workspace's stages. `tag`: orange, blue, red, yellow, green, purple, white or black. Every change goes in the quote's status log as done by your plugin. A stage move you make is not sent back to you as an event. |
 | `POST /api/public/automations/<id>` | `automations` and that automation approved | Starts one of **your** `webhook.in` automations. Top-level fields become `{{placeholders}}`; `qn` makes the run about that quote. |
 
 Errors are `{ "error": "a sentence" }` with 400 (bad input), 401 (bad key), 403 (not allowed or

@@ -73,6 +73,13 @@ export async function POST(request: Request) {
     if (!status) return bad(`status must be one of this workspace's stages: ${stages.join(', ')}.`);
   }
 
+  // a plugin may attach links (its bill, a tracking page): shown on the quote, read by Bloomgard AI
+  let links: any[] = [];
+  if (app && body?.links != null) {
+    const { cleanLinks } = await import('@/lib/platform/apps');
+    try { links = cleanLinks(body.links, app.data.config.manifest?.name || 'Plugin'); } catch (e: any) { return bad(e.message); }
+  }
+
   // a plugin repeats a request it got no answer to: give it the quote it already made
   const via = shop ? 'ecommerce' : app ? `app:${app.data.config.app_id}` : '';
   const site = via ? str(body?.site_id, 60) : '';
@@ -95,7 +102,7 @@ export async function POST(request: Request) {
   const owner = (await systemCtx(tenantId).catch(() => null))?.email || null;
   const { createQuoteFromAnalysis } = await import('@/lib/quoteFromEmail');
   let out: any;
-  try { out = await createQuoteFromAnalysis({ tenantId, analysis, agentEmail: owner, source: 'inbound_api', tag: body?.tag || null, status, reference: reference || null, extraMeta: via ? { integration: via, integration_site: site } : undefined }); }
+  try { out = await createQuoteFromAnalysis({ tenantId, analysis, agentEmail: owner, source: 'inbound_api', tag: body?.tag || null, status, reference: reference || null, extraMeta: via ? { integration: via, integration_site: site, ...(links.length ? { plugin_links: links } : {}) } : undefined }); }
   catch (e: any) { return bad(e.message || 'Could not create the quote.', 500); }
 
   // record where it came from (the enquiry route labels everything as an inbound email)

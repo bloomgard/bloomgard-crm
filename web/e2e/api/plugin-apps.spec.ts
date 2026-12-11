@@ -35,7 +35,7 @@ test.describe.serial('Plugins from any company', () => {
 
   const manifest = (extra: any = {}) => ({
     id: appId, name: 'E2E Shop', provider: 'E2E Test Co', description: 'A shop for tests.', version: '1.0.0',
-    permissions: ['quotes.create', 'datasheets.write', 'automations', 'events', 'ai.tools'],
+    permissions: ['quotes.create', 'quotes.update', 'datasheets.write', 'automations', 'events', 'ai.tools'],
     api_url: base, events: ['quote.status_changed'],
     datasheets: [{ key: 'stock', name: `E2E stock ${tag}`, use_when: 'never, it is a test' }],
     automations: [{ key: 'packing', name: 'Plan packing', trigger: { type: 'webhook.in' }, conditions: [], actions: [{ type: 'create_task', params: { title: 'Pack {{order_no}} (e2e)', due_in_days: 1, assign_to: 'owner' } }] }],   // keys the database reorders
@@ -104,7 +104,7 @@ test.describe.serial('Plugins from any company', () => {
 
   test('the vocabulary is public; a manager makes a key that can do nothing yet', async () => {
     const spec = await (await fetch(url('/api/public/plugin/spec'))).json();
-    expect(spec.permissions.map((p: any) => p.id)).toEqual(['quotes.create', 'datasheets.write', 'automations', 'events', 'ai.tools']);
+    expect(spec.permissions.map((p: any) => p.id)).toEqual(['quotes.create', 'quotes.update', 'datasheets.write', 'automations', 'events', 'ai.tools']);
     expect(spec.automation_steps.map((s: any) => s.type)).not.toContain('http_request');
 
     const r = await (await plugins({ action: 'key' }, manager.token)).json();
@@ -187,6 +187,41 @@ test.describe.serial('Plugins from any company', () => {
     expect((await exec('update_quote_status', { qn: q.qn_number, status: to })).status).toBe(200);
     await expect.poll(() => seen.find((x) => x.path === '/events')?.body?.quote?.qn, { timeout: 15_000 }).toBe(q.qn_number);
     expect(seen.find((x) => x.path === '/events')).toMatchObject({ role: 'system', body: { event: 'quote.status_changed', data: { to } } });
+  });
+
+  test('its bill on the quote, and changes to its own quotes only, written in the status log', async () => {
+    expect((await call('/api/public/quotes', { client_name: 'x', links: [{ label: 'Bill', url: 'http://evil.example/b' }] })).status).toBe(400);
+    const q = await (await call('/api/public/quotes', { client_name: `E2E Bill ${tag}`, reference: `BILL-${tag}`, site_id: 's1', status: 'Approved', items: [{ item_name: 'Sample', quantity: 1, rate: 499 }],
+      links: [{ label: 'Bill INV-1', url: 'https://example.com/inv/1' }] })).json();
+    expect(q.qn_number).toBeTruthy();
+    const meta = async () => ((await admin().from('quotations').select('status, custom_metadata').eq('tenant_id', actor.tenantId).eq('qn_number', q.qn_number).single()).data as any);
+    expect((await meta()).custom_metadata.plugin_links).toEqual([expect.objectContaining({ label: 'Bill INV-1', url: 'https://example.com/inv/1', by: 'E2E Shop' })]);
+
+    // the accounting export says who billed it
+    const csv = await (await fetch(url('/api/plugins/export'), { headers: authed(adminToken) as any })).text();
+    expect(csv.split('\r\n')[0]).toContain('Billed by');
+    expect(csv).toContain('E2E Shop: Bill INV-1');
+
+    // later: a newer bill replaces the one with the same label, a note and a stage move go in the status log
+    const events = () => seen.filter((x) => x.path === '/events').length;
+    const before = events();
+    const stages = ((await (await exec('update_quote_status', { qn: q.qn_number, status: 'nope' })).json()).error as string).split('They are: ')[1].split(', ').map((x) => x.replace(/\.$/, ''));
+    const to = stages.find((x) => x !== 'Approved')!;
+    const upd = await call('/api/public/plugin', { action: 'quote', reference: `BILL-${tag}`, site_id: 's1', links: [{ label: 'Bill INV-1', url: 'https://example.com/inv/1b' }, { label: 'Tracking', url: 'https://example.com/t/9' }], note: 'Shipped, tracking AWB9', stage: to, tag: 'green' });
+    expect(upd.status, await upd.clone().text()).toBe(200);
+    const after = await meta();
+    expect(after.status).toBe(to);
+    expect(after.custom_metadata.plugin_links.map((l: any) => [l.label, l.url])).toEqual([['Bill INV-1', 'https://example.com/inv/1b'], ['Tracking', 'https://example.com/t/9']]);
+    const { data: logs } = await admin().from('status_logs').select('changed_by, comments').eq('quotation_id', q.quote_id);
+    expect(logs!.some((l: any) => l.changed_by === 'E2E Shop (plugin)' && /Shipped, tracking AWB9/.test(l.comments) && l.comments.includes(`→ ${to}`))).toBe(true);
+    // it is not told about its own stage move
+    await new Promise((r) => setTimeout(r, 2000));
+    expect(events()).toBe(before);
+
+    // nothing about quotes it did not create, and nonsense is refused
+    expect((await call('/api/public/plugin', { action: 'quote', qn: 'QN-1999-001', note: 'x' })).status).toBe(404);
+    expect((await call('/api/public/plugin', { action: 'quote', reference: `BILL-${tag}`, site_id: 's1', stage: 'Nope' })).status).toBe(400);
+    expect((await call('/api/public/plugin', { action: 'quote', reference: `BILL-${tag}`, site_id: 's1' })).status).toBe(400);
   });
 
   test('Bloomgard AI uses its tools as the person: reads now, changes after Confirm, by role', async () => {

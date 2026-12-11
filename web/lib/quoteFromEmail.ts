@@ -126,7 +126,7 @@ export async function createQuoteFromAnalysis(o: {
   /** the sender's own reference, e.g. a website order number */
   reference?: string | null;
   /** saved with the quote in the same insert, e.g. which integration made it */
-  extraMeta?: Record<string, string>;
+  extraMeta?: Record<string, unknown>;   // e.g. integration, integration_site, plugin_links
 }) {
   const { tenantId, emailId, analysis, agentEmail } = o;
   {

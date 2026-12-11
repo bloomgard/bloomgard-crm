@@ -117,8 +117,8 @@ test.describe.serial('Plugins', () => {
     expect(res.headers()['content-type']).toMatch(/text\/csv/);
     expect(res.headers()['content-disposition']).toMatch(/bloomgard-approved-\d{4}-\d{2}-\d{2}\.csv/);
     const text = await res.text();
-    expect(text.replace(/^﻿/, '').split('\r\n')[0]).toBe('Date,Quote No,Client,Contact,Email,Item Code,Item,Qty,Unit,Rate,Line Amount,Quote Subtotal,Status');
-    for (const line of text.split('\r\n').slice(1).filter(Boolean)) expect(line.endsWith(',Approved')).toBe(true);
+    expect(text.replace(/^﻿/, '').split('\r\n')[0]).toBe('Date,Quote No,Client,Contact,Email,Item Code,Item,Qty,Unit,Rate,Line Amount,Quote Subtotal,Status,Billed by');
+    for (const line of text.split('\r\n').slice(1).filter(Boolean)) expect(line).toMatch(/,Approved,("[^"]*"|[^,]*)$/);   // then "Billed by"
 
     const badDate = await request.get(url('/api/plugins/export?from=yesterday'), { headers: authed(token) });
     expect(badDate.status()).toBe(400);
