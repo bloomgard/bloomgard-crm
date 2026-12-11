@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { db } from '@/lib/agent/core';
 import { findIntegration, validateUrl } from '@/lib/platform/plugins';
 import { installAutomations, saveConfig, SHEET_NAME, type Scope } from '@/lib/platform/ecommerce';
+import { sealSecret } from '@/lib/crypto/secrets';
 
 export const maxDuration = 60;
 
@@ -39,7 +40,7 @@ export async function POST(request: Request) {
       if (!body.url) { await saveConfig(c.tenantId, { api_url: null, api_secret: null }); return Response.json({ ok: true }); }
       const url = validateUrl('webhook', String(body.url || ''));
       const secret = `bga_${crypto.randomBytes(24).toString('base64url')}`;
-      await saveConfig(c.tenantId, { api_url: url, api_secret: secret });
+      await saveConfig(c.tenantId, { api_url: url, api_secret: sealSecret(secret, `${c.tenantId}:plugin:ecommerce:api_secret`) });
       return Response.json({ ok: true, secret });
     } catch (e: any) { return fail(e.message || 'Could not do that.'); }
   }
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
 
     const url = validateUrl('webhook', String(body.url || ''));
     const secret = `bgs_${crypto.randomBytes(24).toString('base64url')}`;
-    await saveConfig(c.tenantId, { url, secret });
+    await saveConfig(c.tenantId, { url, secret: sealSecret(secret, `${c.tenantId}:plugin:ecommerce:secret`) });
     return Response.json({ ok: true, secret });
   } catch (e: any) {
     return fail(e.message || 'Could not do that.');

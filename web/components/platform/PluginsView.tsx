@@ -21,6 +21,7 @@ type App = {
   app_id: string | null; host: string | null; registered_at: string | null; items: AppItem[];
   read_tools: Array<{ name: string; title: string }>; request_id: string | null;
   last_call: { at: string; ok: boolean; error?: string } | null;
+  security?: { key_exchange: string | null; signed_only: boolean } | null;
 };
 type Payload = { apps?: App[]; can_manage: boolean; is_admin?: boolean; ecommerce_pending?: Array<{ id: string; scopes: string[]; by: string | null }>; ecommerce_automations_pending?: { id: string; names: string[] } | null; scopes: Array<{ id: string; label: string }>; events: Array<{ type: string; label: string }>; plugins: Plugin[] };
 
@@ -203,6 +204,12 @@ function AppCard({ a, canManage, isAdmin, onChanged }: { a: App; canManage: bool
           <p><b>Copy this key now.</b> It is shown only once.</p>
           <code className={s.token}>{token}</code>
         </div>
+      )}
+      {a.security && (
+        <p className={s.last} data-testid="app-security">
+          {a.security.key_exchange ? "Secret agreed with post-quantum encryption (ML-KEM-768 + X25519), never sent" : "Secret sent once over HTTPS"}
+          {" · "}{a.security.signed_only ? "every request it makes is signed and works once" : "it may call with its key alone"}
+        </p>
       )}
       {a.last_call && (
         <p className={`${s.last} ${a.last_call.ok ? "" : s.lastBad}`}>Last call {when(a.last_call.at)}: {a.last_call.ok ? "answered" : a.last_call.error}</p>

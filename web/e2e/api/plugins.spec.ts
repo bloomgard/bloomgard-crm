@@ -57,7 +57,9 @@ test.describe.serial('Plugins', () => {
     expect(plugin.events).toEqual(['quote.created']);
 
     const { data: raw } = await admin().from('master_data').select('metadata').eq('tenant_id', actor.tenantId).eq('category', 'plugin').contains('metadata', { type: 'webhook' }).single();
-    expect(String(raw!.metadata.config.secret)).toMatch(/^bgs_/);
+    // stored encrypted when the server has CMA_SECRETS_KEY, which it says in the plugin spec
+    const sealed = (await (await request.get(url('/api/public/plugin/spec'))).json()).security?.secrets_encrypted_at_rest;
+    expect(String(raw!.metadata.config.secret)).toMatch(sealed ? /^enc:v1:/ : /^bgs_/);
 
     const list = await (await request.get(url('/api/plugins'), { headers: authed(token) })).json();
     const wh = list.plugins.find((p: any) => p.type === 'webhook');

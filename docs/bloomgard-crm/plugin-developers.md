@@ -189,6 +189,65 @@ Signed the same way (actor empty, role `system`), within 5 seconds:
 
 Answer any `2xx`. Events are not retried; read the quote's stage again if you missed one.
 
+## Security: post-quantum key exchange, signed requests, single use
+
+Three things, each optional for now and recommended for any plugin that handles orders or customer data.
+Check `GET /api/public/plugin/spec` → `security` to see which this CMA supports.
+
+### 1. Agree the secret instead of receiving it (ML-KEM-768 + X25519)
+
+Register with `key_exchange` and the CMA never sends your secret. Both sides derive it:
+
+```js
+import crypto from 'node:crypto';   // Node 24.7+ (OpenSSL 3.5)
+const kem = crypto.generateKeyPairSync('ml-kem-768'), x = crypto.generateKeyPairSync('x25519');
+const der = (k) => k.export({ format: 'der', type: 'spki' });
+const req = { kem: 'ML-KEM-768+X25519', mlkem_public: der(kem.publicKey).toString('base64'), x25519_public: der(x.publicKey).toString('base64') };
+// POST /api/public/plugin { action: 'register', manifest, key_exchange: req }  →  { key_exchange: { ciphertext, x25519_public } }
+function finish(ans, workspace, pluginId) {
+  const ct = Buffer.from(ans.ciphertext, 'base64'), cmaX = Buffer.from(ans.x25519_public, 'base64');
+  const ssKem = crypto.decapsulate(kem.privateKey, ct);
+  const ssDh = crypto.diffieHellman({ privateKey: x.privateKey, publicKey: crypto.createPublicKey({ key: cmaX, format: 'der', type: 'spki' }) });
+  const salt = crypto.createHash('sha256');
+  for (const p of [Buffer.from('bloomgard-kex-v1'), Buffer.from(workspace), Buffer.from(pluginId), der(kem.publicKey), der(x.publicKey), ct, cmaX]) {
+    const n = Buffer.alloc(4); n.writeUInt32BE(p.length); salt.update(n).update(p);
+  }
+  return 'bga2_' + Buffer.from(crypto.hkdfSync('sha256', Buffer.concat([ssKem, ssDh]), salt.digest(), 'bloomgard plugin secret v1', 32)).toString('base64url');
+}
+```
+
+`workspace` is `workspaceId` from `GET /api/public/plugin`; `pluginId` is your manifest `id`. It is hybrid:
+breaking it needs both ML-KEM-768 (FIPS 203) and X25519 broken, and recorded traffic stays useless to a
+future quantum computer. Every exchange makes a new secret (it also rotates), and the old one stops
+working at once. Keep the secret encrypted at rest on your side. Generate new key pairs for every
+exchange; never reuse them.
+
+### 2. Version 2 signatures, both ways
+
+Every call the CMA makes also carries `X-Bloomgard-Nonce` and `X-Bloomgard-Signature-V2: v2=<hex>`:
+
+```
+HMAC-SHA256(secret, "bloomgard-v2\n" + timestamp + "\n" + nonce + "\n" + METHOD + "\n" + path_with_query + "\n"
+                    + workspace + "\n" + plugin_id + "\n" + actor + "\n" + role + "\n" + sha256_hex(raw_body))
+```
+
+Check it like v1, and also **refuse a nonce you have already seen** in the last 10 minutes. v2 covers the
+workspace and plugin, so a call meant for one workspace cannot be replayed into another.
+
+### 3. Sign your calls to the CMA
+
+Send the same three headers on your calls to the CMA, with `actor` and `role` both `plugin`. Once you
+register (signed) with `require_signed_requests: true`, **your key alone stops working**: every call must
+be signed, and each signed call works once (a replay is refused with 401). A stolen key is then useless
+without the secret. Only a signed request can switch it off again.
+
+### What the CMA does on its side
+
+- Your secret is stored encrypted (AES-256-GCM, bound to the workspace and your plugin record).
+- Your `api_url` is looked up on every call: if the name points at a private, internal or reserved
+  address, the CMA does not call it, and it connects only to the address it checked. Redirects are not
+  followed, and your answer is cut off at 200 KB while it arrives.
+
 ## Testing
 
 - Use a test workspace. Only send test emails to addresses you own.

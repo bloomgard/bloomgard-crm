@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import { getPlugin } from './plugins';
 import type { AgentCtx } from '@/lib/agent/core';
+import { safeFetch } from '@/lib/net/safeFetch';
+import { openSecret } from '@/lib/crypto/secrets';
 
 /**
  * CMA → BeC-P: Bloomgard AI reads the connected shop (overview, products, orders, customers) and,
@@ -25,7 +27,7 @@ export async function shopConnection(tenantId: string) {
   const cfg = p?.data.config || {};
   if (!p?.data.enabled) return null;
   if (!cfg.api_url || !cfg.api_secret) return null;
-  return { url: String(cfg.api_url).replace(/\/+$/, ''), secret: String(cfg.api_secret) };
+  return { url: String(cfg.api_url).replace(/\/+$/, ''), secret: openSecret(cfg.api_secret, `${tenantId}:plugin:ecommerce:api_secret`) };
 }
 
 export function signShopRequest(secret: string, ts: string, method: string, pathWithQuery: string, actor: string, role: string, body: string) {
@@ -46,8 +48,8 @@ export async function shopCall(ctx: AgentCtx, method: 'GET' | 'POST', path: stri
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(full, {
-      method, body: method === 'POST' ? body : undefined, signal: ac.signal, redirect: 'error',
+    const res = await safeFetch(full, {
+      method, body: method === 'POST' ? body : undefined, signal: ac.signal, timeoutMs: TIMEOUT_MS, maxBytes: 200_000,
       headers: {
         'Content-Type': 'application/json', 'User-Agent': 'Bloomgard-CMA/1',
         'X-Bloomgard-Timestamp': ts,
@@ -56,7 +58,7 @@ export async function shopCall(ctx: AgentCtx, method: 'GET' | 'POST', path: stri
         'X-Bloomgard-Role': role,
       },
     });
-    const data = await res.json().catch(() => null);
+    const data = await res.text().then((t) => JSON.parse(t)).catch(() => null);
     if (!res.ok) throw new ShopError(String(data?.error || `The shop answered HTTP ${res.status}.`).slice(0, 300));
     return data;
   } catch (e: any) {

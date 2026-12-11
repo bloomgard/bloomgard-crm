@@ -40,8 +40,13 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   const rec = await getRec<WorkflowData>(tenantId, 'workflow', id).catch(() => null);
   if (!rec || rec.data.trigger?.type !== 'webhook.in') return Response.json({ error: 'No automation here that another system can call.' }, { status: 404 });
   if (!rec.data.enabled) return Response.json({ error: 'That automation is turned off.' }, { status: 409 });
+  const raw = await request.text();
+  if (app) {
+    const { verifyAppCall } = await import('@/lib/platform/apps');
+    try { await verifyAppCall(app, request, raw); } catch (e: any) { return Response.json({ error: e.message }, { status: e.status || 401 }); }
+  }
   let body: any = {};
-  try { body = await request.json(); } catch { /* an empty call is fine */ }
+  try { body = raw ? JSON.parse(raw) : {}; } catch { /* an empty call is fine */ }
   if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
   const data: Record<string, any> = {};
   for (const [k, v] of Object.entries(body).slice(0, 50)) if (/^\w{1,40}$/.test(k) && v != null && typeof v !== 'object') data[k] = String(v).slice(0, 2000);

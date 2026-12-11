@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import { db, quoteValue, clientName } from '@/lib/agent/core';
 import { createRec, listRecs, updateRec } from './store';
 import type { EventType, PlatformEvent, PluginData, PluginType, Rec } from './types';
+import { safeFetch } from '@/lib/net/safeFetch';
+import { isSealed, openSecret, sealSecret } from '@/lib/crypto/secrets';
 
 /**
  * Plugins: one store record per type per workspace (kind 'plugin', title = type).
@@ -79,7 +81,7 @@ const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex'
 export function redact(p: Rec<PluginData> | null) {
   if (!p) return null;
   const config: Record<string, any> = { ...(p.data.config || {}) };
-  if (config.secret) config.secret = `••••${last4(config.secret)}`;
+  if (config.secret) { let s = ''; try { s = openSecret(config.secret, `${p.tenant_id}:plugin:${p.data.type}:secret`); } catch { /* key missing */ } config.secret = `••••${last4(s || '????')}`; }
   if (config.url && p.data.type === 'slack') config.url = String(config.url).replace(/(hooks\.slack\.com\/services\/)(.+)(.{4})$/, '$1••••$3');
   delete config.token_hash;
   if (p.data.type === 'ecommerce') { delete config.secret; delete config.api_secret; }
@@ -122,7 +124,7 @@ export async function upsertPlugin(
   for (const f of entry.fields) {
     if (!patch.config || !(f.key in patch.config)) continue;
     const v = String(patch.config[f.key] ?? '').trim();
-    if (f.type === 'secret') { if (v && !v.startsWith('••••')) config[f.key] = v; continue; }   // redacted echo: keep the stored one
+    if (f.type === 'secret') { if (v && !v.startsWith('••••')) config[f.key] = sealSecret(v, `${tenantId}:plugin:${type}:${f.key}`); continue; }   // redacted echo: keep the stored one
     if (f.type === 'url') {
       if (!v) { delete config[f.key]; continue; }
       if (type === 'slack' && v.includes('••••') && config.url) continue;
@@ -131,7 +133,10 @@ export async function upsertPlugin(
     }
     config[f.key] = v;
   }
-  if (type === 'webhook' && !config.secret) config.secret = `bgs_${crypto.randomBytes(24).toString('base64url')}`;
+  if (type === 'webhook' && !config.secret) config.secret = sealSecret(`bgs_${crypto.randomBytes(24).toString('base64url')}`, `${tenantId}:plugin:webhook:secret`);
+  // an older secret saved before encryption is encrypted the next time the plugin is saved
+  for (const f of entry.fields) if (f.type === 'secret' && config[f.key] && !isSealed(config[f.key])) config[f.key] = sealSecret(config[f.key], `${tenantId}:plugin:${type}:${f.key}`);
+  if (type === 'webhook' && config.secret && !isSealed(config.secret)) config.secret = sealSecret(config.secret, `${tenantId}:plugin:webhook:secret`);
 
   let events = patch.events ?? cur?.data.events ?? (entry.hasEvents ? DEFAULT_EVENTS : undefined);
   if (events) events = events.filter((e) => PLUGIN_EVENTS.some((x) => x.type === e));
@@ -214,7 +219,8 @@ async function post(url: string, body: string, headers: Record<string, string>) 
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 5000);
   try {
-    const res = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'User-Agent': 'Bloomgard-Webhooks/1', ...headers }, signal: ac.signal });
+    // public addresses only, checked where the name really points, answer capped
+    const res = await safeFetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'User-Agent': 'Bloomgard-Webhooks/1', ...headers }, signal: ac.signal, timeoutMs: 5000, maxBytes: 64_000 });
     return { ok: res.ok, status: res.status, error: res.ok ? undefined : `HTTP ${res.status}` };
   } catch (e: any) {
     return { ok: false, status: undefined, error: e?.name === 'AbortError' ? 'Timed out after 5 seconds' : (e?.message || 'Could not connect') };
@@ -227,7 +233,7 @@ async function deliverOne(p: Rec<PluginData>, ev: PlatformEvent, quote: any, wsN
   let out;
   if (p.data.type === 'webhook' || p.data.type === 'ecommerce') {
     const body = JSON.stringify({ event: ev.type, workspace: { id: ev.tenantId, name: wsName }, quote, data: { ...(ev.data || {}), ...(extraText ? { text: extraText } : {}) }, actor: ev.actorEmail || null, sent_at: new Date().toISOString() });
-    const sig = crypto.createHmac('sha256', String(cfg.secret || '')).update(body).digest('hex');
+    const sig = crypto.createHmac('sha256', openSecret(cfg.secret, `${p.tenant_id}:plugin:${p.data.type}:secret`)).update(body).digest('hex');
     out = await post(cfg.url, body, { 'X-Bloomgard-Signature': `sha256=${sig}`, 'X-Bloomgard-Event': ev.type });
   } else {
     out = await post(cfg.url, JSON.stringify({ text: extraText || slackLine(ev, quote) }), {});

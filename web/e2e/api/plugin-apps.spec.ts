@@ -30,6 +30,19 @@ test.describe.serial('Plugins from any company', () => {
 
   // the mock plugin: checks every signature, keeps products, records who asked what
   const seen: Array<{ path: string; actor: string; role: string; body: any }> = [];
+  const nonces = new Set<string>();
+  // v2, written here from the developer guide rather than imported, so the guide and the CMA are both checked
+  const v2 = (sec: string, ts: string, nonce: string, method: string, path: string, workspace: string, plugin: string, a: string, role: string, body: string) =>
+    crypto.createHmac('sha256', sec).update(['bloomgard-v2', ts, nonce, method.toUpperCase(), path, workspace, plugin, a, role, crypto.createHash('sha256').update(body).digest('hex')].join('\n')).digest('hex');
+  const signed = (path: string, body?: any) => {
+    const raw = body ? JSON.stringify(body) : '';
+    const ts = String(Math.floor(Date.now() / 1000)), nonce = crypto.randomBytes(18).toString('base64url');
+    const method = body ? 'POST' : 'GET';
+    return { send: (sendRaw = raw) => fetch(url(path), { method, body: method === 'POST' ? sendRaw : undefined, headers: {
+      Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'X-Bloomgard-Timestamp': ts, 'X-Bloomgard-Nonce': nonce,
+      'X-Bloomgard-Signature-V2': `v2=${v2(secret, ts, nonce, method, path, actor.tenantId, appId, 'plugin', 'plugin', raw)}`,
+    } }) };
+  };
   const products: any[] = [{ sku: 'P-1', name: 'Sample', price: 499 }];
   let appId = ''; let prefix = '';
 
@@ -68,6 +81,9 @@ test.describe.serial('Plugins from any company', () => {
         const actorH = String(req.headers['x-bloomgard-actor'] ?? ''), role = String(req.headers['x-bloomgard-role'] ?? '');
         const want = crypto.createHmac('sha256', secret).update(`${ts}.${req.method}.${req.url}.${actorH}.${role}.${raw}`).digest('hex');
         if (req.headers['x-bloomgard-signature'] !== `sha256=${want}` || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return send(401, { error: 'Bad signature.' });
+        const nonce = String(req.headers['x-bloomgard-nonce'] || '');
+        if (req.headers['x-bloomgard-signature-v2'] !== `v2=${v2(secret, ts, nonce, req.method!, req.url!, actor.tenantId, appId, actorH, role, raw)}` || nonces.has(nonce)) return send(401, { error: 'Bad v2 signature or a replay.' });
+        nonces.add(nonce);
         if (req.headers['x-bloomgard-plugin'] !== appId || req.headers['x-bloomgard-workspace'] !== actor.tenantId) return send(400, { error: 'Wrong plugin or workspace.' });
         const path = req.url!.replace(/^\/plug/, '');
         const body = raw ? JSON.parse(raw) : {};
@@ -109,6 +125,7 @@ test.describe.serial('Plugins from any company', () => {
     expect(spec.automation_steps.find((x: any) => x.type === 'create_task').params).toContain('done');
     for (const x of spec.automation_steps) expect(x.params.length, x.type).toBeGreaterThan(0);
     expect(spec.automation_steps.map((s: any) => s.type)).not.toContain('http_request');
+    expect(spec.security).toMatchObject({ key_exchange: ['ML-KEM-768+X25519'], require_signed_requests: true });
 
     const r = await (await plugins({ action: 'key' }, manager.token)).json();
     key = r.token; recId = r.id;
@@ -278,6 +295,56 @@ test.describe.serial('Plugins from any company', () => {
     // given back: on again
     expect((await plugins({ action: 'grant', id: recId, key: autoKey, on: true })).status).toBe(200);
     expect(await enabled()).toBe(true);
+  });
+
+  test('post-quantum key exchange: the secret is derived on both sides, never sent, stored encrypted', async () => {
+    const { pluginKeyExchange } = await import('../../lib/crypto/pluginKex');
+    const kx = pluginKeyExchange();
+    const reg = await call('/api/public/plugin', { action: 'register', manifest: manifest(), key_exchange: kx.request });
+    expect(reg.status, await reg.clone().text()).toBe(200);
+    const out = await reg.json();
+    expect(out.secret).toBeUndefined();
+    expect(out.key_exchange).toMatchObject({ kem: 'ML-KEM-768+X25519', ciphertext: expect.any(String), x25519_public: expect.any(String) });
+    const old = secret;
+    secret = kx.finish(out.key_exchange, { workspace: actor.tenantId, plugin: appId });
+    expect(secret).toMatch(/^bga2_/);
+    expect(secret).not.toBe(old);
+    const { data: row } = await admin().from('master_data').select('metadata').eq('id', recId).single();
+    const cfg = (row as any).metadata.config;
+    expect(cfg.kex).toBe('ML-KEM-768+X25519');
+    expect(JSON.stringify(row)).not.toContain(secret.slice(5));
+    if ((await (await fetch(url('/api/public/plugin/spec'))).json()).security?.secrets_encrypted_at_rest) expect(cfg.secret).toMatch(/^enc:v1:/);
+    // the CMA now signs its calls with the derived secret: the mock checks v1 and v2 and refuses replays
+    const tried = await plugins({ action: 'try', id: recId, tool: 'list_products', input: {} });
+    expect(tried.status, await tried.clone().text()).toBe(200);
+    // a bad key exchange is refused and changes nothing
+    expect((await call('/api/public/plugin', { action: 'register', manifest: manifest(), key_exchange: { ...kx.request, mlkem_public: kx.request.x25519_public } })).status).toBe(400);
+    expect((await plugins({ action: 'try', id: recId, tool: 'list_products', input: {} })).status).toBe(200);
+  });
+
+  test('a plugin that signs its requests: the key alone stops working, and each signed request works once', async () => {
+    const on = await signed('/api/public/plugin', { action: 'register', manifest: manifest(), require_signed_requests: true }).send();
+    expect(on.status, await on.clone().text()).toBe(200);
+    expect((await on.json()).require_signed).toBe(true);
+    // a stolen key is no longer enough
+    expect((await call('/api/public/plugin')).status).toBe(401);
+    expect((await call('/api/public/quotes', { client_name: `E2E signed ${tag}`, reference: `SIG-${tag}` })).status).toBe(401);
+    expect((await call('/api/public/plugin', { action: 'register', manifest: manifest(), require_signed_requests: false })).status).toBe(401);
+    // signed: works, once
+    const get = signed('/api/public/plugin');
+    expect((await get.send()).status).toBe(200);
+    expect((await get.send()).status).toBe(401);                       // the same request again: a replay
+    const made = await signed('/api/public/quotes', { client_name: `E2E signed ${tag}`, reference: `SIG-${tag}`, site_id: 's1' }).send();
+    expect(made.status, await made.clone().text()).toBe(200);
+    const qid = (await made.json()).quote_id;
+    cleanup.add(async () => { await admin().from('status_logs').delete().eq('quotation_id', qid); await admin().from('quotations').delete().eq('id', qid); });
+    // a changed body is refused
+    expect((await signed('/api/public/quotes', { client_name: 'x' }).send(JSON.stringify({ client_name: 'y' }))).status).toBe(401);
+    // only a signed request can switch it back off
+    const off = await signed('/api/public/plugin', { action: 'register', manifest: manifest(), require_signed_requests: false }).send();
+    expect(off.status, await off.clone().text()).toBe(200);
+    expect((await off.json()).require_signed).toBe(false);
+    expect((await call('/api/public/plugin')).status).toBe(200);
   });
 
   test('disconnecting shuts it out and switches its automations off', async () => {

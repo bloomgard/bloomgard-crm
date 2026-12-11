@@ -45,8 +45,13 @@ export async function POST(request: Request) {
   if (!tenantId) return bad('Invalid or disabled API token.', 401);
   if (limited(token)) return bad('Too many requests. Try again in a minute.', 429);
 
+  const raw = await request.text();
+  if (app) {
+    const { verifyAppCall } = await import('@/lib/platform/apps');
+    try { await verifyAppCall(app, request, raw); } catch (e: any) { return bad(e.message, e.status || 401); }
+  }
   let body: any;
-  try { body = await request.json(); } catch { return bad('Send a JSON body.'); }
+  try { body = JSON.parse(raw); } catch { return bad('Send a JSON body.'); }
   const client_name = str(body?.client_name, 200);
   if (!client_name) return bad('client_name is required.');
   const client_email = str(body?.client_email, 200);

@@ -676,7 +676,8 @@ async function runStep(a: WorkflowAction, env: RunEnv): Promise<StepOut> {
         if (dry) return step('done', `Would ${p.method} ${target}${body ? ` with ${body.slice(0, 80)}` : ''}.`);
         let json = false; try { if (body) { JSON.parse(body); json = true; } } catch { /* plain text */ }
         try {
-          const res = await fetch(target, { method: p.method, headers: { 'Content-Type': json ? 'application/json' : 'text/plain', 'User-Agent': 'Bloomgard-Automations/1' }, body, signal: AbortSignal.timeout(10_000), redirect: 'error' });
+          const { safeFetch } = await import('@/lib/net/safeFetch');
+          const res = await safeFetch(target, { method: p.method, headers: { 'Content-Type': json ? 'application/json' : 'text/plain', 'User-Agent': 'Bloomgard-Automations/1' }, body, timeoutMs: 10_000, maxBytes: 64_000 });
           return step(res.ok ? 'done' : 'failed', `${p.method} ${new URL(target).host} answered ${res.status}.`);
         } catch (e: any) { return step('failed', `${new URL(target).host} did not answer: ${e?.message || 'error'}.`); }
       }

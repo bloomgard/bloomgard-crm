@@ -3,6 +3,8 @@ import { mayReadCompany, type AgentCtx } from '@/lib/agent/core';
 import { db } from '@/lib/agent/core';
 import { createRec, getRec, listRecs, updateRec } from './store';
 import type { PlatformEvent, PluginData, Rec, TaskData, WorkflowData } from './types';
+import { safeFetch } from '@/lib/net/safeFetch';
+import { openSecret, sealSecret } from '@/lib/crypto/secrets';
 
 /**
  * Plugins from any company ("apps"). The CMA holds no code for any one of them: a plugin describes
@@ -302,6 +304,8 @@ export type AppConfig = {
   token_hash?: string; token_last4?: string; issued_at?: string; issued_by?: string;
   manifest?: Manifest | null; manifest_at?: string | null;
   secret?: string | null;
+  kex?: string | null;              // how the secret was agreed: "ML-KEM-768+X25519", or null when it was sent
+  require_signed?: boolean;          // every request from the plugin must carry a v2 signature
   granted?: string[];
   automations?: Record<string, { id: string; hash: string; steps: string; paused?: boolean; by_us?: boolean }>;
   sheets?: Record<string, string>;
@@ -369,7 +373,7 @@ export async function pendingAppRequest(tenantId: string, recId: string) {
 }
 
 /** The plugin sends its manifest. Returns the signing secret only when it is new. */
-export async function registerApp(rec: AppRec, raw: any, o: { rotateSecret?: boolean } = {}) {
+export async function registerApp(rec: AppRec, raw: any, o: { rotateSecret?: boolean; keyExchange?: unknown; requireSigned?: boolean } = {}) {
   const m = cleanManifest(raw);
   const cfg = rec.data.config;
   if (cfg.app_id && cfg.app_id !== m.id) throw new AppError(`This key belongs to the plugin "${cfg.app_id}". Make a new key in Settings → Plugins to connect another plugin.`, 409);
@@ -386,9 +390,22 @@ export async function registerApp(rec: AppRec, raw: any, o: { rotateSecret?: boo
       catch (e: any) { throw new AppError(`Automation "${a.key}": ${e.message}`); }
     }
   }
-  const fresh = !cfg.secret || o.rotateSecret || (cfg.manifest?.api_url && m.api_url && hostOf(cfg.manifest.api_url) !== hostOf(m.api_url));
-  const secret = fresh ? `bga_${crypto.randomBytes(24).toString('base64url')}` : cfg.secret!;
-  let cur = await save(rec, { app_id: m.id, manifest: m, manifest_at: new Date().toISOString(), secret });
+  // a key exchange always makes a new secret; so does a new address or asking to rotate
+  const fresh = !cfg.secret || o.rotateSecret || o.keyExchange != null || (cfg.manifest?.api_url && m.api_url && hostOf(cfg.manifest.api_url) !== hostOf(m.api_url));
+  let secret = cfg.secret!, kexAnswer: any = null, kex = cfg.kex || null;
+  if (fresh && o.keyExchange != null) {
+    // post-quantum hybrid: both sides derive the secret, it is never sent
+    const { answerKeyExchange, KexError } = await import('@/lib/crypto/pluginKex');
+    try {
+      const out = answerKeyExchange(o.keyExchange, { workspace: rec.tenant_id, plugin: m.id });
+      secret = out.secret; kexAnswer = out.response; kex = out.response.kem;
+    } catch (e: any) { throw e instanceof KexError ? new AppError(e.message) : e; }
+  } else if (fresh) {
+    secret = `bga_${crypto.randomBytes(24).toString('base64url')}`; kex = null;
+  }
+  const requireSigned = o.requireSigned === true || (o.requireSigned !== false && !!cfg.require_signed);
+  // stored encrypted (an older plain one is encrypted the next time it registers)
+  let cur = await save(rec, { app_id: m.id, manifest: m, manifest_at: new Date().toISOString(), secret: sealSecret(secret, secretPlace(rec)) as string, kex, require_signed: requireSigned });
   await db.from('master_data').update({ label: `app:${m.id}` }).eq('id', rec.id).eq('tenant_id', rec.tenant_id);
 
   cur = await syncAutomations(cur);
@@ -397,7 +414,7 @@ export async function registerApp(rec: AppRec, raw: any, o: { rotateSecret?: boo
   let request_id: string | null = null;
   if (missing.length) request_id = (await askForGrant(cur, m, missing, open)).id;
   else if (open) await updateRec<TaskData>(rec.tenant_id, 'task', open.id, { status: 'dismissed', result: 'No longer needed: the plugin asks for nothing new.', decided_at: new Date().toISOString() });
-  return { secret: fresh ? secret : undefined, pending: missing.length > 0, request_id, status: appStatus(cur) };
+  return { secret: fresh && !kexAnswer ? secret : undefined, key_exchange: kexAnswer || undefined, pending: missing.length > 0, request_id, status: appStatus(cur) };
 }
 
 /** Plain words for one grant key, for the Permissions card and Settings. */
@@ -556,6 +573,7 @@ export function appStatus(rec: AppRec) {
     id: rec.id, app_id: c.app_id || null, connected: rec.data.enabled, registered: !!m,
     name: m?.name || null, provider: m?.provider || null, version: m?.version || null,
     granted, waiting: all.filter((k) => !granted.includes(k)),
+    key_exchange: c.kex || null, require_signed: !!c.require_signed,
     automations: Object.fromEntries(Object.entries(c.automations || {}).map(([k, v]) => [k, v.id])),
     datasheets: c.sheets || {},
   };
@@ -577,6 +595,8 @@ export async function appCard(rec: AppRec) {
     automations: Object.entries(c.automations || {}).map(([k, v]) => ({ key: k, id: v.id })),
     request_id: open?.id || null,
     last_call: rec.data.last_delivery || null,
+    // how its connection is protected, in plain words for Settings
+    security: m ? { key_exchange: c.kex || null, signed_only: !!c.require_signed } : null,
   };
 }
 
@@ -708,6 +728,60 @@ export async function updateOwnQuote(rec: AppRec, body: any) {
 
 /* ------------------------------------------------------------------ calling the plugin */
 
+/* ------------------------------------------------------------------ v2 signatures (both directions) */
+
+/**
+ * v2: HMAC-SHA256(secret, "bloomgard-v2\n" ts \n nonce \n METHOD \n path_with_query \n workspace \n plugin
+ *     \n actor \n role \n sha256hex(body)), sent as X-Bloomgard-Signature-V2: v2=<hex> with X-Bloomgard-Timestamp
+ * and X-Bloomgard-Nonce. Unlike v1 it covers the workspace and plugin, and the nonce makes each request
+ * single-use. From a plugin to the CMA, actor and role are both "plugin".
+ */
+export function signV2(secret: string, f: { ts: string; nonce: string; method: string; path: string; workspace: string; plugin: string; actor: string; role: string; body: string }) {
+  const text = ['bloomgard-v2', f.ts, f.nonce, f.method.toUpperCase(), f.path, f.workspace, f.plugin, f.actor, f.role, sha256(f.body)].join('\n');
+  return crypto.createHmac('sha256', secret).update(text).digest('hex');
+}
+const NONCE_RE = /^[A-Za-z0-9_-]{16,128}$/;
+const SKEW = 300;
+
+/** A nonce is used once: its record id is derived from it, so a second use fails on the primary key, on every server at once. */
+async function useNonce(rec: AppRec, nonce: string) {
+  const h = sha256(`${rec.id}:${nonce}`);
+  const id = `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+  const { error } = await db.from('master_data').insert({ id, tenant_id: rec.tenant_id, category: 'app_nonce', label: rec.id, metadata: { at: new Date().toISOString() } });
+  if (error) {
+    if ((error as any).code === '23505') throw new AppError('This request was already used (replay).', 401);
+    throw new AppError(error.message, 500);
+  }
+  // now and then, forget nonces too old to be accepted anyway
+  if (Math.random() < 0.05) await db.from('master_data').delete().eq('tenant_id', rec.tenant_id).eq('category', 'app_nonce').lt('created_at', new Date(Date.now() - 2 * SKEW * 1000).toISOString());
+}
+
+/**
+ * Checks a plugin's call to the CMA. A v2 signature, when sent, must be right; a plugin that asked for it
+ * (require_signed) must always send one, so its key alone is no longer enough to act as it.
+ */
+export async function verifyAppCall(rec: AppRec, request: Request, raw: string) {
+  const h = (k: string) => request.headers.get(k) || '';
+  const sig = h('x-bloomgard-signature-v2');
+  if (!sig) {
+    if (rec.data.config.require_signed) throw new AppError('This plugin signs its requests: send X-Bloomgard-Signature-V2, X-Bloomgard-Timestamp and X-Bloomgard-Nonce.', 401);
+    return;
+  }
+  const m = rec.data.config.manifest, c = rec.data.config;
+  if (!c.secret) throw new AppError('Register first: there is no signing secret yet.', 401);
+  const ts = h('x-bloomgard-timestamp'), nonce = h('x-bloomgard-nonce');
+  if (!/^\d{9,11}$/.test(ts) || Math.abs(Date.now() / 1000 - Number(ts)) > SKEW) throw new AppError('X-Bloomgard-Timestamp is missing or more than 5 minutes off.', 401);
+  if (!NONCE_RE.test(nonce)) throw new AppError('X-Bloomgard-Nonce must be 16 to 128 letters, digits, - or _.', 401);
+  const u = new URL(request.url);
+  const want = Buffer.from(`v2=${signV2(openSecret(c.secret, secretPlace(rec)), { ts, nonce, method: request.method, path: u.pathname + u.search, workspace: rec.tenant_id, plugin: m?.id || c.app_id || '', actor: 'plugin', role: 'plugin', body: raw })}`);
+  const got = Buffer.from(sig);
+  if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) throw new AppError('The request signature does not match.', 401);
+  await useNonce(rec, nonce);
+}
+
+/** Where a plugin's signing secret belongs: sealed to this workspace and this plugin record. */
+const secretPlace = (rec: { tenant_id: string; id: string }) => `${rec.tenant_id}:app:${rec.id}:secret`;
+
 export function signAppRequest(secret: string, ts: string, method: string, pathWithQuery: string, actor: string, role: string, body: string) {
   return crypto.createHmac('sha256', secret).update(`${ts}.${method}.${pathWithQuery}.${actor}.${role}.${body}`).digest('hex');
 }
@@ -716,6 +790,8 @@ export function signAppRequest(secret: string, ts: string, method: string, pathW
 async function callApp(rec: AppRec, path: string, payload: unknown, as: { actor: string; role: string }, timeoutMs = 10_000): Promise<any> {
   const c = rec.data.config, m = c.manifest!;
   if (!m.api_url || !c.secret) throw new AppError(`${m.name} has no address to call.`);
+  const secret = openSecret(c.secret, secretPlace(rec));
+  const nonce = crypto.randomBytes(18).toString('base64url');
   const full = new URL(m.api_url + path);
   const body = JSON.stringify(payload ?? {});
   const ts = String(Math.floor(Date.now() / 1000));
@@ -723,12 +799,15 @@ async function callApp(rec: AppRec, path: string, payload: unknown, as: { actor:
   const timer = setTimeout(() => ac.abort(), timeoutMs);
   const what = path;
   try {
-    const res = await fetch(full, {
-      method: 'POST', body, signal: ac.signal, redirect: 'error',
+    // public addresses only, checked where the name really points at call time; the answer is capped while it streams
+    const res = await safeFetch(full, {
+      method: 'POST', body, signal: ac.signal, timeoutMs, maxBytes: 200_000,
       headers: {
         'Content-Type': 'application/json', 'User-Agent': 'Bloomgard-CMA/1',
         'X-Bloomgard-Timestamp': ts,
-        'X-Bloomgard-Signature': `sha256=${signAppRequest(c.secret, ts, 'POST', full.pathname + full.search, as.actor, as.role, body)}`,
+        'X-Bloomgard-Signature': `sha256=${signAppRequest(secret, ts, 'POST', full.pathname + full.search, as.actor, as.role, body)}`,
+        'X-Bloomgard-Nonce': nonce,
+        'X-Bloomgard-Signature-V2': `v2=${signV2(secret, { ts, nonce, method: 'POST', path: full.pathname + full.search, workspace: rec.tenant_id, plugin: m.id, actor: as.actor, role: as.role, body })}`,
         'X-Bloomgard-Actor': as.actor, 'X-Bloomgard-Role': as.role,
         'X-Bloomgard-Workspace': rec.tenant_id, 'X-Bloomgard-Plugin': m.id,
       },
@@ -741,7 +820,8 @@ async function callApp(rec: AppRec, path: string, payload: unknown, as: { actor:
     noteCall(rec, { ok: true, what });
     return data;
   } catch (e: any) {
-    const msg = e?.name === 'AbortError' ? `${m.name} did not answer within ${timeoutMs / 1000} seconds.` : e instanceof AppError ? e.message : `Could not reach ${m.name}: ${e?.message || 'network error'}.`;
+    const msg = e?.name === 'AbortError' ? `${m.name} did not answer within ${timeoutMs / 1000} seconds.` : e instanceof AppError ? e.message
+      : /larger than/.test(e?.message || '') ? `${m.name} answered with too much data.` : `Could not reach ${m.name}: ${e?.message || 'network error'}.`;
     noteCall(rec, { ok: false, what, error: msg });
     throw new AppError(msg, 502);
   } finally { clearTimeout(timer); }
@@ -884,5 +964,11 @@ export async function appSpec() {
     schema_keywords: [...SCHEMA_KEYS],
     limits: { tools: 30, automations: 20, datasheets: 5, manifest_bytes: 100_000, tool_answer_bytes: 200_000, call_timeout_seconds: 10, clock_skew_seconds: 300 },
     signing: 'X-Bloomgard-Signature: sha256=HEX(HMAC_SHA256(secret, `${X-Bloomgard-Timestamp}.${METHOD}.${path_with_query}.${X-Bloomgard-Actor}.${X-Bloomgard-Role}.${raw_body}`))',
+    security: {
+      key_exchange: (await import('@/lib/crypto/pluginKex')).kexAvailable() ? ['ML-KEM-768+X25519'] : [],
+      signature_v2: 'X-Bloomgard-Signature-V2: v2=HEX(HMAC_SHA256(secret, "bloomgard-v2\\n" ts \\n nonce \\n METHOD \\n path_with_query \\n workspace \\n plugin_id \\n actor \\n role \\n SHA256_HEX(raw_body))), with X-Bloomgard-Timestamp and X-Bloomgard-Nonce (16-128 of A-Z a-z 0-9 - _); each nonce works once',
+      require_signed_requests: true,
+      secrets_encrypted_at_rest: (await import('@/lib/crypto/secrets')).sealingOn(),
+    },
   };
 }
