@@ -74,10 +74,11 @@ export async function POST(request: Request) {
   }
 
   // a plugin may attach links (its bill, a tracking page): shown on the quote, read by Bloomgard AI
-  let links: any[] = [];
+  // (a link that is not usable is left out and named in links_refused: the order still gets its quote)
+  let links: any[] = [], linksRefused: string[] = [];
   if (app && body?.links != null) {
     const { cleanLinks } = await import('@/lib/platform/apps');
-    try { links = cleanLinks(body.links, app.data.config.manifest?.name || 'Plugin'); } catch (e: any) { return bad(e.message); }
+    ({ links, refused: linksRefused } = cleanLinks(body.links, app.data.config.manifest?.name || 'Plugin'));
   }
 
   // a plugin repeats a request it got no answer to: give it the quote it already made
@@ -112,5 +113,6 @@ export async function POST(request: Request) {
     .eq('quotation_id', out.quoteId).like('comments', 'Quote auto-created from inbound email%');
 
   // quote.created is emitted by the enquiry route itself, once
-  return Response.json({ qn_number: out.qn_number, quote_id: out.quoteId, items: out.itemCount, status: status || 'Inquiry', tag: toTag(body?.tag) || 'orange' });
+  return Response.json({ qn_number: out.qn_number, quote_id: out.quoteId, items: out.itemCount, status: status || 'Inquiry', tag: toTag(body?.tag) || 'orange',
+    ...(linksRefused.length ? { links_refused: linksRefused } : {}) });
 }

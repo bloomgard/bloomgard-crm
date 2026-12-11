@@ -600,19 +600,23 @@ export async function writeSheet(rec: AppRec, key: string, columns: unknown, row
 
 export type QuoteLink = { label: string; url: string; by: string; at: string };
 
-/** links: [{ label, url }]: https addresses (a bill, a tracking page) shown on the quote. 3 at a time. */
-export function cleanLinks(raw: unknown, byName: string): QuoteLink[] {
-  if (raw == null) return [];
-  if (!Array.isArray(raw)) throw new AppError('links must be a list of { label, url }.');
-  if (raw.length > 3) throw new AppError('links: 3 at most at a time.');
+/**
+ * links: [{ label, url }]: https addresses (a bill, a tracking page) shown on the quote. 3 at a time.
+ * A link that is not usable is left out and named in `refused`: it never costs the order its quote.
+ */
+export function cleanLinks(raw: unknown, byName: string): { links: QuoteLink[]; refused: string[] } {
+  if (raw == null) return { links: [], refused: [] };
+  if (!Array.isArray(raw)) return { links: [], refused: ['links must be a list of { label, url }.'] };
   const at = new Date().toISOString();
-  return raw.map((l: any, i: number) => {
+  const links: QuoteLink[] = [], refused: string[] = [];
+  raw.forEach((l: any, i: number) => {
     const label = str(l?.label, 60);
-    if (!label) throw new AppError(`links[${i}].label is required, e.g. "Bill INV-0012".`);
-    let url: string;
-    try { url = appUrl(l?.url); } catch (e: any) { throw new AppError(`links[${i}].url: ${e.message.replace('api_url', 'it')}`); }
-    return { label, url, by: byName, at };
+    if (i >= 3) return void refused.push(`links[${i}]: 3 at most at a time.`);
+    if (!label) return void refused.push(`links[${i}].label is required, e.g. "Bill INV-0012".`);
+    try { links.push({ label, url: appUrl(l?.url), by: byName, at }); }
+    catch (e: any) { refused.push(`links[${i}].url: ${String(e.message).replace('api_url', 'it')}`); }
   });
+  return { links, refused };
 }
 
 /** Same label replaces the older link; 6 at most, newest kept. */
@@ -639,7 +643,7 @@ export async function updateOwnQuote(rec: AppRec, body: any) {
   } else throw new AppError('Say which quote: qn, or the reference (and site_id) you created it with.');
   if (!q) throw new AppError('No quote that this plugin created matches that.', 404);
 
-  const links = cleanLinks(body.links, m.name);
+  const { links, refused } = cleanLinks(body.links, m.name);
   const note = str(body.note, 500);
   let stage: string | null = null;
   if (body.stage != null && body.stage !== '') {
@@ -654,7 +658,7 @@ export async function updateOwnQuote(rec: AppRec, body: any) {
     tag = toTag(body.tag) || null;
     if (!tag) throw new AppError(`tag must be one of: ${TAGS.join(', ')}.`);
   }
-  if (!links.length && !note && !stage && !tag) throw new AppError('Nothing to change: send links, note, stage or tag.');
+  if (!links.length && !note && !stage && !tag) throw new AppError(refused.length ? refused.join(' ') : 'Nothing to change: send links, note, stage or tag.');
 
   const { data: full } = await db.from('quotations').select('custom_metadata').eq('id', q.id).single();
   let meta = { ...(full?.custom_metadata || {}) };
@@ -677,7 +681,7 @@ export async function updateOwnQuote(rec: AppRec, body: any) {
     const { emit } = await import('./events');
     await emit({ type: 'quote.status_changed', tenantId: rec.tenant_id, quoteId: q.id, actorEmail: null, data: { from: q.status, to: moved, qn: q.qn_number, by_plugin: m.id } }).catch(() => {});
   }
-  return { ok: true, qn_number: q.qn_number, status: moved || q.status, links: meta.plugin_links || [] };
+  return { ok: true, qn_number: q.qn_number, status: moved || q.status, links: meta.plugin_links || [], ...(refused.length ? { links_refused: refused } : {}) };
 }
 
 /* ------------------------------------------------------------------ calling the plugin */

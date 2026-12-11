@@ -190,7 +190,11 @@ test.describe.serial('Plugins from any company', () => {
   });
 
   test('its bill on the quote, and changes to its own quotes only, written in the status log', async () => {
-    expect((await call('/api/public/quotes', { client_name: 'x', links: [{ label: 'Bill', url: 'http://evil.example/b' }] })).status).toBe(400);
+    // a link that is not usable never costs the order its quote: it is left out and named
+    const plain = await (await call('/api/public/quotes', { client_name: `E2E Bill ${tag}`, reference: `PLAIN-${tag}`, site_id: 's1', links: [{ label: 'Bill', url: 'http://shop.example/b' }] })).json();
+    expect(plain.qn_number).toBeTruthy();
+    expect(plain.links_refused).toEqual([expect.stringContaining('links[0].url')]);
+    expect(((await admin().from('quotations').select('custom_metadata').eq('id', plain.quote_id).single()).data as any).custom_metadata.plugin_links).toBeUndefined();
     const q = await (await call('/api/public/quotes', { client_name: `E2E Bill ${tag}`, reference: `BILL-${tag}`, site_id: 's1', status: 'Approved', items: [{ item_name: 'Sample', quantity: 1, rate: 499 }],
       links: [{ label: 'Bill INV-1', url: 'https://example.com/inv/1' }] })).json();
     expect(q.qn_number).toBeTruthy();
@@ -222,6 +226,7 @@ test.describe.serial('Plugins from any company', () => {
     expect((await call('/api/public/plugin', { action: 'quote', qn: 'QN-1999-001', note: 'x' })).status).toBe(404);
     expect((await call('/api/public/plugin', { action: 'quote', reference: `BILL-${tag}`, site_id: 's1', stage: 'Nope' })).status).toBe(400);
     expect((await call('/api/public/plugin', { action: 'quote', reference: `BILL-${tag}`, site_id: 's1' })).status).toBe(400);
+    expect((await call('/api/public/plugin', { action: 'quote', reference: `BILL-${tag}`, site_id: 's1', links: [{ label: 'x', url: 'ftp://a' }] })).status).toBe(400);
   });
 
   test('Bloomgard AI uses its tools as the person: reads now, changes after Confirm, by role', async () => {
