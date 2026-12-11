@@ -188,7 +188,7 @@ export function describeAction(a: WorkflowAction): string {
   switch (a.type) {
     case 'change_status': s = `move it to ${p.status || '…'}`; break;
     case 'add_log_entry': s = `log it in ${p.module || '…'}`; break;
-    case 'create_task': s = `create a task${p.title ? ` "${p.title}"` : ''}${who(p.assign_to) ? ` for ${who(p.assign_to)}` : ''}`; break;
+    case 'create_task': s = p.done ? `note${p.title ? ` "${p.title}"` : ' it'} in Done` : `create a task${p.title ? ` "${p.title}"` : ''}${who(p.assign_to) ? ` for ${who(p.assign_to)}` : ''}`; break;
     case 'notify': s = `notify ${who(p.to) || 'the managers'}`; break;
     case 'send_email': s = `draft an email to ${who(p.to) || 'the client'}`; break;
     case 'ai_follow_up': s = 'draft an AI follow-up to the client'; break;

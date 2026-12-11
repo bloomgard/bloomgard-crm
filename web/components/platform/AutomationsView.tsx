@@ -658,6 +658,13 @@ function ActionParams({ a, i, meta, onChange }: { a: WorkflowAction; i: number; 
       return (
         <div className={s.params}>
           {text("title", "Task", "e.g. Raise PO for {{qn}}")}
+          <label className={s.param} htmlFor={id("done")}>
+            <span>Goes to</span>
+            <select id={id("done")} value={pr.done ? "done" : "todo"} onChange={(e) => set("done", e.target.value === "done")}>
+              <option value="todo">To-dos: someone has to do it</option>
+              <option value="done">Done: a record of what this automation did</option>
+            </select>
+          </label>
           <label className={s.param} htmlFor={id("assign_to")}>
             <span>For</span>
             <select id={id("assign_to")} value={pr.assign_to || "unassigned"} onChange={(e) => set("assign_to", e.target.value)}>
@@ -665,10 +672,10 @@ function ActionParams({ a, i, meta, onChange }: { a: WorkflowAction; i: number; 
               {people}
             </select>
           </label>
-          <label className={s.param} htmlFor={id("due")}>
+          {!pr.done && <label className={s.param} htmlFor={id("due")}>
             <span>Due in (days)</span>
             <input id={id("due")} type="number" min={0} max={365} value={pr.due_in_days ?? ""} onChange={(e) => set("due_in_days", e.target.value === "" ? "" : Number(e.target.value))} className={s.short} />
-          </label>
+          </label>}
           {text("note", "Note", "optional", true)}
         </div>
       );

@@ -24,6 +24,8 @@ export async function createTask(
     assigned_to?: string | null;   // profile id or email
     due_at?: string | null;
     created_by?: string | null;
+    /** a record of something already done (e.g. by an automation): goes straight to Done, nobody is asked */
+    done?: { by: string; result: string };
   },
 ): Promise<Rec<TaskData>> {
   let assigned_to: string | null = null, assigned_email: string | null = null;
@@ -33,10 +35,12 @@ export async function createTask(
     assigned_to = m.id; assigned_email = m.email;
   }
   const rec = await createRec<TaskData>(tenantId, 'task', t.title, {
-    type: t.type, status: 'open', action: t.action, note: t.note, source: t.source,
+    type: t.type, status: t.done ? 'done' : 'open', action: t.action, note: t.note, source: t.source,
     source_ref: t.source_ref, source_label: t.source_label, quote_id: t.quote_id || null, qn: t.qn || null,
-    assigned_to, assigned_email, due_at: t.due_at || null, created_by: t.created_by || null,
+    assigned_to, assigned_email, due_at: t.done ? null : t.due_at || null, created_by: t.created_by || null,
+    ...(t.done ? { decided_by: t.done.by, decided_at: new Date().toISOString(), result: t.done.result } : {}),
   });
+  if (t.done) return rec;
   // whoever can act on it hears about it: the assignee, or for an unassigned approval, the managers
   const link = { view: 'tasks', task_id: rec.id };
   if (assigned_to && assigned_email !== t.created_by) {

@@ -55,7 +55,8 @@ export const SHOP_AUTOMATIONS: Flow[] = [
     key: 'order_confirmed', name: 'Shop: email the quote and plan dispatch',
     workflow: { ...base, trigger: { type: 'webhook.in' }, actions: [
       { type: 'send_quote_link', params: { subject: 'Your order {{order_no}}', message: 'Dear {{contact}},\n\nThank you for order {{order_no}}. Your invoice: {{invoice_url}}\n\nYour quotation {{qn}} for {{amount}} is here:' } },
-      { type: 'create_task', params: { title: 'Pack and ship {{order_no}} · {{client}}', assign_to: 'owner', due_in_days: 1 } },
+      // BeC packs and ships: the CMA only keeps a record, in Done, never a to-do that looks like it needs an OK
+      { type: 'create_task', params: { title: 'Order {{order_no}} · {{client}}: quote and bill emailed', assign_to: 'owner', done: true } },
     ] },
   },
   {

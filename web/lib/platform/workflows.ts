@@ -339,7 +339,7 @@ export function validateWorkflow(w: any, env: ValidationEnv = {}): WorkflowData 
         if (!p.values || typeof p.values !== 'object' || !Object.values(p.values).some((v) => String(v ?? '').trim())) throw new Error(`${n} needs at least one value for the log entry.`);
         break;
       }
-      case 'create_task': need('title', 'a task title'); break;
+      case 'create_task': need('title', 'a task title'); if (p.done != null) p.done = p.done === true || p.done === 'true'; break;
       case 'notify': if (!String(p.title || p.body || '').trim()) throw new Error(`${n} needs a message.`); if (!p.to) p.to = 'managers'; break;
       case 'send_email': need('subject', 'a subject'); need('body', 'a message'); if (!p.to) p.to = 'client'; break;
       case 'ai_follow_up': p.to = 'client'; break;
@@ -570,12 +570,15 @@ async function runStep(a: WorkflowAction, env: RunEnv): Promise<StepOut> {
         const title = render(p.title, vars);
         const assignee = await resolveMember(tenantId, p.assign_to, q, w);
         const due = Number(p.due_in_days) > 0 ? new Date(Date.now() + Number(p.due_in_days) * 86400000).toISOString() : null;
-        if (dry) return step('done', `Would create the task "${title}"${assignee ? ` for ${assignee}` : ''}.`);
+        // done: a record of what this automation did, straight in Done, so nobody takes it for something to do or approve
+        const done = p.done === true || p.done === 'true';
+        if (dry) return step('done', done ? `Would add "${title}" to Done.` : `Would create the task "${title}"${assignee ? ` for ${assignee}` : ''}.`);
         await createTask(tenantId, {
           title, type: 'todo', note: render(p.note, vars) || undefined, source: 'workflow', source_ref: rec.id, source_label: label,
           quote_id: q?.id || null, qn: qn || null, assigned_to: assignee, due_at: due, created_by: w.created_by || null,
+          ...(done ? { done: { by: label, result: 'Done by the automation. Nothing for anyone to do.' } } : {}),
         });
-        return step('done', `Created the task "${title}"${assignee ? ` for ${assignee}` : ''}.`);
+        return step('done', done ? `Added "${title}" to Done.` : `Created the task "${title}"${assignee ? ` for ${assignee}` : ''}.`);
       }
       case 'notify': {
         const title = render(p.title || p.body, vars), body = p.title ? render(p.body, vars) : '';

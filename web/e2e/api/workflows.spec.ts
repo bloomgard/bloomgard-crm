@@ -102,6 +102,26 @@ test.describe.serial('Automations (workflows)', () => {
     expect((await other.json()).workflows).toBe(0);
   });
 
+  test('a step set to Done records what the automation did in Done, never as a to-do', async ({ request }) => {
+    const res = await post(request, '/api/workflows', {
+      name: `E2E ${tag} record`,
+      workflow: { trigger: { type: 'manual' }, conditions: [], actions: [{ type: 'create_task', params: { title: `E2E ${tag} order {{qn}} emailed`, assign_to: 'creator', due_in_days: 1, done: true } }] },
+    });
+    expect(res.status(), await res.text()).toBe(200);
+    const wf = (await res.json()).workflow; made.push(wf.id);
+    expect(wf.sentence).toMatch(/in Done/);
+    const run = await post(request, `/api/workflows/${wf.id}/run`, { quote_id: q.id });
+    expect(run.status(), await run.text()).toBe(200);
+    const { data: tasks } = await store('task').contains('metadata', { source_ref: wf.id });
+    expect(tasks).toHaveLength(1);
+    expect(tasks![0].metadata).toMatchObject({ type: 'todo', status: 'done', due_at: null, decided_by: expect.stringContaining('record') });
+    // not in anybody's open list, and nobody was notified about it
+    const open = await (await request.get(`${ENV.baseUrl}/api/tasks?status=open&scope=all`, { headers: authed(token) })).json();
+    expect(open.tasks.some((t: any) => t.id === tasks![0].id)).toBe(false);
+    const { data: notes } = await store('notification').like('label', `%E2E ${tag} order%`);
+    expect(notes).toHaveLength(0);
+  });
+
   test('an applied automation emails on its own; a step set to ask first waits in Permissions', async ({ request }) => {
     const make = async (name: string, approval: boolean) => {
       const res = await post(request, '/api/workflows', {
