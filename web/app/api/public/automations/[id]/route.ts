@@ -1,6 +1,6 @@
 import { db } from '@/lib/agent/core';
 import { likeExact } from '@/lib/sql';
-import { findIntegration, findTenantByInboundToken } from '@/lib/platform/plugins';
+import { findTenantByInboundToken } from '@/lib/platform/plugins';
 import { findApp, mayRunAutomation } from '@/lib/platform/apps';
 import { getRec } from '@/lib/platform/store';
 import type { WorkflowData } from '@/lib/platform/types';
@@ -26,15 +26,10 @@ const limited = (key: string) => {
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
-  // a BeC-P key may run only the automations it set up itself
-  const shop = await findIntegration(token);
-  if (shop && !(shop.config.scopes?.includes('automations') && Object.values(shop.config.automations || {}).includes(id))) {
-    return Response.json({ error: 'This connection may not run that automation.' }, { status: 403 });
-  }
   // a plugin key may run only its own approved automations
-  const app = shop ? null : await findApp(token);
+  const app = await findApp(token);
   if (app && !mayRunAutomation(app, id)) return Response.json({ error: 'This plugin may not run that automation.' }, { status: 403 });
-  const tenantId = shop?.tenantId || app?.tenant_id || await findTenantByInboundToken(token);
+  const tenantId = app?.tenant_id || await findTenantByInboundToken(token);
   if (!tenantId) return Response.json({ error: 'Invalid or disabled API token.' }, { status: 401 });
   if (limited(`${token}:${id}`)) return Response.json({ error: 'Too many requests. Try again in a minute.' }, { status: 429 });
   const rec = await getRec<WorkflowData>(tenantId, 'workflow', id).catch(() => null);

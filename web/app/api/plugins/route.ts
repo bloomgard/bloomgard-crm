@@ -2,7 +2,6 @@ import { withCtx } from '@/lib/platform/route';
 import {
   catalog, catalogEntry, listPlugins, redact, upsertPlugin, issueInboundToken, testPlugin, PLUGIN_EVENTS,
 } from '@/lib/platform/plugins';
-import { changeScopes, issueEcommerceToken, pendingAutomationRequest, pendingScopeRequests, SCOPES } from '@/lib/platform/ecommerce';
 import type { PluginType } from '@/lib/platform/types';
 import { appCard, disconnectApp, issueAppKey, listApps, setGrant, tryAppTool } from '@/lib/platform/apps';
 
@@ -22,10 +21,7 @@ export const GET = withCtx(async (ctx) => {
   return {
     can_manage: ctx.isManager,
     events: PLUGIN_EVENTS,
-    scopes: SCOPES,
     is_admin: ctx.role === 'admin' || ctx.role === 'super_admin',
-    ecommerce_pending: (await pendingScopeRequests(ctx.tenantId)).map((t) => ({ id: t.id, scopes: t.data.action?.payload?.scopes || [], by: t.data.created_by || null })),
-    ecommerce_automations_pending: await pendingAutomationRequest(ctx.tenantId).then((t) => t ? { id: t.id, names: String(t.data.action?.summary || '').split('; ').filter(Boolean) } : null),
     apps: await Promise.all((await listApps(ctx.tenantId)).filter((a) => a.data.enabled).map(appCard)),
     plugins: catalog().map((c) => {
       const p = mine.find((x) => x.data.type === c.type) || null;
@@ -51,20 +47,12 @@ export const POST = withCtx(async (ctx, _req, body) => {
   if (body.action === 'test') {
     return testPlugin(ctx.tenantId, type, ctx.email);
   }
-  if (type === 'ecommerce' && (body.action === 'rotate' || body.action === 'scopes')) {
-    const admin = ctx.role === 'admin' || ctx.role === 'super_admin';
-    if (body.action === 'scopes') return changeScopes(ctx, body.scopes);
-    // a manager's key starts with no permissions; what they picked waits for an admin
-    const token = await issueEcommerceToken(ctx.tenantId, body.scopes, admin);
-    const pending = admin ? null : await changeScopes(ctx, body.scopes);
-    return { token, ...(pending ? { pending: true, request_id: pending.request_id } : {}) };
-  }
   if (body.action === 'rotate') {
     if (type !== 'inbound_api') throw new Error('Only the Inbound API has a token to rotate.');
     const token = await issueInboundToken(ctx.tenantId);
     return { token };
   }
-  if ((type === 'inbound_api' || type === 'ecommerce') && body.enabled === true) {
+  if (type === 'inbound_api' && body.enabled === true) {
     throw new Error('Generate a token to switch the Inbound API on.');
   }
   const rec = await upsertPlugin(ctx.tenantId, type, {
@@ -72,11 +60,5 @@ export const POST = withCtx(async (ctx, _req, body) => {
     config: body.config && typeof body.config === 'object' ? body.config : undefined,
     events: Array.isArray(body.events) ? body.events : undefined,
   });
-  // disconnecting the older shop connection switches its automations off, as for any plugin: a shop
-  // moved to the plugin framework would otherwise answer the same customer twice
-  if (type === 'ecommerce' && body.enabled === false) {
-    const { updateRec } = await import('@/lib/platform/store');
-    for (const id of Object.values(rec.data.config?.automations || {}) as string[]) await updateRec(ctx.tenantId, 'workflow', id, { enabled: false }).catch(() => {});
-  }
   return { plugin: redact(rec) };
 }, { managerOnly: true });

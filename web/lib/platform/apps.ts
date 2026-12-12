@@ -380,6 +380,13 @@ export async function registerApp(rec: AppRec, raw: any, o: { rotateSecret?: boo
   if (!cfg.app_id) {
     const twin = (await listApps(rec.tenant_id)).find((a) => a.id !== rec.id && a.data.enabled && a.data.config.app_id === m.id);
     if (twin) throw new AppError(`"${m.name}" is already connected to this workspace. Make a new key on its card in Settings → Plugins instead.`, 409);
+    // the same plugin connected here before and was disconnected: carry on with its automations and
+    // datasheets rather than making a second set, and forget the old record (it has no key or secret)
+    const before = (await listApps(rec.tenant_id)).find((a) => a.id !== rec.id && !a.data.enabled && a.data.config.app_id === m.id);
+    if (before) {
+      rec = await save(rec, { automations: before.data.config.automations || {}, sheets: before.data.config.sheets || {} });
+      await db.from('master_data').delete().eq('id', before.id).eq('tenant_id', rec.tenant_id).eq('category', 'plugin');
+    }
   }
   // automations are built from the CMA's own triggers and steps, checked as a person's would be
   if (m.automations.length) {
@@ -505,9 +512,16 @@ export async function setGrant(ctx: AgentCtx, recId: string, key: string, on: bo
 export async function disconnectApp(ctx: AgentCtx, recId: string) {
   const rec = await getApp(ctx.tenantId, recId);
   if (!rec) throw new AppError('No such plugin.', 404);
-  for (const a of Object.values(rec.data.config.automations || {})) await updateRec<WorkflowData>(ctx.tenantId, 'workflow', a.id, { enabled: false }).catch(() => {});
-  const { token_hash: _t, secret: _s, ...rest } = rec.data.config;
-  await updateRec<PluginData>(ctx.tenantId, 'plugin', rec.id, { enabled: false, config: { ...rest, granted: [] } });
+  // its automations go off, marked as switched off by the CMA: reconnected and approved again, they come back on
+  const automations: NonNullable<AppConfig['automations']> = {};
+  for (const [k, a] of Object.entries(rec.data.config.automations || {})) {
+    const w = await getRec<WorkflowData>(ctx.tenantId, 'workflow', a.id).catch(() => null);
+    if (w?.data.enabled) await updateRec<WorkflowData>(ctx.tenantId, 'workflow', a.id, { enabled: false }).catch(() => {});
+    automations[k] = a.paused ? a : { ...a, paused: true, by_us: !!w?.data.enabled };
+  }
+  // the secret is gone, so a reconnect starts unsigned: signing and the key exchange start over too
+  const { token_hash: _t, secret: _s, kex: _k, require_signed: _r, ...rest } = rec.data.config;
+  await updateRec<PluginData>(ctx.tenantId, 'plugin', rec.id, { enabled: false, config: { ...rest, automations, granted: [] } });
   const open = await pendingAppRequest(ctx.tenantId, recId);
   if (open) await updateRec<TaskData>(ctx.tenantId, 'task', open.id, { status: 'dismissed', decided_by: ctx.email, decided_at: new Date().toISOString(), result: 'The plugin was disconnected.' });
 }

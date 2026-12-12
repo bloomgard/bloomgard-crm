@@ -60,11 +60,6 @@ const CATALOG: CatalogEntry[] = [
     fields: [],
   },
   {
-    type: 'ecommerce', name: 'Bloomgard for eCommerce', category: 'Data in', needsAccount: false, hasEvents: false,
-    blurb: 'Connect your online shop through BeC-P: website orders become quotes, and Bloomgard AI knows your stock.',
-    fields: [],
-  },
-  {
     type: 'accounting_export', name: 'Accounting export', category: 'Accounting', needsAccount: false, hasEvents: false,
     blurb: 'Download approved quotes line by line as CSV, ready for Tally, Zoho Books or a spreadsheet.',
     fields: [],
@@ -84,7 +79,6 @@ export function redact(p: Rec<PluginData> | null) {
   if (config.secret) { let s = ''; try { s = openSecret(config.secret, `${p.tenant_id}:plugin:${p.data.type}:secret`); } catch { /* key missing */ } config.secret = `••••${last4(s || '????')}`; }
   if (config.url && p.data.type === 'slack') config.url = String(config.url).replace(/(hooks\.slack\.com\/services\/)(.+)(.{4})$/, '$1••••$3');
   delete config.token_hash;
-  if (p.data.type === 'ecommerce') { delete config.secret; delete config.api_secret; }
   if (p.data.type === 'app') delete config.secret;
   return { id: p.id, ...p.data, config };
 }
@@ -168,17 +162,6 @@ export async function findTenantByInboundToken(token: string): Promise<string | 
   return data?.[0]?.tenant_id || null;
 }
 
-/** The e-commerce connection (BeC-P) a key belongs to, or null. */
-export async function findIntegration(token: string): Promise<{ tenantId: string; config: Record<string, any> } | null> {
-  const t = String(token || '').trim();
-  if (!/^bgk_[A-Za-z0-9_-]{20,}$/.test(t)) return null;
-  const { data } = await db.from('master_data').select('tenant_id, metadata')
-    .eq('category', 'plugin')
-    .contains('metadata', { type: 'ecommerce', enabled: true, config: { token_hash: sha256(t) } })
-    .limit(1);
-  return data?.[0] ? { tenantId: data[0].tenant_id, config: (data[0].metadata as any).config || {} } : null;
-}
-
 /* ---------------------------------------------------------------- delivery */
 
 async function quoteSummary(tenantId: string, quoteId?: string | null) {
@@ -231,7 +214,7 @@ async function deliverOne(p: Rec<PluginData>, ev: PlatformEvent, quote: any, wsN
   const cfg = p.data.config || {};
   if (!cfg.url) return { ok: false, detail: 'No URL configured.' };
   let out;
-  if (p.data.type === 'webhook' || p.data.type === 'ecommerce') {
+  if (p.data.type === 'webhook') {
     const body = JSON.stringify({ event: ev.type, workspace: { id: ev.tenantId, name: wsName }, quote, data: { ...(ev.data || {}), ...(extraText ? { text: extraText } : {}) }, actor: ev.actorEmail || null, sent_at: new Date().toISOString() });
     const sig = crypto.createHmac('sha256', openSecret(cfg.secret, `${p.tenant_id}:plugin:${p.data.type}:secret`)).update(body).digest('hex');
     out = await post(cfg.url, body, { 'X-Bloomgard-Signature': `sha256=${sig}`, 'X-Bloomgard-Event': ev.type });
@@ -247,13 +230,10 @@ export async function deliverToPlugins(ev: PlatformEvent): Promise<number> {
   const all = await listPlugins(ev.tenantId);
   const targets = all.filter((p) => p.data.enabled && (p.data.type === 'webhook' || p.data.type === 'slack')
     && (p.data.events || DEFAULT_EVENTS).includes(ev.type));
-  // BeC-P is told only about stage changes, and below only for quotes it made itself
-  const shop = ev.type === 'quote.status_changed' ? all.find((p) => p.data.type === 'ecommerce' && p.data.enabled && p.data.config?.url && p.data.config?.scopes?.includes('stages')) : null;
   // plugins from any company hear only about quotes they created (apps.ts checks what each may get)
   const apps = ev.quoteId && all.some((p) => p.data.type === 'app' && p.data.enabled);
-  if (!targets.length && !shop && !apps) return 0;
+  if (!targets.length && !apps) return 0;
   const [quote, wsName] = await Promise.all([quoteSummary(ev.tenantId, ev.quoteId), workspaceName(ev.tenantId)]);
-  if (shop && quote?.via === 'ecommerce') targets.push(shop);
   const results = await Promise.all(targets.map((p) => deliverOne(p, ev, quote, wsName)));
   let appSent = 0;
   if (apps && quote?.via?.startsWith('app:')) {

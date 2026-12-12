@@ -30,7 +30,7 @@ test.describe.serial('Plugins', () => {
     const res = await request.get(url('/api/plugins'), { headers: authed(token) });
     expect(res.status(), await res.text()).toBe(200);
     const out = await res.json();
-    expect(out.plugins.map((p: any) => p.type).sort()).toEqual(['accounting_export', 'ecommerce', 'inbound_api', 'slack', 'webhook']);
+    expect(out.plugins.map((p: any) => p.type).sort()).toEqual(['accounting_export', 'inbound_api', 'slack', 'webhook']);
     expect(out.events.length).toBeGreaterThan(3);
 
     const wa = await request.post(url('/api/plugins'), { headers: authed(token), data: { type: 'whatsapp', enabled: true } });

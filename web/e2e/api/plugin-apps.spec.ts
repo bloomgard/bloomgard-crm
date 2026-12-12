@@ -347,12 +347,37 @@ test.describe.serial('Plugins from any company', () => {
     expect((await call('/api/public/plugin')).status).toBe(200);
   });
 
+  let oldRec = ''; let oldPacking = '';
   test('disconnecting shuts it out and switches its automations off', async () => {
-    const st = await (await call('/api/public/plugin')).json();
+    // it signs everything when it is disconnected
+    expect((await signed('/api/public/plugin', { action: 'register', manifest: manifest(), require_signed_requests: true }).send()).status).toBe(200);
+    const st = await (await signed('/api/public/plugin').send()).json();
+    oldRec = recId; oldPacking = st.automations.packing;
     expect((await plugins({ action: 'disconnect', id: recId }, manager.token)).status).toBe(200);
     expect((await call('/api/public/plugin')).status).toBe(401);
     expect((await call('/api/public/quotes', { client_name: 'x' })).status).toBe(401);
     expect(((await admin().from('master_data').select('metadata').eq('id', st.automations.packing).single()).data!.metadata as any).enabled).toBe(false);
     expect((await (await exec('app_tool', { tool: `${prefix}__set_price`, input: { sku: 'P-1', price: 1 } })).json()).error).toMatch(/not available/);
+  });
+  test('reconnected with a new key: it starts unsigned, and carries on with its own automations instead of a second set', async () => {
+    const made = await (await plugins({ action: 'key' })).json();
+    key = made.token; recId = made.id;
+    const r = await call('/api/public/plugin', { action: 'register', manifest: manifest() });
+    expect(r.status, await r.clone().text()).toBe(200);      // not locked out by the old record's signing
+    const out = await r.json();
+    expect(out.secret).toMatch(/^bga_/);
+    secret = out.secret;
+    expect(out.require_signed).toBe(false);
+    // the old record is gone; its automation is this plugin's again, still off until approved
+    expect((await admin().from('master_data').select('id').eq('id', oldRec)).data).toEqual([]);
+    expect(out.automations).toEqual({ packing: oldPacking });
+    expect(((await admin().from('master_data').select('metadata').eq('id', oldPacking).single()).data!.metadata as any).enabled).toBe(false);
+    expect((await decide(out.request_id, adminToken)).status).toBe(200);
+    const st = await (await call('/api/public/plugin')).json();
+    expect(st.automations.packing).toBe(oldPacking);
+    expect(((await admin().from('master_data').select('metadata').eq('id', oldPacking).single()).data!.metadata as any).enabled).toBe(true);
+    const { count } = await admin().from('master_data').select('id', { count: 'exact', head: true }).eq('tenant_id', actor.tenantId).eq('category', 'workflow').eq('label', 'E2E Shop: Plan packing');
+    expect(count).toBe(1);
+    expect((await plugins({ action: 'disconnect', id: recId })).status).toBe(200);
   });
 });

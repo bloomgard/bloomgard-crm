@@ -74,27 +74,22 @@ test.describe.serial('Workspace platform', () => {
     expect(errors, errors.join('\n')).toEqual([]);
   });
 
-  test('Plugins: an admin connects Bloomgard for eCommerce, changes its permissions and disconnects', async ({ page }) => {
+  test('Plugins: any company connects through "Connect a plugin"; the older shop card is gone', async ({ page }) => {
     captureDialogs(page);
-    const plugin = () => admin().from('master_data').select('metadata').eq('tenant_id', actor.tenantId).eq('category', 'plugin').contains('metadata', { type: 'ecommerce' });
-    cleanup.add(async () => { await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'plugin').contains('metadata', { type: 'ecommerce' }); });
+    const since = new Date().toISOString();
+    cleanup.add(async () => {
+      const { data } = await admin().from('master_data').select('id, metadata').eq('tenant_id', actor.tenantId).eq('category', 'plugin').gte('created_at', since).contains('metadata', { type: 'app' });
+      const mine = (data || []).filter((r: any) => !r.metadata?.config?.app_id).map((r: any) => r.id);
+      if (mine.length) await admin().from('master_data').delete().in('id', mine);
+    });
     const errors = pageErrors(page);
     await openApp(page);
     await openSetting(page, 'Plugins');
-    const card = page.locator('[data-plugin="ecommerce"]');
-    await expect(card).toContainText('Not connected', { timeout: 20_000 });
-    await card.getByLabel(/Be told when the stage/).uncheck();
-    await card.getByRole('button', { name: 'Make a key' }).click();
-    await expect(card.locator('code').filter({ hasText: /^bgk_/ })).toBeVisible();
-    await waitFor(async () => ((await plugin()).data?.[0]?.metadata as any)?.config?.scopes?.length === 3, 15_000, 500, 'three permissions');
-    await expect(card.getByRole('button', { name: 'Make a new key' })).toBeVisible();
-    await page.screenshot({ path: 'test-results/becp-plugin-card.png', fullPage: false });
-    // a permission changed without a new key
-    await card.getByLabel(/Keep a "Shop inventory"/).uncheck();
-    await card.getByRole('button', { name: 'Save permissions' }).click();
-    await waitFor(async () => !((await plugin()).data?.[0]?.metadata as any)?.config?.scopes?.includes('inventory'), 15_000, 500, 'inventory taken back');
-    await card.getByRole('button', { name: 'Disconnect' }).click();
-    await expect(card).toContainText('Not connected');
+    await expect(page.getByRole('button', { name: 'Connect a plugin' })).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('[data-plugin="ecommerce"]')).toHaveCount(0);
+    await expect(page.getByText('Bloomgard for eCommerce')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Connect a plugin' }).click();
+    await expect(page.locator('code').filter({ hasText: /^bgp_/ })).toBeVisible({ timeout: 15_000 });
     expect(errors, errors.join('\n')).toEqual([]);
   });
 

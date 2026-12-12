@@ -169,7 +169,7 @@ export type CommentData = {
 
 /* ---------------------------------------------------------------- plugins */
 
-export type PluginType = 'webhook' | 'slack' | 'inbound_api' | 'accounting_export' | 'whatsapp' | 'calls' | 'ecommerce' | 'app';   // app: a plugin from any company, see apps.ts
+export type PluginType = 'webhook' | 'slack' | 'inbound_api' | 'accounting_export' | 'whatsapp' | 'calls' | 'app';   // app: a plugin from any company, see apps.ts
 
 export type PluginData = {
   type: PluginType;

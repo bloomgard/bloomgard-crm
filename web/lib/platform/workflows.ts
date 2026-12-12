@@ -507,7 +507,7 @@ type RunEnv = {
 };
 
 /** Tools the AI step may not use: account, form and catalogue changes stay with people. */
-const AI_TASK_BLOCKED = new Set(['shop_add_product', 'shop_update_product', 'add_user', 'update_settings', 'change_form', 'update_master_item', 'add_master_item', 'propose_changes', 'list_changes', 'dry_run_automation', 'diagnose_workspace', 'export_quotes', 'make_chart', 'check_email_domain']);
+const AI_TASK_BLOCKED = new Set(['add_user', 'update_settings', 'change_form', 'update_master_item', 'add_master_item', 'propose_changes', 'list_changes', 'dry_run_automation', 'diagnose_workspace', 'export_quotes', 'make_chart', 'check_email_domain']);
 const AI_TASK_MAX_CHANGES = 6;
 
 /**

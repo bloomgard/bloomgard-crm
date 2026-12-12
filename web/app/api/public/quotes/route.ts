@@ -1,5 +1,5 @@
 import { db } from '@/lib/agent/core';
-import { findIntegration, findTenantByInboundToken } from '@/lib/platform/plugins';
+import { findTenantByInboundToken } from '@/lib/platform/plugins';
 import { findApp, requirePerm } from '@/lib/platform/apps';
 
 export const maxDuration = 30;
@@ -36,12 +36,10 @@ const str = (v: any, max = 300) => String(v ?? '').trim().slice(0, max);
 
 export async function POST(request: Request) {
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
-  const shop = await findIntegration(token);
-  if (shop && !shop.config.scopes?.includes('orders')) return bad('This connection has no "orders" permission.', 403);
   // a plugin from any company, with the "quotes.create" permission an admin approved
-  const app = shop ? null : await findApp(token);
+  const app = await findApp(token);
   if (app) { try { requirePerm(app, 'quotes.create'); } catch (e: any) { return bad(e.message, 403); } }
-  const tenantId = shop?.tenantId || app?.tenant_id || await findTenantByInboundToken(token);
+  const tenantId = app?.tenant_id || await findTenantByInboundToken(token);
   if (!tenantId) return bad('Invalid or disabled API token.', 401);
   if (limited(token)) return bad('Too many requests. Try again in a minute.', 429);
 
@@ -87,7 +85,7 @@ export async function POST(request: Request) {
   }
 
   // a plugin repeats a request it got no answer to: give it the quote it already made
-  const via = shop ? 'ecommerce' : app ? `app:${app.data.config.app_id}` : '';
+  const via = app ? `app:${app.data.config.app_id}` : '';
   const site = via ? str(body?.site_id, 60) : '';
   if (via && reference) {
     const { data: had } = await db.from('quotations').select('id, qn_number, status').eq('tenant_id', tenantId)
