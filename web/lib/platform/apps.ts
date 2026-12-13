@@ -509,7 +509,10 @@ export async function approveApp(ctx: AgentCtx, payload: any): Promise<{ message
   const m = rec?.data.config.manifest;
   if (!rec?.data.enabled || !m) throw new AppError('That plugin is not connected any more.');
   const now = wants(m);
-  const keys = (Array.isArray(payload?.keys) ? payload.keys : []).filter((k: string) => now.includes(k));
+  // a request made before 2026-12-13 names tools the short way (tool:<name>:<effect>): it means the
+  // tool as the stored manifest describes it, and is kept as it was asked so either form reads it
+  const keys = (Array.isArray(payload?.keys) ? payload.keys : []).map(String)
+    .filter((k: string) => now.includes(k) || (LEGACY_TOOL.test(k) && grantsOf([k], m).some((x) => now.includes(x))));
   const cur = await syncAutomations(await save(rec, { granted: [...new Set([...grantsOf(rec.data.config.granted, m), ...keys])] }));
   await loadDescribe();
   void cur;
