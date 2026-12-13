@@ -29,7 +29,7 @@ import { openSecret, sealSecret } from '@/lib/crypto/secrets';
  *   ai.tools         let Bloomgard AI call its tools (POST <api_url>/tools/<name>), as the signed-in
  *                    person; a tool that changes something runs only after that person presses Confirm
  *
- * Grants are kept as keys: perm:<id>, host:<api host>, tool:<name>:<read|write>, auto:<key>:<hash>,
+ * Grants are kept as keys: perm:<id>, host:<api host>, tool:<name>:<read|write>:<hash>, auto:<key>:<hash>,
  * sheet:<key>, event:<type>. A tool that turns from read into write, an automation whose steps
  * change, or a new address therefore needs a fresh approval.
  *
@@ -285,12 +285,37 @@ const canon = (v: any): string => Array.isArray(v) ? `[${v.map(canon).join(',')}
 const autoHash = (a: AppAutomation) => sha256(canon([a.trigger, a.conditions, a.actions])).slice(0, 12);
 const stepsHash = (w: Pick<WorkflowData, 'trigger' | 'conditions' | 'actions'>) => sha256(canon([w.trigger, w.conditions, w.actions]));
 const hostOf = (u: string | null) => (u ? new URL(u).host : '');
+/**
+ * A tool is approved as it was described: its words, inputs, who may use it and whether it shows
+ * personal data. Change any of that and it is a new tool to approve (it used to be approved by name
+ * alone, so a plugin could widen an approved tool, e.g. let anyone run a write tool, unasked).
+ */
+const toolHash = (t: AppTool) => sha256(canon([t.title, t.description, t.effect, t.min_role, t.personal_data, t.preview, t.input_schema])).slice(0, 12);
+const toolKey = (t: AppTool) => `tool:${t.name}:${t.effect}:${toolHash(t)}`;
+const LEGACY_TOOL = /^tool:([a-z][a-z0-9_]*):(read|write)$/;
+
+/**
+ * Grants as they are now. A tool approved before 2026-12-13 was kept as tool:<name>:<effect>: it
+ * means the tool as described in the manifest stored then, and is read as that tool's full key.
+ * registerApp writes the full keys before it stores a newer manifest, so an old grant never covers
+ * a changed tool.
+ */
+function grantsOf(granted: string[] | undefined, m: Manifest | null | undefined): string[] {
+  const out = new Set<string>();
+  for (const k of granted || []) {
+    const old = k.match(LEGACY_TOOL);
+    if (!old) { out.add(k); continue; }
+    const t = m?.tools.find((x) => x.name === old[1] && x.effect === old[2]);
+    if (t) out.add(toolKey(t));
+  }
+  return [...out];
+}
 
 /** Everything a manifest asks for, as grant keys. */
 export function wants(m: Manifest): string[] {
   const k = m.permissions.map((p) => `perm:${p}`);
   if (m.api_url) k.push(`host:${hostOf(m.api_url)}`);
-  for (const t of m.tools) k.push(`tool:${t.name}:${t.effect}`);
+  for (const t of m.tools) k.push(toolKey(t));
   for (const a of m.automations) k.push(`auto:${a.key}:${autoHash(a)}`);
   for (const d of m.datasheets) k.push(`sheet:${d.key}`);
   for (const e of m.events) k.push(`event:${e}`);
@@ -334,7 +359,7 @@ const noteCall = (rec: AppRec, at: { ok: boolean; what: string; error?: string }
 export function allowed(rec: AppRec, key: string): boolean {
   const m = rec.data.config.manifest;
   if (!rec.data.enabled || !m) return false;
-  return (rec.data.config.granted || []).includes(key) && wants(m).includes(key);
+  return grantsOf(rec.data.config.granted, m).includes(key) && wants(m).includes(key);
 }
 const can = (rec: AppRec, p: AppPermission) => allowed(rec, `perm:${p}`);
 
@@ -412,10 +437,12 @@ export async function registerApp(rec: AppRec, raw: any, o: { rotateSecret?: boo
   }
   const requireSigned = o.requireSigned === true || (o.requireSigned !== false && !!cfg.require_signed);
   // stored encrypted (an older plain one is encrypted the next time it registers)
-  let cur = await save(rec, { app_id: m.id, manifest: m, manifest_at: new Date().toISOString(), secret: sealSecret(secret, secretPlace(rec)) as string, kex, require_signed: requireSigned });
+  const settled = grantsOf((await getApp(rec.tenant_id, rec.id))?.data.config.granted, cfg.manifest);
+  let cur = await save(rec, { app_id: m.id, manifest: m, manifest_at: new Date().toISOString(), secret: sealSecret(secret, secretPlace(rec)) as string, kex, require_signed: requireSigned, granted: settled });
   await db.from('master_data').update({ label: `app:${m.id}` }).eq('id', rec.id).eq('tenant_id', rec.tenant_id);
 
   cur = await syncAutomations(cur);
+  // a tool approved before that the plugin now describes differently is a new key: it waits like a new one
   const missing = wants(m).filter((k) => !(cur.data.config.granted || []).includes(k));
   const open = await pendingAppRequest(rec.tenant_id, rec.id);
   let request_id: string | null = null;
@@ -483,7 +510,7 @@ export async function approveApp(ctx: AgentCtx, payload: any): Promise<{ message
   if (!rec?.data.enabled || !m) throw new AppError('That plugin is not connected any more.');
   const now = wants(m);
   const keys = (Array.isArray(payload?.keys) ? payload.keys : []).filter((k: string) => now.includes(k));
-  const cur = await syncAutomations(await save(rec, { granted: [...new Set([...(rec.data.config.granted || []), ...keys])] }));
+  const cur = await syncAutomations(await save(rec, { granted: [...new Set([...grantsOf(rec.data.config.granted, m), ...keys])] }));
   await loadDescribe();
   void cur;
   return { message: keys.length ? `${m.name} may now: ${keys.map((k: string) => describeKey(m, k)[1].split(':')[0]).join('; ')}.` : `Nothing to approve: ${m.name} no longer asks for that.` };
@@ -496,7 +523,7 @@ export async function setGrant(ctx: AgentCtx, recId: string, key: string, on: bo
   const m = rec?.data.config.manifest;
   if (!rec?.data.enabled || !m) throw new AppError('That plugin is not connected.');
   if (on && !wants(m).includes(key)) throw new AppError('The plugin does not ask for that.');
-  const granted = new Set(rec.data.config.granted || []);
+  const granted = new Set(grantsOf(rec.data.config.granted, m));
   if (on) granted.add(key); else granted.delete(key);
   const cur = await syncAutomations(await save(rec, { granted: [...granted] }));
   // what is left to approve stays in Permissions; nothing left closes the request
@@ -582,7 +609,8 @@ async function syncAutomations(rec: AppRec): Promise<AppRec> {
 export function appStatus(rec: AppRec) {
   const c = rec.data.config, m = c.manifest || null;
   const all = m ? wants(m) : [];
-  const granted = all.filter((k) => (c.granted || []).includes(k));
+  const have = grantsOf(c.granted, c.manifest);
+  const granted = all.filter((k) => have.includes(k));
   return {
     id: rec.id, app_id: c.app_id || null, connected: rec.data.enabled, registered: !!m,
     name: m?.name || null, provider: m?.provider || null, version: m?.version || null,
@@ -597,7 +625,7 @@ export function appStatus(rec: AppRec) {
 export async function appCard(rec: AppRec) {
   await loadDescribe();
   const c = rec.data.config, m = c.manifest || null;
-  const granted = new Set(c.granted || []);
+  const granted = new Set(grantsOf(c.granted, c.manifest));
   const open = rec.data.enabled ? await pendingAppRequest(rec.tenant_id, rec.id) : null;
   return {
     id: rec.id, connected: rec.data.enabled, registered: !!m,
@@ -854,7 +882,7 @@ export async function appTools(ctx: AgentCtx) {
     const m = rec.data.config.manifest;
     if (!m?.api_url || !can(rec, 'ai.tools') || !allowed(rec, `host:${hostOf(m.api_url)}`)) continue;
     for (const tool of m.tools) {
-      if (!allowed(rec, `tool:${tool.name}:${tool.effect}`)) continue;
+      if (!allowed(rec, toolKey(tool))) continue;
       if (rank(roleOf(ctx)) < rank(tool.min_role)) continue;
       if (tool.personal_data && !mayReadCompany(ctx)) continue;
       out.push({ full: `${toolPrefix(m.id)}__${tool.name}`, rec, m, tool });

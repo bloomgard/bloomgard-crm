@@ -36,8 +36,11 @@ You can only use what this page lists. The vocabulary is fixed and published at
    403 and a sentence saying it is waiting for approval.
 4. You can register again at any time (a new version, new tools). Asking for less applies at once.
    Asking for more makes a new request for just the difference; what was already approved keeps
-   working. A tool that turns from `read` into `write`, an automation whose steps change, or a new
-   `api_url` host always needs a fresh approval.
+   working. A changed tool (its title, description, `input_schema`, `effect`, `min_role`,
+   `personal_data` or `preview`), an automation whose steps change, or a new `api_url` host always
+   needs a fresh approval; until then that tool or automation is off and the rest keeps working.
+   Grant keys in `granted` / `waiting` are `perm:<id>`, `host:<host>`, `tool:<name>:<read|write>:<hash>`,
+   `auto:<key>:<hash>`, `sheet:<key>` and `event:<type>`: compare them, don't build them.
 
 An admin can take any single part back in Settings → Plugins, or disconnect you. Disconnecting
 deletes the key and the secret and switches your automations off; data you already made stays.

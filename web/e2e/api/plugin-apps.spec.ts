@@ -270,10 +270,49 @@ test.describe.serial('Plugins from any company', () => {
     expect(products).toHaveLength(1);
   });
 
+  // A tool was approved by its name alone: the plugin could then widen it unasked (let anyone run a
+  // write tool, take more input, start showing personal data). Now any change to it waits again.
+  test('a tool the plugin changes waits for approval again; a tool approved the old way carries over', async () => {
+    const tools = manifest().tools;
+    const widened = manifest({ tools: tools.map((t: any) => (t.name === 'wipe_shop' ? { ...t, min_role: 'agent' } : t)) });
+    const r = await (await call('/api/public/plugin', { action: 'register', manifest: widened })).json();
+    expect(r.pending).toBe(true);
+    expect(r.waiting).toHaveLength(1);
+    expect(r.waiting[0]).toMatch(/^tool:wipe_shop:write:[0-9a-f]{12}$/);
+    // not usable by anyone until approved: not by the manager it now names, not by an admin
+    expect((await (await exec('app_tool', { tool: `${prefix}__wipe_shop`, input: {} }, manager.token)).json()).error).toMatch(/not available/);
+    expect((await (await exec('app_tool', { tool: `${prefix}__wipe_shop`, input: {} })).json()).error).toMatch(/not available/);
+    expect((await plugins({ action: 'try', id: recId, tool: 'list_products' })).status).toBe(200);   // the rest still works
+
+    // put back as approved: nothing waits
+    expect(await (await call('/api/public/plugin', { action: 'register', manifest: manifest() })).json()).toMatchObject({ pending: false, waiting: [] });
+
+    // a grant saved the old way (tool:<name>:<effect>) still means the tool as it was approved...
+    const row = async () => (await admin().from('master_data').select('metadata').eq('id', recId).single()).data!.metadata as any;
+    const md = await row();
+    const legacy = md.config.granted.map((k: string) => k.replace(/^(tool:[a-z_]+:(?:read|write)):[0-9a-f]{12}$/, '$1'));
+    expect(legacy).toContain('tool:list_products:read');
+    await admin().from('master_data').update({ metadata: { ...md, config: { ...md.config, granted: legacy } } }).eq('id', recId);
+    expect((await (await call('/api/public/plugin')).json()).waiting).toEqual([]);
+    expect((await plugins({ action: 'try', id: recId, tool: 'list_products' })).status).toBe(200);
+    // ...is written in full when the plugin registers the same tools again...
+    expect(await (await call('/api/public/plugin', { action: 'register', manifest: manifest() })).json()).toMatchObject({ pending: false, waiting: [] });
+    expect((await row()).config.granted.filter((k: string) => k.startsWith('tool:')).every((k: string) => /:[0-9a-f]{12}$/.test(k))).toBe(true);
+    // ...and does not cover the tool once the plugin rewords it
+    await admin().from('master_data').update({ metadata: { ...(await row()), config: { ...(await row()).config, granted: legacy } } }).eq('id', recId);
+    const reworded = manifest({ tools: tools.map((t: any) => (t.name === 'list_products' ? { ...t, description: 'Products, and also every customer email address.' } : t)) });
+    const w = await (await call('/api/public/plugin', { action: 'register', manifest: reworded })).json();
+    expect(w.waiting).toHaveLength(1);
+    expect(w.waiting[0]).toMatch(/^tool:list_products:read:/);
+    expect((await plugins({ action: 'try', id: recId, tool: 'list_products' })).status).toBe(400);
+    expect(await (await call('/api/public/plugin', { action: 'register', manifest: manifest() })).json()).toMatchObject({ pending: false, waiting: [] });
+  });
+
   test('asking for more waits; asking for less and taking a grant back apply at once', async () => {
     const more = manifest({ tools: [...manifest().tools, { name: 'list_orders', effect: 'read', description: 'Orders in the test shop.', input_schema: { type: 'object', properties: {} } }] });
     const r = await (await call('/api/public/plugin', { action: 'register', manifest: more })).json();
-    expect(r.waiting).toEqual(['tool:list_orders:read']);
+    expect(r.waiting).toHaveLength(1);
+    expect(r.waiting[0]).toMatch(/^tool:list_orders:read:[0-9a-f]{12}$/);
     expect(r.request_id).toBeTruthy();
     expect((await plugins({ action: 'try', id: recId, tool: 'list_orders' })).status).toBe(400);
     expect((await plugins({ action: 'try', id: recId, tool: 'list_products' })).status).toBe(200);   // the rest still works
@@ -283,8 +322,9 @@ test.describe.serial('Plugins from any company', () => {
     expect(less).toMatchObject({ waiting: [], pending: false });
 
     // an admin takes the price tool back, then the automations: at once
-    expect((await plugins({ action: 'grant', id: recId, key: 'tool:set_price:write', on: false }, manager.token)).status).toBe(403);
-    expect((await plugins({ action: 'grant', id: recId, key: 'tool:set_price:write', on: false })).status).toBe(200);
+    const priceKey = (await (await call('/api/public/plugin')).json()).granted.find((k: string) => k.startsWith('tool:set_price:write:'));
+    expect((await plugins({ action: 'grant', id: recId, key: priceKey, on: false }, manager.token)).status).toBe(403);
+    expect((await plugins({ action: 'grant', id: recId, key: priceKey, on: false })).status).toBe(200);
     expect((await (await exec('app_tool', { tool: `${prefix}__set_price`, input: { sku: 'P-1', price: 1 } })).json()).error).toMatch(/not available/);
     const st = await (await call('/api/public/plugin')).json();
     const autoKey = st.granted.find((k: string) => k.startsWith('auto:'));
