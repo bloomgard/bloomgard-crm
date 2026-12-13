@@ -22,9 +22,16 @@ const daysSince = (d: any) => (d ? Math.max(0, Math.floor((Date.now() - new Date
 
 async function loadQuote(tenantId: string, quoteId: string) {
   const { data } = await db.from('quotations')
-    .select('id, qn_number, status, created_at, last_contact_date, date, created_by_email, subtotal, total_amount, clients(company_name, contact_person, email_id), quotation_items(item_name, item_code, quantity, uom, item_rate), info:custom_metadata->"Client Information", conv:custom_metadata->agent_conversations')
+    .select('id, qn_number, status, created_at, last_contact_date, date, created_by_email, subtotal, total_amount, clients(company_name, contact_person, email_id), quotation_items(item_name, item_code, quantity, uom, item_rate, item_br, display_order), info:custom_metadata->"Client Information", qd:custom_metadata->"Quote Details", conv:custom_metadata->agent_conversations')
     .eq('tenant_id', tenantId).eq('id', quoteId).maybeSingle();
-  return data as any;
+  const q: any = data;
+  if (!q) return q;
+  // the website and the AI kept Client Information as a one-row list
+  if (Array.isArray(q.info)) q.info = q.info[0] || {};
+  q.quotation_items = [...(q.quotation_items || [])].sort((a: any, b: any) => (a.display_order ?? 0) - (b.display_order ?? 0));
+  // quoteValue reads the form's own subtotal first, as the PDF does
+  q.custom_metadata = { 'Quote Details': q.qd || {} };
+  return q;
 }
 
 async function aiSettings(tenantId: string) {
@@ -37,14 +44,16 @@ async function aiSettings(tenantId: string) {
 function fingerprintOf(q: any, styleVersion: string) {
   const conv = Array.isArray(q.conv) ? q.conv : [];
   const quiet = daysSince(q.last_contact_date || q.date || q.created_at) ?? 0;
-  return [q.status, q.last_contact_date || '', conv.length, Math.floor(quiet / 7), styleVersion].join('|');
+  // what the quote says: an edited rate, quantity or total is a different follow-up, not the cached one
+  const says = [q.qn_number, Math.round(quoteValue(q)), ...(q.quotation_items || []).map((i: any) => `${i.item_code || i.item_name}:${i.quantity}:${i.item_rate}`)].join(',');
+  return [q.status, q.last_contact_date || '', conv.length, Math.floor(quiet / 7), styleVersion, says].join('|');
 }
 
 function brief(q: any) {
   const items = (q.quotation_items || []).slice(0, 12).map((i: any) => `${i.quantity ?? ''} ${i.uom || ''} ${i.item_name || i.item_code}${i.item_rate ? ` @ ₹${i.item_rate}` : ''}`.trim());
   const conv = (Array.isArray(q.conv) ? q.conv : []).slice(-6)
     .map((m: any) => `${m.role === 'client' ? 'Client' : 'Us'} (${String(m.timestamp || '').slice(0, 10)}): ${String(m.content || '').replace(/\s+/g, ' ').slice(0, 500)}`);
-  const value = Number(q.total_amount || q.subtotal) || quoteValue(q);
+  const value = quoteValue(q) || Number(q.total_amount || q.subtotal) || 0;
   const quiet = daysSince(q.last_contact_date || q.date || q.created_at);
   const contact = q.clients?.contact_person || q.info?.contact_person || '';
   return {

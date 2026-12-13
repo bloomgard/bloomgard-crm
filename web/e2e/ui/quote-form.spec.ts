@@ -3,6 +3,7 @@ import { admin, resolveActor, Actor, Cleanup, waitFor } from '../helpers/db';
 import { runTag } from '../helpers/env';
 import { seedCatalogue, makeQuote } from '../helpers/fixtures';
 import { openApp, go, captureDialogs } from './_app';
+import { quoteValue } from '../../lib/quoteValue';
 
 const field = (page: Page, label: string) =>
   page.locator(`div:has(> label:text-is("${label}"))`).locator('input, select').first();
@@ -115,5 +116,67 @@ test.describe.serial('New quote form fed by Master Data', () => {
     await expect(page.getByLabel('Contact Person')).toHaveValue('');
     await expect(name).toHaveValue(client);
     await page.getByRole('button', { name: 'Discard' }).click().catch(() => {});
+  });
+  // "Whenever a quote is edited the field changes and the Rev goes up, but the PDF, the stats and the
+  // AI keep the previous value." Three causes, all rebuilt here as they sit in real workspaces:
+  //  - every save nested the line item's previous copy inside it, and reads preferred that copy;
+  //  - a quote from the website kept Client Information as a one-row list, so edits to it were lost;
+  //  - a subtotal that is a plain number field never followed the line items.
+  test('editing a quote changes what the panel, the PDF, the stats and the AI read', async ({ page }) => {
+    const dialogs = captureDialogs(page);
+    const q = await makeQuote(actor, cleanup, `${tag}-edit`, {});
+    const client = `E2E Edit Co ${tag}`;
+    const item = { item_code: `E2E-${tag.toUpperCase()}-ED`, item_name: `E2E Edit item ${tag}`, uom: 'PCS' };
+    const past = { ...item, quantity: 3, item_rate: 100, item_br: 300 };            // a revision ago
+    const now = { ...item, quantity: 5, item_rate: 120, item_br: 600 };             // what it says today
+    await admin().from('quotations').update({
+      custom_metadata: {
+        'Client Information': [{ client_name: client, contact_person: `Old Contact ${tag}`, email_id: `edit-${tag}@e2e-buyer.test` }],
+        'Quote Details': { status: 'Inquiry', payment_terms: '30 days', subtotal: 600 },
+        Products: [{ ...now, custom_metadata: past }],
+      },
+    }).eq('id', q.id);
+    await admin().from('quotation_items').insert([{
+      quotation_id: q.id, display_order: 0, ...now,
+      custom_metadata: { id: crypto.randomUUID(), quotation_id: q.id, ...now, custom_metadata: { id: crypto.randomUUID(), ...past } },
+    }]);
+
+    await openApp(page);
+    await go(page, 'Quotes');
+    await page.getByText(q.qn, { exact: true }).first().click();
+    const panel = page.locator('h4', { hasText: 'Products' }).locator('..');
+    await expect(panel).toContainText('120');                    // today's rate, not the nested 100
+    await expect(panel).not.toContainText(/\b100\b/);
+
+    await page.getByTitle('Edit').click();
+    await expect.poll(() => field(page, 'Rate').inputValue()).toBe('120');
+    await expect(field(page, 'Quantity')).toHaveValue('5');
+    await expect(page.getByLabel('Contact Person')).toHaveValue(`Old Contact ${tag}`);
+    await field(page, 'Quantity').fill('8');
+    await page.getByLabel('Contact Person').fill(`New Contact ${tag}`);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(() => dialogs.join('|'), { timeout: 20_000 }).toContain(`Successfully saved ${q.qn}-Rev-1!`);
+
+    const saved = await waitFor(async () => {
+      const { data } = await admin().from('quotations').select('qn_number, custom_metadata, quotation_items(*)').eq('id', q.id).single();
+      return data?.qn_number === `${q.qn}-Rev-1` ? data : null;
+    }, 15_000, 1000, 'saved revision');
+    expect(saved.quotation_items).toHaveLength(1);
+    expect(saved.quotation_items[0]).toMatchObject({ quantity: 8, item_br: 960 });
+    expect(Number(saved.quotation_items[0].item_rate)).toBe(120);
+    expect(saved.quotation_items[0].custom_metadata.custom_metadata).toBeUndefined();   // no copy of the past inside
+    expect(saved.quotation_items[0].custom_metadata.id).toBeUndefined();
+    expect(Array.isArray(saved.custom_metadata['Client Information'])).toBe(false);
+    expect(saved.custom_metadata['Client Information'].contact_person).toBe(`New Contact ${tag}`);
+    expect(Number(saved.custom_metadata['Quote Details'].subtotal)).toBe(960);           // followed the items
+    expect(quoteValue(saved)).toBe(960);                                                  // what the stats and the AI count
+
+    // the PDF says the same
+    await page.getByText(`${q.qn}-Rev-1`, { exact: true }).first().click();
+    await page.getByRole('button', { name: 'Preview PDF' }).click();
+    const doc = page.frameLocator('iframe').first().locator('body');
+    await expect(doc).toContainText(/960/);
+    await expect(doc).toContainText(`New Contact ${tag}`);
+    await expect(doc).not.toContainText(`Old Contact ${tag}`);
   });
 });

@@ -62,6 +62,26 @@ const formatValue = (val, isMoney = false) => {
 
 const normalize = (str) => (str || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+/** A number as people type it: "1,00,000", "₹ 1,200.50", "18%". Anything else is 0. */
+const num = (v) => {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  const n = parseFloat(String(v ?? '').replace(/[^0-9.-]/g, ''));
+  return Number.isFinite(n) ? n : 0;
+};
+
+/**
+ * A table row as the form typed it: no database bookkeeping, and never the older copy of itself
+ * that saves before 2026-12-13 nested inside every line item (each edit added one more level, and
+ * reading from it brought back a past revision's values).
+ */
+const ROW_BOOKKEEPING = new Set(['id', 'quotation_id', 'quote_id', 'tenant_id', 'created_at', 'updated_at', 'display_order', 'custom_metadata']);
+const cleanRow = (row) => {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(row)) if (!ROW_BOOKKEEPING.has(k) && v !== null && v !== undefined) out[k] = v;
+  return out;
+};
+
 /** Fields that name the client: choosing a known one fills the rest from their last quote. */
 const CLIENT_KEYS = new Set(['clientname', 'companyname', 'client', 'customername', 'buyername']);
 /** Never carried over from a previous quote: they belong to this quote alone. */
@@ -259,6 +279,24 @@ export default function ClientDashboard() {
   const [qn, setQn] = useState("");
   const [date, setDate] = useState(todayLocal());
   const savingRef = useRef(false);     // a double click must not save the quote twice
+  const loadedDataRef = useRef<any>(null);
+  /**
+   * The parent value (e.g. Item Code) each linked field last saw, per form row. A linked field (Rate
+   * under Item Code) is reset to the catalogue only when its parent CHANGES. It used to be reset
+   * whenever its value was not in the catalogue, so opening a saved quote to edit it blanked or
+   * replaced a negotiated rate (and a saved number never matched the catalogue's text at all).
+   */
+  const cascadeSeen = useRef<Record<string, string>>({});
+  const cascadeShouldReset = (key: string, entries: any[], getVal: (name: string) => any) => {
+    const sig = entries.filter((e: any) => e.parent_id).map((e: any) => {
+      const parent = findEntryById(e.parent_id);
+      return parent ? String(getVal(parent.key_name) ?? '') : '';
+    }).join('\u0001');
+    const k = `${editingId || 'new'}|${key}`;
+    const seen = cascadeSeen.current[k];
+    cascadeSeen.current[k] = sig;
+    return seen === undefined ? !editingId : seen !== sig;
+  }; // the quote as the form opened it, to tell a typed subtotal from one that showed the items' total
   const autoQnRef = useRef('');        // the number we generated, as opposed to one the user typed
   const [dynamicData, setDynamicData] = useState({});
   const [statusFilter, setStatusFilter] = useState("");
@@ -754,7 +792,8 @@ export default function ClientDashboard() {
         .from("quotations")
         .select(`*, clients (*), quotation_items (*), quotation_attachments (*), status_logs (*)`)
         .eq("tenant_id", tId)
-        .order("qn_number", { ascending: false });
+        .order("qn_number", { ascending: false })
+        .order("display_order", { referencedTable: "quotation_items", ascending: true });
 
       if (!error && data) {
         const parsed = data.map(r => {
@@ -976,7 +1015,10 @@ export default function ClientDashboard() {
         if (sk) val = check(record.custom_metadata[sk]);
       }
       if (!val) {
-        for (const section of Object.values(record.custom_metadata)) {
+        // a line item's custom_metadata can still hold an older copy of itself (saved before
+        // 2026-12-13): never read a value from there, it is a past revision
+        for (const [key, section] of Object.entries(record.custom_metadata)) {
+          if (key === 'custom_metadata') continue;
           val = check(section);
           if (val) break;
         }
@@ -1243,6 +1285,31 @@ export default function ClientDashboard() {
         Object.entries(row || {}).some(([k, v]) => !k.startsWith('_') && v != null && String(v).trim() !== '' && String(v) !== '0'));
     });
 
+    // A subtotal/total that is a plain number field (not a formula) is still the items' total when it
+    // was showing it: keep it in step, or the PDF, the stats and Bloomgard AI keep the old amount.
+    // A figure someone typed that differs from the items (a negotiated lump sum) is left alone.
+    const tableSum = (data) => {
+      let sum = 0, any = false;
+      blueprint.filter(b => b.allow_multiple && !b.is_log && /product|item/i.test(b.title)).forEach(sec => {
+        (Array.isArray(data?.[sec.title]) ? data[sec.title] : []).forEach(row => {
+          const v = num(row?.item_br) || num(row?.quantity) * num(row?.item_rate);
+          if (v) { sum += v; any = true; }
+        });
+      });
+      return any ? Math.round(sum * 100) / 100 : null;
+    };
+    const newSum = tableSum(savedData);
+    const oldSum = editingId ? tableSum(loadedDataRef.current) : null;
+    blueprint.filter(b => !b.allow_multiple && !b.is_log).forEach(sec => {
+      (sec.fields || []).forEach(f => {
+        if (f.type === 'calculated' || !/^(subtotal|total|grand_?total|amount|total_?amount|total_?value)$/i.test(String(f.name))) return;
+        const cur = savedData[sec.title]?.[f.name];
+        const curN = cur == null || String(cur).trim() === '' ? null : num(cur);
+        const tracking = curN == null || curN === 0 || (oldSum != null && Math.abs(curN - oldSum) < 0.01);
+        if (newSum != null && tracking && curN !== newSum) savedData[sec.title] = { ...(savedData[sec.title] || {}), [f.name]: newSum };
+      });
+    });
+
     // Construct upsert payload
     const upsertPayload = {
       id: quoteId,
@@ -1275,7 +1342,7 @@ export default function ClientDashboard() {
       blueprint.filter(b => b.allow_multiple).forEach(sec => {
         const rows = savedData[sec.title] || [], lt = sec.title.toLowerCase();
         rows.forEach((row, i) => {
-          if (lt.includes('product') || lt.includes('item')) items.push({ quotation_id: quoteId, display_order: i, item_name: row.item_name || `Item ${i + 1}`, item_code: row.item_code || "", quantity: Number(row.quantity || 0), uom: row.uom || "", item_rate: Number(row.item_rate || 0), item_br: Number(row.item_br || 0), custom_metadata: row });
+          if (lt.includes('product') || lt.includes('item')) items.push({ quotation_id: quoteId, display_order: i, item_name: row.item_name || `Item ${i + 1}`, item_code: row.item_code || "", quantity: num(row.quantity), uom: row.uom || "", item_rate: num(row.item_rate), item_br: num(row.item_br), custom_metadata: cleanRow(row) });
           else if (lt.includes('attachment') || lt.includes('file') || lt.includes('document')) atts.push({ quotation_id: quoteId, file_name: row.file_name || row.att_name || `File ${i + 1}`, file_path: row.file_path || row.att || "" });
         });
       });
@@ -1954,12 +2021,13 @@ Command: ${dashCommand}`;
       }
     });
 
-    templateData['subtotal'] = formatValue(record.subtotal || extractValue(record, 'subtotal', 'Quote Details') || itemsTotal(record) || "0", true);
+    // the form's value first: the subtotal column is an old import field nothing keeps up to date
+    templateData['subtotal'] = formatValue(extractValue({ ...record, subtotal: null }, 'subtotal', 'Quote Details') || itemsTotal(record) || record.subtotal || "0", true);
     // {{currency}} is the code (INR, USD…), {{currency_symbol}} its sign, {{subtotal_money}} the amount with it
     const cur = currencyCode(extractValue(record, 'currency', 'Quote Details'));
     templateData['currency'] = cur;
     templateData['currency_symbol'] = CURRENCIES[cur].symbol.trim();
-    templateData['subtotal_money'] = money(record.subtotal || extractValue(record, 'subtotal', 'Quote Details') || itemsTotal(record) || 0, cur);
+    templateData['subtotal_money'] = money(extractValue({ ...record, subtotal: null }, 'subtotal', 'Quote Details') || itemsTotal(record) || record.subtotal || 0, cur);
     templateData['company_logo'] = logoUrl || "";
 
     try {
@@ -2166,15 +2234,21 @@ Command: ${dashCommand}`;
           if (typeof meta === 'string') {
             try { meta = JSON.parse(meta); } catch (e) { meta = {}; }
           }
-          const rowState = { ...(meta || {}), ...item };
+          // what was typed in the form wins; the item's own columns fill in what it never had
+          const typed = cleanRow(meta);
+          const rowState = { ...cleanRow(item), ...typed };
           sec.fields.forEach(f => {
-            const val = formatValue(extractValue({ ...item, custom_metadata: meta }, f.name, sec.title));
+            const own = typed[f.name];
+            const val = own != null && own !== '' ? own : formatValue(extractValue({ ...cleanRow(item), custom_metadata: typed }, f.name, sec.title));
             if (val !== "" && val != null) { rowState[f.name] = val; }
           });
           return rowState;
         });
       } else {
-        if (!d[sec.title]) d[sec.title] = {};
+        // a quote made by the website or the AI kept this section as a one-row list: edit it as
+        // the plain section it is (typing into a list lost every change on save)
+        const cur = d[sec.title];
+        d[sec.title] = Array.isArray(cur) ? { ...(cur[0] || {}) } : (cur && typeof cur === 'object' ? { ...cur } : {});
         sec.fields.forEach(f => {
           const val = formatValue(extractValue(rec, f.name, sec.title));
           if (val !== "" && val != null) { d[sec.title][f.name] = val; }
@@ -2183,6 +2257,8 @@ Command: ${dashCommand}`;
       }
     });
     setDynamicData(d);
+    loadedDataRef.current = JSON.parse(JSON.stringify(d));
+    cascadeSeen.current = {};
     setSelectedRecord(null);
     setCurrentView("new_entry");
   };
@@ -3980,9 +4056,10 @@ Command: ${dashCommand}`;
 
                             // Cascade autofill / reset: keep a child field in sync with its parent's selection.
                             if (manualValues.length > 0) {
-                              const allowed = manualValues.map(v => v.value_text);
+                              const allowed = manualValues.map(v => String(v.value_text));
                               const cur = row[f.name];
-                              if (isChildField && cur && !allowed.includes(cur)) {
+                              const parentMoved = isChildField && cascadeShouldReset(`${section.title}|${rIdx}|${f.name}`, allEntries, name => row[name]);
+                              if (isChildField && cur && !allowed.includes(String(cur)) && parentMoved) {
                                 setTimeout(() => updateDynamicDataField(section.title, f.name, manualValues.length === 1 ? manualValues[0].value_text : "", rIdx), 0);
                               } else if (isSingleMasterValue && (!cur || cur === "")) {
                                 setTimeout(() => updateDynamicDataField(section.title, f.name, manualValues[0].value_text, rIdx), 0);
@@ -4047,7 +4124,7 @@ Command: ${dashCommand}`;
                               </div>
                             );
                           })}
-                          <button onClick={() => { const nd = { ...dynamicData }; nd[section.title].splice(rIdx, 1); setDynamicData(nd); }} className="absolute -top-3 -right-3 bg-white text-red-500 hover:text-white hover:bg-red-500 w-7 h-7 rounded-full border border-gray-200 shadow-sm flex items-center justify-center text-xs transition-colors active:scale-95"><X className="w-4 h-4" /></button>
+                          <button onClick={() => { const nd = { ...dynamicData }; nd[section.title].splice(rIdx, 1); Object.keys(cascadeSeen.current).forEach(k => { if (k.includes(`|${section.title}|`)) delete cascadeSeen.current[k]; }); setDynamicData(nd); }} className="absolute -top-3 -right-3 bg-white text-red-500 hover:text-white hover:bg-red-500 w-7 h-7 rounded-full border border-gray-200 shadow-sm flex items-center justify-center text-xs transition-colors active:scale-95"><X className="w-4 h-4" /></button>
                         </div>
                       ))}
                     </div>
@@ -4092,9 +4169,10 @@ Command: ${dashCommand}`;
 
                         // Cascade autofill / reset: keep a child field in sync with its parent's selection.
                         if (manualValues.length > 0) {
-                          const allowed = manualValues.map(v => v.value_text);
+                          const allowed = manualValues.map(v => String(v.value_text));
                           const cur = dynamicData[section.title]?.[f.name];
-                          if (isChildField && cur && !allowed.includes(cur)) {
+                          const parentMoved = isChildField && cascadeShouldReset(`${section.title}|-|${f.name}`, allEntries, name => dynamicData[section.title]?.[name]);
+                          if (isChildField && cur && !allowed.includes(String(cur)) && parentMoved) {
                             setTimeout(() => updateDynamicDataField(section.title, f.name, manualValues.length === 1 ? manualValues[0].value_text : ""), 0);
                           } else if (isSingleMasterValue && (!cur || cur === "")) {
                             setTimeout(() => updateDynamicDataField(section.title, f.name, manualValues[0].value_text), 0);

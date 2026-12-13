@@ -101,6 +101,14 @@ every workspace has it from the start and it cannot be renamed or removed.
 Opening a quote shows its items, the conversation with the client, attachments, the
 status **Transition** control and the audit log. **Save Edits** stores changes.
 
+Editing a saved quote (the pen on an open quote) saves it as the next revision: QN-2026-014
+becomes QN-2026-014-Rev-1. The quote panel, the PDF, Home's numbers, follow-up drafts, the client
+link and Bloomgard AI all read the revision you just saved. A **Subtotal** that is a plain number
+field (not a formula) follows the line items while it shows their total; a different figure you
+typed yourself, such as a negotiated lump sum, is kept. Opening a quote to edit it never changes a
+rate or other value that came from Company data: a linked field is only refilled from the catalogue
+when you change the field it depends on (for example, a different Item Code).
+
 ## PDF export and the Document Library
 
 - **Preview PDF** renders the quote with your [quote template](/crm/configuration/settings#quote-template) before you export.
@@ -118,6 +126,13 @@ and no attachment: the quote, its items and total, and two buttons.
 Both go in the Status Log with the client's name, and the first time the client opens the link is
 logged too. The link is copied for you to paste into an email or WhatsApp; making a new link
 retires the old one. Bloomgard AI can make one as well: "send Rohit a link to accept QN-2026-014".
+
+**Knowing it was opened.** The moment the client opens the link, the bell tells both the quote's
+owner and the person who sent the link (often not the same person, such as a manager sharing a
+salesperson's quote). If the client comes back after an hour or more, you hear again, with how many
+times it has been opened. **Preview** from inside the app never counts as the client opening it.
+The link always shows the quote as it is now, so a revision you save after sending it is what the
+client sees.
 
 ## Emailing a quote
 

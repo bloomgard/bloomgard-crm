@@ -55,6 +55,47 @@ test.describe.serial('Client quote link', () => {
     expect(opened).toHaveLength(1);
   });
 
+  // "the client opened the link and the notification did not show": the person who SENT the link
+  // was never told, only the quote's owner — a manager sharing a salesperson's quote heard nothing.
+  test('opening tells the owner and the sender; reading it twice is one visit; coming back later says so', async ({ request }) => {
+    // the salesperson who made the quote: a throwaway teammate
+    const email = `e2e-share-${tag}@e2e-${tag}.test`;
+    const { data: u, error } = await admin().auth.admin.createUser({ email, password: `kora-${tag}-share`, email_confirm: true });
+    if (error || !u?.user) throw new Error(`teammate: ${error?.message}`);
+    const owner = { id: u.user.id, email };
+    await admin().from('profiles').upsert({ id: owner.id, email, tenant_id: actor.tenantId, role: 'agent', full_name: `Share Owner ${tag}` }, { onConflict: 'id' });
+    cleanup.add(async () => {
+      await admin().from('master_data').delete().eq('tenant_id', actor.tenantId).eq('category', 'notification').contains('metadata', { user_id: owner.id });
+      await admin().from('profiles').delete().eq('id', owner.id); await admin().auth.admin.deleteUser(owner.id);
+    });
+    const was = (await admin().from('quotations').select('created_by_email').eq('id', q2.id).single()).data!.created_by_email;
+    await admin().from('quotations').update({ created_by_email: owner!.email }).eq('id', q2.id);
+    cleanup.add(() => admin().from('quotations').update({ created_by_email: was }).eq('id', q2.id));
+
+    const res = await request.post(`${ENV.baseUrl}/api/quotes/${q2.id}/share`, { headers: authed(token), data: {} });
+    expect(res.status(), await res.text()).toBe(200);
+    const t = link((await res.json()).url);
+    const notes = async (title: string) => {
+      const { data } = await admin().from('master_data').select('metadata').eq('tenant_id', actor.tenantId).eq('category', 'notification').eq('label', title);
+      return (data || []).map((r: any) => r.metadata.user_id).sort();
+    };
+    const opened = `${q2.qn} was opened by the client`, again = `${q2.qn} was opened again by the client`;
+
+    expect((await request.get(pub(t), { headers: protectionHeaders() })).status()).toBe(200);
+    await request.get(pub(t), { headers: protectionHeaders() });                // the same visit
+    expect(await notes(opened)).toEqual([actor.userId, owner!.id].sort());       // sender and owner, once each
+    expect(await notes(again)).toEqual([]);
+
+    // an hour later the client is back: both hear again
+    const { data: row } = await admin().from('master_data').select('id, metadata').eq('category', 'share').contains('metadata', { quote_id: q2.id }).single();
+    await admin().from('master_data').update({ metadata: { ...row!.metadata, last_viewed_at: new Date(Date.now() - 2 * 3600_000).toISOString() } }).eq('id', row!.id);
+    await request.get(pub(t), { headers: protectionHeaders() });
+    expect(await notes(again)).toEqual([actor.userId, owner!.id].sort());
+    const { data: logs } = await admin().from('status_logs').select('id').eq('quotation_id', q2.id).eq('comments', 'The client opened the quote link.');
+    expect(logs).toHaveLength(1);                                                 // the Status Log keeps the first opening only
+    await admin().from('quotations').update({ created_by_email: was }).eq('id', q2.id);
+  });
+
   test('accepting moves the quote to the accepted stage, once, and the owner hears', async ({ request }) => {
     const t = link((await (await request.post(`${ENV.baseUrl}/api/quotes/${q.id}/share`, { headers: authed(token), data: {} })).json()).url);
     expect((await request.post(pub(t), { headers: protectionHeaders(), data: { action: 'accept', name: '' } })).status()).toBe(400);

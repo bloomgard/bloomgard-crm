@@ -137,7 +137,8 @@ export async function createQuoteFromAnalysis(o: {
     const clientSection = sections.find((s) => /client|customer|contact/i.test(s));
     const productSection = sections.find((s) => /product|item|line/i.test(s));
 
-    const clientRow = clientSection ? (lgq[clientSection]?.[0] || {}) : {};
+    const clientRaw: any = clientSection ? lgq[clientSection] : null;
+    const clientRow = (Array.isArray(clientRaw) ? clientRaw[0] : clientRaw) || {};
     let productRows = productSection ? (lgq[productSection] || []) : [];
     productRows = await enrichRowsFromMasterData(tenantId, productRows);
 
@@ -185,8 +186,17 @@ export async function createQuoteFromAnalysis(o: {
 
     const quoteId = crypto.randomUUID();
 
+    // The analysis gives every section as a list of rows. Only tables are lists in a quote: a single
+    // section (Client Information, Quote Details) is one plain object, which is what the form, the
+    // PDF, the client link and every reader expect. Kept as a list, edits to it were lost on save.
+    const TABLE = /product|item|line|attach|file|document|log/i;
+    const shaped: Record<string, any> = {};
+    for (const [k, v] of Object.entries(lgq || {})) {
+      shaped[k] = Array.isArray(v) && !TABLE.test(k) && v.length <= 1 && (v[0] == null || (typeof v[0] === 'object' && !Array.isArray(v[0])))
+        ? { ...(v[0] || {}) } : v;
+    }
     const meta = {
-      ...lgq,
+      ...shaped,
       source: o.source || 'inbound_email',
       source_summary: analysis.summary || '',
       source_email_id: emailId || null,

@@ -63,7 +63,9 @@ export async function publicQuote(share: Rec<ShareData>) {
   const branding = config.find((m) => m?.is_branding);
   // only plain single-value modules: never tables (attachments live there), logs or internal notes
   const sections = config.filter((m) => !isSpecial(m) && !m.is_log && !m.allow_multiple).map((m) => {
-    const vals = (q.custom_metadata || {})[m.title] || {};
+    const raw = (q.custom_metadata || {})[m.title];
+    // quotes from the website or the AI kept a single section as a one-row list
+    const vals = (Array.isArray(raw) ? raw[0] : raw) || {};
     const fields = (m.fields || [])
       .filter((f: any) => !['master_status', 'logged_in', 'file', 'attachment'].includes(f.type))
       .map((f: any) => ({ label: f.label, value: vals[f.name] }))
@@ -92,16 +94,35 @@ async function owner(tenantId: string, quoteId: string) {
   return data?.created_by_email || null;
 }
 
-/** Count an opening; the first one goes in the Status Log and tells the owner. */
+/** A second "opened" note only after a quiet spell: a client reading it twice in a minute is one visit. */
+const REOPEN_QUIET_MS = 60 * 60 * 1000;
+
+/**
+ * Count an opening. The first one goes in the Status Log; the first one and every return after a
+ * quiet hour tell both the quote's owner and the person who sent the link (often not the same
+ * person: a manager shares a quote a salesperson made). With neither on the team, the managers.
+ */
 export async function recordView(share: Rec<ShareData>) {
   const now = new Date().toISOString();
-  const first = !share.data.views;
-  await updateRec<ShareData>(share.tenant_id, 'share', share.id, { views: (share.data.views || 0) + 1, last_viewed_at: now, ...(first ? { first_viewed_at: now } : {}) });
-  if (!first) return;
-  const { data: q } = await db.from('quotations').select('status').eq('id', share.data.quote_id).maybeSingle();
-  await db.from('status_logs').insert([{ quotation_id: share.data.quote_id, old_status: q?.status || null, new_status: q?.status || null, changed_by: null, comments: 'The client opened the quote link.' }]);
-  const who = await owner(share.tenant_id, share.data.quote_id);
-  if (who) await notify(share.tenant_id, [who], { title: `${share.data.qn} was opened by the client`, link: { view: 'pipeline', quote_id: share.data.quote_id } });
+  const views = (share.data.views || 0) + 1;
+  const first = views === 1;
+  const last = share.data.last_viewed_at ? new Date(share.data.last_viewed_at).getTime() : 0;
+  const returned = !first && Date.now() - last > REOPEN_QUIET_MS;
+  await updateRec<ShareData>(share.tenant_id, 'share', share.id, { views, last_viewed_at: now, ...(first ? { first_viewed_at: now } : {}) });
+  if (!first && !returned) return;
+  const { data: q } = await db.from('quotations').select('status, qn_number, created_by_email').eq('id', share.data.quote_id).maybeSingle();
+  if (first) {
+    await db.from('status_logs').insert([{ quotation_id: share.data.quote_id, old_status: q?.status || null, new_status: q?.status || null, changed_by: null, comments: 'The client opened the quote link.' }]);
+  }
+  const qn = q?.qn_number || share.data.qn;
+  const people = [...new Set([q?.created_by_email, share.data.created_by].filter(Boolean).map((e) => String(e).toLowerCase()))];
+  const n = {
+    title: first ? `${qn} was opened by the client` : `${qn} was opened again by the client`,
+    body: first ? 'They opened the quote link you sent.' : `Opened ${views} times so far.`,
+    link: { view: 'pipeline', quote_id: share.data.quote_id },
+  };
+  const told = people.length ? await notify(share.tenant_id, people, n) : 0;
+  if (!told) await notify(share.tenant_id, 'managers', n);
 }
 
 /** Accept, or ask for changes. Once answered, the link shows the answer instead of the buttons. */
