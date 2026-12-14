@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/platform/client";
 import s from "./InboxLeadPanel.module.css";
 
-type Req = { text: string; item_code?: string | null; item_name?: string | null; quantity?: number | null; uom?: string | null; match: "code" | "name" | "none" };
+type Req = { text: string; item_code?: string | null; item_name?: string | null; quantity?: number | null; uom?: string | null; rate?: number | null; amount?: number | null; basis?: string | null; match: "code" | "name" | "similar" | "none" };
+const inr = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 type Lead = {
   id: string; status: string; kind: string; summary: string; from_email: string; score: number; temperature: "hot" | "warm" | "cold";
   score_reasons: string[]; requirements: Req[]; reply_draft?: string; discarded_reason?: string | null;
@@ -115,7 +116,9 @@ export default function InboxLeadPanel({ emailId, onOpenLead, onOpenQuote, onUse
               {lead.requirements.slice(0, 6).map((r, i) => (
                 <li key={i} className={r.match === "none" ? s.off : ""}>
                   <span>{[r.quantity ? `${r.quantity}` : "", r.uom || "", r.item_name || r.text].filter(Boolean).join(" ")}</span>
-                  {r.match === "none" ? <em>not in catalogue</em> : r.item_code ? <code>{r.item_code}</code> : null}
+                  {r.match === "none" ? <em>not in catalogue</em>
+                    : r.match === "similar" ? <em title={r.basis || ""}>similar{r.rate != null ? ` · ${inr(r.rate)}${r.amount != null ? ` × ${r.quantity} = ${inr(r.amount)}` : ""}` : ""}</em>
+                    : <>{r.item_code ? <code>{r.item_code}</code> : null}{r.amount != null ? <em>{inr(r.amount)}</em> : null}</>}
                 </li>
               ))}
             </ul>

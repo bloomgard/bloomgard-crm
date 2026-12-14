@@ -5,7 +5,7 @@ import { Inbox, Plus, Search, X } from "lucide-react";
 import { api } from "@/lib/platform/client";
 import s from "./LeadsView.module.css";
 
-type Req = { text: string; item_code?: string | null; item_name?: string | null; quantity?: number | null; uom?: string | null; rate?: number | null; match: "code" | "name" | "none" };
+type Req = { text: string; item_code?: string | null; item_name?: string | null; quantity?: number | null; uom?: string | null; rate?: number | null; basis?: string | null; match: "code" | "name" | "similar" | "none" };
 type Lead = {
   id: string; title: string; created_at: string;
   status: "new" | "qualified" | "contacted" | "converted" | "discarded";
@@ -337,13 +337,13 @@ function LeadDrawer({ lead, members, isManager, userEmail, onClose, onChange, on
                   {reqs.map((r, i) => (
                     <tr key={i} className={r.match === "none" ? s.offRow : ""}>
                       <td>{r.text}</td>
-                      <td>{r.match === "none" ? <span className={s.offMark}>Not in catalogue</span> : <><b>{r.item_name}</b>{r.item_code ? <small className={s.mono}>{r.item_code}</small> : null}</>}</td>
+                      <td>{r.match === "none" ? <span className={s.offMark}>Not in catalogue</span> : <><b>{r.item_name}</b>{r.item_code ? <small className={s.mono}>{r.item_code}</small> : null}{r.match === "similar" ? <small title={r.basis || ""}>Similar item, rate from {String(r.basis || "").split(":")[0]}</small> : null}</>}</td>
                       <td className={s.num}>
                         <input aria-label={`Quantity for ${r.text}`} className={s.qty} inputMode="decimal" value={r.quantity ?? ""} disabled={!canEdit || converted}
                           onChange={(e) => { const v = e.target.value.replace(/[^0-9.]/g, ""); setReqs(reqs.map((x, j) => (j === i ? { ...x, quantity: v === "" ? null : Number(v) } : x))); setReqsDirty(true); }} />
                       </td>
                       <td>{r.uom || ""}</td>
-                      <td className={s.num}>{r.rate != null ? `₹${Number(r.rate).toLocaleString("en-IN")}` : "—"}</td>
+                      <td className={s.num}>{r.rate != null ? `₹${Number(r.rate).toLocaleString("en-IN")}` : "—"}{r.rate != null && r.quantity ? <small>= ₹{(Number(r.rate) * Number(r.quantity)).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</small> : null}</td>
                     </tr>
                   ))}
                 </tbody>

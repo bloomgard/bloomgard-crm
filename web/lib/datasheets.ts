@@ -355,16 +355,70 @@ export function useWhenHits(useWhen: string, text: string) {
   return n || (/\balways\b/i.test(useWhen) ? 0.5 : 0);
 }
 
+/** Each row's share of telling words with the text: words most rows hold rank nothing; numbers weigh double. */
+export function rowScores(rows: Record<string, string>[], text: string) {
+  const words = [...new Set(toks(text).filter(meaningful).map(stem))];
+  const rowWords = rows.map((r) => new Set(toks(Object.values(r).join(' ')).map(stem)));
+  const telling = words.filter((w) => rows.length < 4 || rowWords.filter((x) => x.has(w)).length <= rows.length / 2);
+  return rowWords.map((x) => telling.reduce((n, w) => n + (x.has(w) ? (/^\d/.test(w) ? 2 : 1) : 0), 0));
+}
+
+const UNIT: [RegExp, string][] = [[/sq\.?\s*m|sqm|sqmtr|square\s*met|m2|m²/i, 'sqm'], [/\bkgs?\b|kilo/i, 'kg'], [/\bmtrs?\b|\bmeters?\b|\bmetres?\b|\brmt\b/i, 'm'], [/\bnos?\b|\bpcs?\b|pieces?|numbers?/i, 'nos']];
+export const unitOf = (s: any) => UNIT.find(([re]) => re.test(String(s || '')))?.[1] || '';
+
+/**
+ * The rate of the price-table row closest to what was asked for: tables whose "use when" fits the text,
+ * the row sharing the most telling words, and the rate column in the asked unit when there is one
+ * (else the first MRP or rate column). Null when nothing fits or the row has no number.
+ */
+export function pickRate(tables: { name: string; use_when?: string; columns: string[]; rows: Record<string, string>[] }[], text: string, uom?: string | null) {
+  const want = unitOf(uom);
+  type T = (typeof tables)[number];
+  const cands: { t: T; row: Record<string, string>; score: number }[] = [];
+  for (const t of tables) {
+    const hits = useWhenHits(String(t.use_when || ''), text);
+    if (!hits) continue;
+    rowScores(t.rows, text).forEach((v, i) => { if (v > 0) cands.push({ t, row: t.rows[i], score: v + hits / 10 }); });
+  }
+  // the best-fitting row that carries a plain number in a rate column (an index row with "Rs 266/kg, …" is passed over)
+  for (const { t, row } of cands.sort((x, y) => y.score - x.score)) {
+    const money = t.columns.filter((c) => /\b(rs|rate|price|mrp|inr)\b|₹/i.test(c) && !/approval|off\b|discount/i.test(c) && /^\s*(rs\.?|inr|₹)?\s*[\d,]+(\.\d+)?\s*$/i.test(String(row[c] || '')));
+    const col = money.find((c) => want && unitOf(c.split('/').pop()) === want) || money.find((c) => /mrp/i.test(c)) || money[0];
+    if (!col) continue;
+    let rate = parseFloat(String(row[col]).replace(/[^0-9.]/g, ''));
+    if (!Number.isFinite(rate)) continue;
+    let unit = unitOf(col.split('/').pop()) || unitOf(row.Unit || row.unit || row.UOM || '') || '';
+    let column = `${col} ${row[col]}`;
+    if (want && unit && unit !== want) {
+      // a per-kg rate for a fabric asked per sqm: a sqm of G GSM weighs G/1000 kg; anything else cannot be converted
+      const gsm = parseFloat(String(Object.entries(row).find(([k]) => /^gsm$/i.test(k.trim()))?.[1] ?? ''));
+      if (!(unit === 'kg' && want === 'sqm' && gsm > 0)) continue;
+      rate = Math.round(rate * gsm / 10) / 100; unit = 'sqm'; column = `${col} ${row[col]} × ${gsm} GSM ÷ 1000`;
+    }
+    const label = t.columns.filter((c) => c !== col && !money.includes(c) && row[c]).slice(0, 2).map((c) => `${c} ${row[c]}`).join(', ');
+    return { rate, unit, source: t.name, label, column };
+  }
+  return null;
+}
+
+/** pickRate over the workspace's own price tables (Company data tables Bloomgard AI may read). */
+export async function similarRate(tenantId: string, text: string, uom?: string | null) {
+  const sheets = (await listSheets(tenantId)).filter((x) => x.type === 'table' && !x.builtin && x.ai_access && x.rows > 0 && x.use_when);
+  const tables = [];
+  for (const x of sheets.filter((x) => useWhenHits(String(x.use_when), text) > 0).slice(0, 6)) {
+    const { columns, rows } = await sheetRows(tenantId, x.tab_type, { limit: 1000 });
+    tables.push({ name: x.name, use_when: x.use_when, columns, rows });
+  }
+  return pickRate(tables, text, uom);
+}
+
 /**
  * A sheet's rows as prompt lines, the ones that share words with the text first. Words that most rows
  * hold (a unit, "gsm") don't rank anything; numbers weigh double. When some rows match, only those go
  * in (and a file's first paragraph, which names it); when none do, the rows go in as they are.
  */
 export function rowLines(rows: Record<string, string>[], text: string, o: { keepFirst?: boolean } = {}) {
-  const words = [...new Set(toks(text).filter(meaningful).map(stem))];
-  const rowWords = rows.map((r) => new Set(toks(Object.values(r).join(' ')).map(stem)));
-  const telling = words.filter((w) => rows.length < 4 || rowWords.filter((s) => s.has(w)).length <= rows.length / 2);
-  const scores = rowWords.map((s) => telling.reduce((n, w) => n + (s.has(w) ? (/^\d/.test(w) ? 2 : 1) : 0), 0));
+  const scores = rowScores(rows, text);
   const line = (r: Record<string, string>) => Object.entries(r).map(([k, v]) => `${k}: ${v}`).join('; ');
   if (!scores.some((x) => x > 0)) return rows.map(line);
   const order = rows.map((_, i) => i).filter((i) => scores[i] > 0 || (o.keepFirst && i === 0)).sort((a, b) => (o.keepFirst && a === 0 ? -1 : o.keepFirst && b === 0 ? 1 : scores[b] - scores[a] || a - b));

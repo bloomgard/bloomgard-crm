@@ -22,7 +22,10 @@ export type Requirement = {
   quantity?: number | null;
   uom?: string | null;
   rate?: number | null;
-  match: 'code' | 'name' | 'none';
+  amount?: number | null;
+  closest?: string | null;   // the AI's nearest product or grade when it is not in the catalogue
+  basis?: string | null;     // where a similar item's rate came from
+  match: 'code' | 'name' | 'similar' | 'none';
 };
 export type LeadData = {
   status: LeadStatus;
@@ -83,14 +86,30 @@ export async function catalogueItems(tenantId: string): Promise<CatalogueItem[]>
 export function matchRequirements(reqs: any[], items: CatalogueItem[]): Requirement[] {
   return (Array.isArray(reqs) ? reqs : []).slice(0, 30).map((r) => {
     const qty = parseFloat(String(r?.quantity ?? '').replace(/[^0-9.]/g, ''));
-    const base: Requirement = { text: String(r?.text || r?.item_name || r?.item_code || '').slice(0, 300), quantity: Number.isFinite(qty) ? qty : null, uom: r?.uom || null, match: 'none' };
+    const base: Requirement = { text: String(r?.text || r?.item_name || r?.item_code || '').slice(0, 300), quantity: Number.isFinite(qty) ? qty : null, uom: r?.uom || null, closest: r?.closest ? String(r.closest).slice(0, 200) : null, match: 'none' };
     const byCode = r?.item_code ? items.find((i) => i.code && norm(i.code) === norm(r.item_code)) : null;
     const byName = !byCode && r?.item_name ? items.find((i) => i.name && norm(i.name) === norm(r.item_name))
       || items.find((i) => i.name && norm(r.item_name).length > 4 && (norm(i.name).includes(norm(r.item_name)) || norm(r.item_name).includes(norm(i.name)))) : null;
     const hit = byCode || byName;
     if (!hit) return { ...base, item_name: r?.item_name || null, item_code: null } as Requirement;
-    return { ...base, item_code: hit.code || null, item_name: hit.name || r?.item_name || null, uom: base.uom || hit.uom || null, rate: hit.rate, match: byCode ? 'code' : 'name' } as Requirement;
+    return { ...base, item_code: hit.code || null, item_name: hit.name || r?.item_name || null, uom: base.uom || hit.uom || null, rate: hit.rate, amount: amountOf(hit.rate, base.quantity), match: byCode ? 'code' : 'name' } as Requirement;
   }).filter((r) => r.text || r.item_name || r.item_code);
+}
+
+const amountOf = (rate?: number | null, qty?: number | null) => (rate != null && qty ? Math.round(rate * qty * 100) / 100 : null);
+
+/** Items not in the catalogue get the rate of the closest row in the company's price tables, times the quantity. */
+export async function priceSimilar(tenantId: string, reqs: Requirement[]) {
+  const { similarRate } = await import('@/lib/datasheets');
+  const out: Requirement[] = [];
+  for (const r of reqs) {
+    if (r.match !== 'none' && r.match !== 'similar') { out.push(r); continue; }
+    const hit = await similarRate(tenantId, `${r.closest || ''} ${r.text} ${r.item_name || ''}`, r.uom).catch(() => null);
+    out.push(hit
+      ? { ...r, match: 'similar', item_name: r.closest || r.item_name || r.text, rate: hit.rate, amount: amountOf(hit.rate, r.quantity), basis: `${hit.source}${hit.label ? ` (${hit.label})` : ''}: ${hit.column} = ${hit.rate}/${hit.unit || 'unit'}` }
+      : { ...r, match: 'none', rate: null, amount: null, basis: null });
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ scoring */
@@ -103,7 +122,7 @@ export function scoreLead(l: Pick<LeadData, 'from_email' | 'contact' | 'requirem
   if (domain && !isFreeEmailDomain(domain)) { s += 15; reasons.push('writes from a company domain'); }
   const withQty = l.requirements.filter((r) => r.quantity);
   if (withQty.length) { s += 15; reasons.push(`gives quantities for ${withQty.length} item${withQty.length === 1 ? '' : 's'}`); }
-  const matched = l.requirements.filter((r) => r.match !== 'none');
+  const matched = l.requirements.filter((r) => r.match === 'code' || r.match === 'name');
   if (matched.length) { s += Math.min(20, 10 + matched.length * 5); reasons.push(`${matched.length} item${matched.length === 1 ? ' is' : 's are'} in your catalogue`); }
   if (l.urgency === 'high' || l.deadline) { s += 12; reasons.push(l.deadline ? `needs it by ${l.deadline}` : 'says it is urgent'); }
   if (l.existing_client) { s += 15; reasons.push(`returning client (${l.existing_client.quotes} earlier quote${l.existing_client.quotes === 1 ? '' : 's'})`); }
@@ -135,7 +154,7 @@ async function aiRead(tenantId: string, email: { from: string; subject: string; 
   "confidence": 0-1,
   "summary": "one sentence: who wants what",
   "contact": { "name", "company", "designation", "phone", "gstin", "city", "country", "website" },   // from the signature/body; omit what is not there
-  "requirements": [ { "text": "what they asked for, in their words", "item_code": "catalogue code if it clearly matches", "item_name": "catalogue name if it clearly matches, else their wording", "quantity": number|null, "uom": "unit|null" } ],
+  "requirements": [ { "text": "what they asked for, in their words", "item_code": "catalogue code if it clearly matches", "item_name": "catalogue name if it clearly matches, else their wording", "closest": "when it is not in the catalogue: the closest product or grade in CATALOGUE or COMPANY DATA that suits their use: ONE product with its grade words and numbers (e.g. \"PN 200 GSM polyester geotextile\"), never alternatives; pick the usual grade for the use when they named none; else null", "quantity": number|null, "uom": "unit|null" } ],
   "intent": "new_enquiry" | "reorder" | "price_check" | "sample_request" | "other",
   "urgency": "high" | "normal" | "low",
   "deadline": "date or phrase if they gave one, else null",
@@ -218,7 +237,7 @@ async function buildLead(tenantId: string, e: { from: string; subject: string; b
   const kinds = ['enquiry', 'reply', 'spam', 'newsletter', 'other'];
   const kind = kinds.includes(read.kind) ? read.kind : 'other';
   const items = await catalogueItems(tenantId);
-  const requirements = matchRequirements(read.requirements, items);
+  const requirements = await priceSimilar(tenantId, matchRequirements(read.requirements, items));
   const contact = Object.fromEntries(Object.entries(read.contact || {}).filter(([, v]) => v && typeof v === 'string').map(([k, v]) => [k, String(v).slice(0, 200)])) as LeadData['contact'];
   const fromAddr = String(e.from).match(/[^\s<>"']+@[^\s<>"']+/)?.[0] || e.from;
   const existing_client = await findExistingClient(tenantId, fromAddr, contact.company).catch(() => null);
@@ -336,7 +355,7 @@ export async function updateLead(ctx: AgentCtx, id: string, patch: Partial<Pick<
   if (patch.reply_draft !== undefined) next.reply_draft = String(patch.reply_draft).slice(0, 6000);
   if (patch.contact) next.contact = { ...r.data.contact, ...patch.contact };
   if (patch.requirements) {
-    next.requirements = matchRequirements(patch.requirements.map((x: any) => ({ ...x, text: x.text || x.item_name })), await catalogueItems(ctx.tenantId));
+    next.requirements = await priceSimilar(ctx.tenantId, matchRequirements(patch.requirements.map((x: any) => ({ ...x, text: x.text || x.item_name })), await catalogueItems(ctx.tenantId)));
     Object.assign(next, scoreLead({ ...r.data, ...next } as any));
   }
   return updateRec<LeadData>(ctx.tenantId, 'lead', id, next);
