@@ -1,4 +1,5 @@
 import { withCtx } from '@/lib/platform/route';
+import { clampLimit } from '@/lib/rateLimit';
 import { db, mayReadCompany, mayWriteCompany, NO_COMPANY_READ, type AgentCtx } from '@/lib/agent/core';
 
 /**
@@ -31,7 +32,7 @@ export const GET = withCtx(async (ctx, req) => {
   const sheet = await findSheet(ctx.tenantId, name);
   if (!sheet) throw new Error('No such datasheet.');
   if (allowed && !allowed.has(sheet.tab_type)) throw new Error(NO_COMPANY_READ);
-  return { sheet, ...(await sheetRows(ctx.tenantId, sheet.tab_type, { query: q.get('q') || '', limit: Number(q.get('limit')) || 200 })) };
+  return { sheet, ...(await sheetRows(ctx.tenantId, sheet.tab_type, { query: q.get('q') || '', limit: clampLimit(q.get('limit'), 200, 1000) })) };
 });
 
 export const POST = withCtx(async (ctx, _req, body) => {

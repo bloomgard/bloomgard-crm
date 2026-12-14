@@ -1,5 +1,6 @@
 import crypto from 'crypto';
-import { authenticate, AgentCtx } from '@/lib/agent/core';
+import { authenticateDetailed, AUTH_MESSAGES, AgentCtx } from '@/lib/agent/core';
+import { noteDenial } from '@/lib/security/alerts';
 
 /**
  * Which workspace a request may act on. Never the id the request names on its own word:
@@ -24,9 +25,15 @@ export async function requireTenant(request: Request, claimed?: string | null): 
     if (!claimed) throw new TenantError('Missing tenantId.', 400);
     return { tenantId: claimed, ctx: null };
   }
-  const ctx = await authenticate(request);
-  if (!ctx) throw new TenantError('Not signed in.', 401);
-  if (claimed && claimed !== ctx.tenantId) throw new TenantError('That is not your workspace.', 403);
+  const { ctx, reason } = await authenticateDetailed(request);
+  if (!ctx) {
+    await noteDenial({ request, status: 401, reason });
+    throw new TenantError(reason && !['no_token', 'bad_token', 'no_workspace'].includes(reason) ? AUTH_MESSAGES[reason] : 'Not signed in.', 401);
+  }
+  if (claimed && claimed !== ctx.tenantId) {
+    await noteDenial({ request, status: 403, ctx, reason: 'another workspace named in the request' });
+    throw new TenantError('That is not your workspace.', 403);
+  }
   return { tenantId: ctx.tenantId, ctx };
 }
 

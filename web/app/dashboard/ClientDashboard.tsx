@@ -8,6 +8,8 @@ import { supabase } from "@/utils/supabaseClient";
 import { useMasterDataFields, MasterDataEntry } from "@/hooks/useMasterDataFields";
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, LineChart, Line, AreaChart, Area, CartesianGrid } from "recharts";
 import Handlebars from "handlebars";
+import { evaluateFormula } from "@/lib/safeMath";
+import { sanitizeDocumentHtml } from "@/lib/security/sanitizeHtml";
 import BrandLockup from '@/components/BrandLockup';
 import AgentHome from '@/components/AgentHome';
 import FieldConfigurator from '@/components/FieldConfigurator';
@@ -29,6 +31,7 @@ import TagPicker, { TagDot } from '@/components/platform/TagPicker';
 import { DEFAULT_TAG, TAGS, TAG_STYLE, tagOf, type Tag } from '@/lib/tags';
 import QuoteNotes from '@/components/platform/QuoteNotes';
 import PluginsView from '@/components/platform/PluginsView';
+import SecurityView from '@/components/platform/SecurityView';
 import StudioView from '@/components/platform/StudioView';
 import LeadsView from '@/components/platform/LeadsView';
 import InboxLeadPanel from '@/components/platform/InboxLeadPanel';
@@ -39,7 +42,7 @@ import WhatsNew from '@/components/WhatsNew';
 
 // every /api call from the workspace carries the user's session (see lib/authFetch.ts)
 installAuthFetch();
-import { CheckSquare, UsersRound, Wand2, Workflow, Plug, ArrowDownUp, Download, Upload, LayoutGrid, Rows3, RefreshCw, ChevronDown } from 'lucide-react';
+import { CheckSquare, UsersRound, Wand2, Workflow, Plug, ArrowDownUp, Download, Upload, LayoutGrid, Rows3, RefreshCw, ChevronDown, ShieldCheck } from 'lucide-react';
 import { QUOTE_TEMPLATES } from '@/lib/quoteTemplates';
 import { CURRENCIES, currencyCode, money } from '@/lib/currency';
 
@@ -613,6 +616,13 @@ export default function ClientDashboard() {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session?.user) { setAuthState('unauthed'); setLoading(false); window.location.replace("/"); return; }
+        // a session that still owes two-step sign-in, or that was ended elsewhere, goes back to the sign-in page
+        try {
+          const st = await fetch('/api/auth/state', { headers: { Authorization: `Bearer ${session.access_token}` } });
+          const sj = await st.json().catch(() => ({}));
+          if (st.status === 401 && sj.code !== 'no_workspace') { await supabase.auth.signOut({ scope: 'local' }).catch(() => {}); window.location.replace('/login'); return; }
+          if (st.ok && sj.next) { window.location.replace('/login'); return; }
+        } catch { /* offline: carry on, the database still checks every read */ }
 
         const { data: profile, error: profileErr } = await supabase.from("profiles").select("*").eq("id", session.user.id).single();
         if (profileErr || !profile) { setAuthState('unauthed'); setLoading(false); window.location.replace("/"); return; }
@@ -753,7 +763,7 @@ export default function ClientDashboard() {
                 let f = processCross(field.options);
                 section.fields.forEach(sf => { f = f.replace(new RegExp(`{{${escapeRegExp(sf.name)}}}`, 'g'), cleanNumber(row[sf.name])); });
                 try {
-                  let r = new Function('return ' + f)();
+                  let r: any = evaluateFormula(f);
                   if (typeof r === 'number' && !isNaN(r)) {
                     r = parseFloat(r.toFixed(2));
                     if (row[field.name] !== r) { newData[section.title][rIdx][field.name] = r; updated = true; }
@@ -768,7 +778,7 @@ export default function ClientDashboard() {
               let f = processCross(field.options);
               section.fields.forEach(sf => { f = f.replace(new RegExp(`{{${escapeRegExp(sf.name)}}}`, 'g'), cleanNumber(newData[section.title][sf.name])); });
               try {
-                let r = new Function('return ' + f)();
+                let r: any = evaluateFormula(f);
                 if (typeof r === 'number' && !isNaN(r)) {
                   r = parseFloat(r.toFixed(2));
                   if (newData[section.title][field.name] !== r) { newData[section.title][field.name] = r; updated = true; }
@@ -1576,6 +1586,8 @@ export default function ClientDashboard() {
   const handleExportData = (format) => {
     if (!visibleRecords.length) return alert("No data to export.");
     const stamp = new Date().toISOString().split('T')[0];
+    // a bulk export is a security event: recorded in the workspace's security log
+    fetch('/api/security/events', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'data.exported', format, count: visibleRecords.length }) }).catch(() => {});
     const download = (blob: Blob, name: string) => { const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); };
     if (format === 'json') { download(new Blob([JSON.stringify(visibleRecords, null, 2)], { type: "application/json" }), `Bloomgard_quotes_${stamp}.json`); return; }
     // CSV: every column the Quotes table can show, so nothing on the form is left out
@@ -1935,6 +1947,8 @@ Command: ${dashCommand}`;
   };
 
   const downloadDirectPDF = async (html, name) => {
+    html = sanitizeDocumentHtml(html);
+    name = String(name || '').replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
     try {
       const printWindow = window.open('', '_blank', 'width=800,height=900');
       if (!printWindow) {
@@ -2043,10 +2057,11 @@ Command: ${dashCommand}`;
         });
       }
       const compiler = Handlebars.compile(html);
-      return compiler(templateData);
+      // quote fields can come from outside (website forms, emails): nothing that runs code survives
+      return sanitizeDocumentHtml(compiler(templateData));
     } catch (e) {
       console.error("Handlebars Error:", e);
-      return html;
+      return sanitizeDocumentHtml(html);
     }
   };
 
@@ -2078,7 +2093,7 @@ Command: ${dashCommand}`;
     };
 
     // Generate the PDF
-    const pdfBase64 = await html2pdf().set(opt).from(html).output('datauristring');
+    const pdfBase64 = await html2pdf().set(opt).from(sanitizeDocumentHtml(html)).output('datauristring');
 
     setEmailDraft({
       quoteId: r.id,
@@ -2752,7 +2767,7 @@ Command: ${dashCommand}`;
                   ← Back to Menu
                 </button>
               )}
-              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">{({ profile: "Your Profile", "master-data": "Company data", users: "User Access", blueprint: "Field Configurator", email: "Email Settings", personalization: "Personalization", "ai-personality": "AI Settings", "quote-template": "Quote Template", automations: "Automations", plugins: "Plugins", data: "Import & export" } as Record<string, string>)[settingsSubView] || "Workspace Settings"}</h2><DocsLink view="settings" sub={settingsSubView} /></div>
+              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">{({ profile: "Your Profile", "master-data": "Company data", users: "User Access", blueprint: "Field Configurator", email: "Email Settings", personalization: "Personalization", "ai-personality": "AI Settings", "quote-template": "Quote Template", automations: "Automations", plugins: "Plugins", security: "Security", data: "Import & export" } as Record<string, string>)[settingsSubView] || "Workspace Settings"}</h2><DocsLink view="settings" sub={settingsSubView} /></div>
             </header>
 
             {settingsSubView === 'menu' && (
@@ -2767,6 +2782,7 @@ Command: ${dashCommand}`;
                   { key: 'ai-personality', icon: Bot, title: 'AI Settings', desc: 'Tone, English level, instructions and email routing rules.', managerOnly: true },
                   { key: 'quote-template', icon: Palette, title: 'Quote Template', desc: 'Brand identity and the HTML your quote PDFs are built from.', managerOnly: true },
                   { key: 'automations', icon: Workflow, title: 'Automations', desc: 'Rules that chase quiet quotes, hand out tasks and keep the team informed. They live in Studio, with everything else the AI builds.', managerOnly: false },
+                  { key: 'security', icon: ShieldCheck, title: 'Security', desc: 'Two-step sign-in, signing out other devices, and (for managers) the security log.', managerOnly: false },
                   { key: 'plugins', icon: Plug, title: 'Plugins', desc: 'Webhook, Slack, an inbound API for your website form, and an accounting export.', managerOnly: false },
                   { key: 'data', icon: ArrowDownUp, title: 'Import & export', desc: 'Download your quotes as a spreadsheet (CSV) or a full backup (JSON), and bring quotes in from a backup.', managerOnly: false },
                 ].filter(item => !item.managerOnly || isManager).map(item => {
@@ -3046,6 +3062,7 @@ Command: ${dashCommand}`;
             )}
 
             {settingsSubView === 'plugins' && <PluginsView isManager={isManager} />}
+            {settingsSubView === 'security' && <SecurityView isManager={isManager} isAdmin={String(user?.role || '').toLowerCase() === 'admin'} myId={user?.id} />}
 
             {settingsSubView === 'data' && (
               <div className="grid gap-5 max-w-3xl">
@@ -3294,7 +3311,7 @@ Command: ${dashCommand}`;
                   <div className="tpl-grid mt-4">
                     {QUOTE_TEMPLATES.map(t => (
                       <div key={t.id} className="tpl">
-                        <div className="tpl__thumb" aria-hidden><iframe title="" srcDoc={t.html} scrolling="no" /></div>
+                        <div className="tpl__thumb" aria-hidden><iframe title="" sandbox="" srcDoc={t.html} scrolling="no" /></div>
                         <div className="tpl__body">
                           <h4>{t.name}</h4>
                           <p>{t.blurb}</p>
@@ -3363,7 +3380,7 @@ Command: ${dashCommand}`;
                   <div className="flex-1 bg-gray-100 rounded-3xl border-4 border-dashed border-gray-200 flex flex-col items-center p-8 overflow-y-auto">
                     <span className="text-[10px] font-black uppercase text-gray-400 tracking-widest mb-6">A4 Live Preview</span>
                     {htmlTemplate ? (
-                      <div className="shadow-2xl bg-white shrink-0 overflow-hidden origin-top" style={{ width: '794px', height: '1123px', transform: 'scale(0.7)', marginBottom: '-300px' }}><iframe srcDoc={htmlTemplate.replace(/\\{\\{\\{?company_logo\\}\\}?\\}?/g, logoUrl)} className="w-full h-full border-none pointer-events-none" title="Live Preview" /></div>
+                      <div className="shadow-2xl bg-white shrink-0 overflow-hidden origin-top" style={{ width: '794px', height: '1123px', transform: 'scale(0.7)', marginBottom: '-300px' }}><iframe sandbox="" srcDoc={htmlTemplate.replace(/\\{\\{\\{?company_logo\\}\\}?\\}?/g, logoUrl)} className="w-full h-full border-none pointer-events-none" title="Live Preview" /></div>
                     ) : (<div className="flex flex-col items-center justify-center text-gray-400 mt-40"><Monitor className="w-12 h-12 mb-4" /><p className="font-bold uppercase tracking-widest text-xs text-center max-w-xs">Write or paste your code on the left to see the live rendering here.</p></div>)}
                   </div>
                 </div>
@@ -4499,7 +4516,8 @@ Command: ${dashCommand}`;
               <div className="w-full max-w-4xl h-full bg-white shadow-xl overflow-y-auto border border-gray-300">
                 <iframe
                   ref={iframeRef}
-                  srcDoc={viewingDoc.html}
+                  sandbox="allow-same-origin"
+                  srcDoc={sanitizeDocumentHtml(viewingDoc.html)}
                   onLoad={(e) => {
                     try {
                       const doc = e.target.contentDocument;
@@ -4523,7 +4541,7 @@ Command: ${dashCommand}`;
               <span className="agent-label">preview with placeholder tags</span>
               <button onClick={() => setPreviewTemplate(null)} className="fc-icon ml-auto" aria-label="Close"><X className="w-4 h-4" /></button>
             </div>
-            <iframe title={`${previewTemplate.name} preview`} srcDoc={previewTemplate.html} className="flex-1 w-full bg-white" />
+            <iframe title={`${previewTemplate.name} preview`} sandbox="" srcDoc={previewTemplate.html} className="flex-1 w-full bg-white" />
           </div>
         </div>
       )}
@@ -4596,7 +4614,7 @@ Command: ${dashCommand}`;
                               jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' }
                             };
 
-                            const pdfBase64 = await html2pdf().set(opt).from(html).output('datauristring');
+                            const pdfBase64 = await html2pdf().set(opt).from(sanitizeDocumentHtml(html)).output('datauristring');
                             const filename = `${quote.qn_number} - ${getManifestTitle(quote)}.pdf`;
 
                             setEmailDraft(prev => ({

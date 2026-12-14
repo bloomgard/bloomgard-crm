@@ -85,10 +85,7 @@ export async function settleQuoteNumber(tenantId: string, quoteId: string): Prom
 
 /** Who is calling: their workspace, from their own sign-in token (never from the request body). */
 export async function callerTenant(request: Request): Promise<string | null> {
-  const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
-  if (!token) return null;
-  const { data } = await db.auth.getUser(token);
-  if (!data?.user) return null;
-  const { data: p } = await db.from('profiles').select('tenant_id').eq('id', data.user.id).maybeSingle();
-  return p?.tenant_id || null;
+  // the full sign-in check (seat in a workspace, not signed out, two-step sign-in where it is needed)
+  const { authenticate } = await import('@/lib/agent/core');
+  return (await authenticate(request))?.tenantId || null;
 }

@@ -17,6 +17,8 @@ export type AgentCtx = {
   access: Access;
   profile: any;
   tenant: any;
+  /** two-step sign-in: the session's level, whether this person has a verified factor, and whether they must use one */
+  mfa?: { aal: string; enrolled: boolean; required: boolean };
 };
 
 /*
@@ -51,30 +53,81 @@ export const NO_COMPANY_WRITE = 'You are not allowed to change company data. An 
 export const NO_COMPANY_READ = 'You are not allowed to open company data. An admin can allow it in Settings → User Access.';
 
 /** Resolve the caller from their Supabase access token. Never trust ids sent in the body. */
-export async function authenticate(request: Request): Promise<AgentCtx | null> {
+export type AuthFailure = 'no_token' | 'bad_token' | 'no_workspace' | 'revoked' | 'mfa_required' | 'mfa_enrol_required';
+
+/** The verified token's claims (getUser has already checked its signature, expiry and session). */
+export function jwtClaims(token: string): Record<string, any> {
+  try { return JSON.parse(Buffer.from(String(token).split('.')[1] || '', 'base64url').toString('utf8')) || {}; } catch { return {}; }
+}
+
+/** When this session was signed in: its first authentication method's time, which a refresh keeps. */
+export function sessionStartedAt(claims: Record<string, any>): number {
+  const amr = Array.isArray(claims.amr) ? claims.amr.map((a: any) => Number(a?.timestamp)).filter((n: number) => n > 0) : [];
+  return (amr.length ? Math.min(...amr) : Number(claims.iat) || 0) * 1000;
+}
+
+/** Who must use two-step sign-in in this workspace (Settings → Security): nobody, managers and admins, or everyone. */
+export function mfaRequiredFor(tenant: any, role: string): boolean {
+  const policy = String(tenant?.features_jsonb?.security?.require_mfa || 'none');
+  if (policy === 'everyone') return true;
+  if (policy === 'managers') return ['manager', 'admin', 'super_admin'].includes(String(role).toLowerCase());
+  return false;
+}
+
+/**
+ * Who is calling, from their session. Refused: no or bad token (expired, tampered, signed out), no
+ * seat in a workspace, a session started before an admin reset their password or they signed out
+ * everywhere (app_metadata.bg_revoked_before), and a session that has not passed two-step sign-in
+ * when this person has it set up or the workspace requires it. `allowAal1` lets the few routes that
+ * help someone finish two-step sign-in through.
+ */
+export async function authenticateDetailed(request: Request, o: { allowAal1?: boolean } = {}): Promise<{ ctx: AgentCtx | null; reason?: AuthFailure }> {
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
-  if (!token) return null;
+  if (!token) return { ctx: null, reason: 'no_token' };
   const { data: auth, error } = await db.auth.getUser(token);
-  if (error || !auth?.user) return null;
+  if (error || !auth?.user) return { ctx: null, reason: 'bad_token' };
+  const claims = jwtClaims(token);
+  const revokedBefore = Date.parse(String((auth.user.app_metadata as any)?.bg_revoked_before || '')) || 0;
+  if (revokedBefore && sessionStartedAt(claims) < revokedBefore) return { ctx: null, reason: 'revoked' };
   let { data: profile, error: joinErr } = await db.from('profiles').select('*, tenant:tenants(*)').eq('id', auth.user.id).maybeSingle();
   if (joinErr) ({ data: profile } = await db.from('profiles').select('*').eq('id', auth.user.id).maybeSingle());
-  if (!profile?.tenant_id) return null;
+  if (!profile?.tenant_id) return { ctx: null, reason: 'no_workspace' };
   let tenant: any = Array.isArray(profile.tenant) ? profile.tenant[0] : profile.tenant;
   if (!tenant) ({ data: tenant } = await db.from('tenants').select('*').eq('id', profile.tenant_id).maybeSingle());
-  if (!tenant) return null;
+  if (!tenant) return { ctx: null, reason: 'no_workspace' };
   delete profile.tenant;
   const role = String(profile.role || '').toLowerCase();
-  if (!STAFF_ROLES.includes(role)) return null;   // removed people and anyone else without a seat
+  if (!STAFF_ROLES.includes(role)) return { ctx: null, reason: 'no_workspace' };   // removed people and anyone else without a seat
+  const enrolled = (auth.user.factors || []).some((f: any) => f?.status === 'verified');
+  const required = enrolled || mfaRequiredFor(tenant, role);
+  const aal = String(claims.aal || 'aal1');
+  if (required && aal !== 'aal2' && !o.allowAal1) return { ctx: null, reason: enrolled ? 'mfa_required' : 'mfa_enrol_required' };
   return {
-    userId: auth.user.id,
-    email: auth.user.email || profile.email || '',
-    tenantId: profile.tenant_id,
-    role,
-    isManager: role === 'manager' || role === 'admin',
-    access: accessOf(role, profile.access),
-    profile,
-    tenant,
+    ctx: {
+      userId: auth.user.id,
+      email: auth.user.email || profile.email || '',
+      tenantId: profile.tenant_id,
+      role,
+      isManager: role === 'manager' || role === 'admin',
+      access: accessOf(role, profile.access),
+      profile,
+      tenant,
+      mfa: { aal, enrolled, required },
+    },
   };
+}
+
+export const AUTH_MESSAGES: Record<AuthFailure, string> = {
+  no_token: 'Not signed in',
+  bad_token: 'Not signed in',
+  no_workspace: 'Not signed in',
+  revoked: 'This session was signed out. Sign in again.',
+  mfa_required: 'Enter your two-step sign-in code to continue.',
+  mfa_enrol_required: 'Your workspace requires two-step sign-in. Set it up to continue.',
+};
+
+export async function authenticate(request: Request, o: { allowAal1?: boolean } = {}): Promise<AgentCtx | null> {
+  return (await authenticateDetailed(request, o)).ctx;
 }
 
 const MONEY_KEYS = ['subtotal', 'total', 'grandtotal', 'amount'];

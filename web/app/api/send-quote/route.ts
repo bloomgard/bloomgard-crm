@@ -9,7 +9,6 @@ const supabase = createClient(supabaseUrl, supabaseKey);
 
 // Define headers that allow Android WebView to communicate with the server
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept',
 };
@@ -42,9 +41,23 @@ export async function POST(req: Request) {
 
     // Extract domain from user email if tenant domain not explicitly passed
     const tenantDomain = agentEmail ? agentEmail.split('@')[1] : undefined;
-    let fromString = getDynamicSender(companyName, customSender, tenantDomain);
+    // only an address this workspace owns (lib/security/sender.ts): never another company's
+    const { permittedSender, senderRules, senderAllowed } = await import('@/lib/security/sender');
+    const actor = g.ctx ? { id: g.ctx.userId, email: g.ctx.email, role: g.ctx.role } : null;
+    const safeName = String(companyName || '').replace(/[<>"\r\n]/g, '').slice(0, 100) || undefined;
+    const wanted = customSender || (tenantDomain ? `billing@${tenantDomain}` : '');
+    const rules = await senderRules(tenantId);
+    // a sender named in the request must be one this workspace may use: otherwise nothing is sent (and it is logged).
+    // With none named, billing@ its verified domain, else its own sender.
+    let fromEmail: string;
+    if (customSender) {
+      const sender = await permittedSender(tenantId, customSender, { request: req, actor });
+      if (sender.refused) return NextResponse.json({ success: false, error: sender.message }, { status: 400, headers: corsHeaders });
+      fromEmail = sender.email;
+    } else fromEmail = wanted && senderAllowed(wanted, rules) ? wanted : (rules.own || 'support@bloomgard.co');
+    let fromString = getDynamicSender(safeName, fromEmail);
 
-    if (senderPreference === 'personal' && agent && agent.email && tenantDomain && agent.email.endsWith(`@${tenantDomain}`)) {
+    if (senderPreference === 'personal' && agent && agent.email && tenantDomain && agent.email.endsWith(`@${tenantDomain}`) && senderAllowed(agent.email, rules)) {
       fromString = `${agent.full_name || 'Agent'} <${agent.email}>`;
     }
 

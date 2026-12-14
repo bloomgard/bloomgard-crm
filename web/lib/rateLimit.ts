@@ -22,6 +22,10 @@ export const aiAllowed = (who: string) => hit(`ai-user:${who}`, 20, 60_000);
 /** The rules proxy.ts applies, most specific first. */
 export const RULES: Array<{ name: string; match: RegExp; limit: number; windowMs: number; perSession?: number }> = [
   // limit: per IP (an office shares one). perSession: also per signed-in person.
+  // signing in: per address, on top of the per-account counts in lib/security/loginGuard.ts (an office shares one address)
+  { name: 'login', match: /^\/api\/auth\/login(\/|$)/, limit: 60, windowMs: 10 * 60_000 },
+  // two-step codes and sign-out-everywhere: per address and per session
+  { name: 'mfa', match: /^\/api\/auth\/(mfa|sessions)(\/|$)/, limit: 120, windowMs: 10 * 60_000, perSession: 20 },
   // sign-up, password resets and new users: guessing and abuse
   { name: 'auth', match: /^\/api\/(signup|reset-password|create-user)(\/|$)/, limit: 20, windowMs: 10 * 60_000 },
   // anything that asks the AI: cost
@@ -47,4 +51,21 @@ export const ipOf = (headers: Headers) => (headers.get('x-real-ip') || headers.g
 export const sessionOf = (headers: Headers) => {
   const auth = (headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
   return auth.length > 40 ? auth.slice(-32) : null;
+};
+
+/**
+ * The largest request body each route takes. Sign-in and sign-up are tiny; quotes, mail and uploads
+ * carry files inline (Vercel's own cap is 4.5 MB, a local server buffers up to 10 MB).
+ */
+export const BODY_LIMITS: Array<{ match: RegExp; max: number }> = [
+  { match: /^\/api\/(auth|signup|reset-password|create-user)(\/|$)/, max: 16 * 1024 },
+  { match: /^\/api\/security(\/|$)/, max: 16 * 1024 },
+  { match: /^\/api\//, max: 10 * 1024 * 1024 },
+];
+export const maxBodyFor = (path: string) => (BODY_LIMITS.find((b) => b.match.test(path))?.max ?? 10 * 1024 * 1024);
+
+/** A list size from a request, kept between 1 and `max`. */
+export const clampLimit = (raw: unknown, fallback: number, max: number) => {
+  const n = Math.floor(Number(raw));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback;
 };

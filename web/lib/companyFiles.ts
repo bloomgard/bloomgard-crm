@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { assertAllowedName } from '@/lib/security/files';
 import { db, AgentCtx, mayWriteCompany, NO_COMPANY_WRITE } from '@/lib/agent/core';
 import { BUCKET, MAX_FILE, ensureBucket, ownsPath, signedUrl } from '@/lib/mail/store';
 import { getRec, replaceRec } from '@/lib/platform/store';
@@ -32,6 +33,7 @@ const safeName = (n: string) => String(n || 'file').replace(/[^\w.\- ()]+/g, '_'
 export async function companySlot(ctx: AgentCtx, filename: string, size: number) {
   if (!mayWriteCompany(ctx)) throw new Error(NO_COMPANY_WRITE);
   if (!filename) throw new Error('The file needs a name.');
+  assertAllowedName(filename);
   if (!(size > 0)) throw new Error(`${filename} is empty.`);
   if (size > MAX_FILE) throw new Error(`${filename} is over ${MAX_FILE / 1024 / 1024} MB.`);
   await ensureBucket();

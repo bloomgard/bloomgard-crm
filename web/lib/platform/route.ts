@@ -1,4 +1,5 @@
-import { authenticate, AgentCtx } from '@/lib/agent/core';
+import { authenticateDetailed, AUTH_MESSAGES, AgentCtx } from '@/lib/agent/core';
+import { noteDenial } from '@/lib/security/alerts';
 
 /**
  * Wrap a platform API handler: the caller must be signed in (their workspace comes from their own
@@ -7,12 +8,18 @@ import { authenticate, AgentCtx } from '@/lib/agent/core';
  */
 export function withCtx(
   handler: (ctx: AgentCtx, req: Request, body: any, params: Record<string, string>) => Promise<any>,
-  o: { managerOnly?: boolean } = {},
+  o: { managerOnly?: boolean; allowAal1?: boolean } = {},
 ) {
   return async (request: Request, context?: { params?: Promise<Record<string, string>> | Record<string, string> }) => {
-    const ctx = await authenticate(request);
-    if (!ctx) return Response.json({ error: 'Not signed in' }, { status: 401 });
-    if (o.managerOnly && !ctx.isManager) return Response.json({ error: 'Only managers and admins can do that.' }, { status: 403 });
+    const { ctx, reason } = await authenticateDetailed(request, { allowAal1: o.allowAal1 });
+    if (!ctx) {
+      await noteDenial({ request, status: 401, reason });
+      return Response.json({ error: AUTH_MESSAGES[reason || 'no_token'], code: reason }, { status: 401 });
+    }
+    if (o.managerOnly && !ctx.isManager) {
+      await noteDenial({ request, status: 403, ctx, reason: 'manager only' });
+      return Response.json({ error: 'Only managers and admins can do that.' }, { status: 403 });
+    }
     let body: any = {};
     if (request.method !== 'GET') {
       try { body = await request.json(); } catch { body = {}; }
@@ -23,7 +30,9 @@ export function withCtx(
       return out instanceof Response ? out : Response.json(out ?? { ok: true });
     } catch (e: any) {
       const msg = e?.message || 'Something went wrong.';
-      return Response.json({ error: msg }, { status: /only managers|not allowed|only the assignee/i.test(msg) ? 403 : 400 });
+      const status = /only managers|not allowed|only the assignee|only an admin/i.test(msg) ? 403 : 400;
+      if (status === 403) await noteDenial({ request, status, ctx, reason: msg });
+      return Response.json({ error: msg }, { status });
     }
   };
 }

@@ -11,7 +11,6 @@ const supabase = createClient(supabaseUrl, supabaseKey);
 
 // Define headers that allow Android WebView/cross-origin to communicate with the server
 const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept',
 };
@@ -48,8 +47,12 @@ export async function POST(req: Request) {
     }
 
     // 1. Fix the 'From' Address: strictly use the verified domain email address provided by the frontend payload
-    const fromName = companyName || 'Bloomgard Support';
-    const fromEmail = customSender || 'support@bloomgard.co';
+    const fromName = String(companyName || 'Bloomgard Support').replace(/[<>"\r\n]/g, '').slice(0, 100);
+    // only an address this workspace owns (lib/security/sender.ts): never another company's
+    const { permittedSender } = await import('@/lib/security/sender');
+    const sender = await permittedSender(tenantId, customSender, { request: req, actor: g.ctx ? { id: g.ctx.userId, email: g.ctx.email, role: g.ctx.role } : null });
+    if (sender.refused) return NextResponse.json({ success: false, error: sender.message }, { status: 400, headers: corsHeaders });
+    const fromEmail = sender.email;
     const fromString = `${fromName} <${fromEmail}>`;
 
     // 2. Add 'Reply-To': dynamic inbound routing address (from settings/slug)

@@ -1,4 +1,5 @@
 import { withCtx } from '@/lib/platform/route';
+import { clampLimit } from '@/lib/rateLimit';
 import { getRec } from '@/lib/platform/store';
 import { dryRunWorkflow } from '@/lib/platform/workflows';
 import type { WorkflowData } from '@/lib/platform/types';
@@ -21,5 +22,5 @@ export const POST = withCtx(async (ctx, _req, body, params) => {
     if (!rec) throw new Error('No such automation.');
     workflow = rec.data; name = rec.title;
   }
-  return dryRunWorkflow(ctx.tenantId, workflow, { limit: Number(body?.limit) || 10, name });
+  return dryRunWorkflow(ctx.tenantId, workflow, { limit: clampLimit(body?.limit, 10, 50), name });
 });

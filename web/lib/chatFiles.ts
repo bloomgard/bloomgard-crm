@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { assertAllowedName } from '@/lib/security/files';
 import { db, AgentCtx, mayWriteCompany, NO_COMPANY_WRITE } from '@/lib/agent/core';
 import { BUCKET, MAX_FILE, ensureBucket, ownsPath } from '@/lib/mail/store';
 import { createRec, getRec, updateRec } from '@/lib/platform/store';
@@ -32,6 +33,7 @@ export async function chatSlots(ctx: AgentCtx, files: Array<{ key: string; filen
   return Promise.all(files.slice(0, 100).map(async (f) => {
     try {
       if (!f.filename) throw new Error('The file needs a name.');
+      assertAllowedName(f.filename);
       if (!(Number(f.size) > 0)) throw new Error(`${f.filename} is empty.`);
       if (Number(f.size) > MAX_FILE) throw new Error(`${f.filename} is over ${MAX_FILE / 1024 / 1024} MB.`);
       const path = `${ctx.tenantId}/chat/${crypto.randomUUID()}/${safeName(f.filename)}`;

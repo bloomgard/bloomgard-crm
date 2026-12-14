@@ -1,4 +1,5 @@
 import { withCtx } from '@/lib/platform/route';
+import { clampLimit } from '@/lib/rateLimit';
 import { captureFromEmail, captureFromText, leadStats, listLeads, scanInbox } from '@/lib/platform/leads';
 
 export const maxDuration = 120;
@@ -22,7 +23,7 @@ export const GET = withCtx(async (ctx, req) => {
 export const POST = withCtx(async (ctx, _req, body) => {
   const signer = { name: ctx.profile?.full_name, title: ctx.profile?.job_title, company: ctx.tenant?.company_name };
   switch (body.action) {
-    case 'scan': return scanInbox(ctx, { limit: Number(body.limit) || 15 });
+    case 'scan': return scanInbox(ctx, { limit: clampLimit(body.limit, 15, 40) });
     case 'from_email': {
       if (!body.email_id) throw new Error('Which email?');
       if (!(await (await import('@/lib/mail/threads')).mailAccess(ctx)).canSeeEmail(String(body.email_id))) throw new Error('That email is not yours.');

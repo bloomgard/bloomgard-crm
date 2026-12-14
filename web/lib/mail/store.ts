@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { assertAllowedName, blockedName, dangerousContent } from '@/lib/security/files';
 import { Resend } from 'resend';
 import { db } from '@/lib/agent/core';
 import { createRec, listRecs } from '@/lib/platform/store';
@@ -94,6 +95,7 @@ const safeName = (n: string) => String(n || 'file').replace(/[^\w.\- ()]+/g, '_'
 /** Somewhere for the browser to upload a file it is about to send; it uploads straight to storage. */
 export async function uploadSlot(tenantId: string, filename: string, size: number) {
   if (!filename) throw new Error('The file needs a name.');
+  assertAllowedName(filename, { strict: true });
   if (!(size > 0)) throw new Error('That file is empty.');
   if (size > MAX_FILE) throw new Error(`Files can be up to ${MAX_FILE / 1024 / 1024} MB each.`);
   await ensureBucket();
@@ -124,6 +126,9 @@ export async function attachmentsFor(tenantId: string, files: Array<{ path: stri
     total += buf.length;
     if (total > MAX_TOTAL) throw new Error(`Attachments can add up to ${MAX_TOTAL / 1024 / 1024} MB per email.`);
     const filename = safeName(f.filename || f.path.split('/').pop() || 'file');
+    assertAllowedName(filename, { strict: true });
+    const bad = dangerousContent(buf, filename);
+    if (bad) throw new Error(`${filename} is ${bad}, which cannot be sent.`);
     const contentType = data.type || 'application/octet-stream';
     out.push({ filename, content: buf, contentType });
     meta.push({ filename, content_type: contentType, size: buf.length, path: f.path });
@@ -149,6 +154,13 @@ export async function saveInboundFiles(tenantId: string, emailRowId: string, res
       if (!res.ok) continue;
       const buf = Buffer.from(await res.arrayBuffer());
       const filename = safeName(a.filename || `attachment-${a.id}`);
+      // a program or script sent to the inbox is not kept: it is noted in the security log instead
+      const bad = blockedName(filename) ? 'a program or script' : dangerousContent(buf, filename);
+      if (bad) {
+        const { audit } = await import('@/lib/security/audit');
+        await audit({ tenantId, action: 'email.attachment_blocked', outcome: 'blocked', severity: 'medium', detail: { filename, what: bad, size: buf.length, email_id: emailRowId } });
+        continue;
+      }
       const path = `${tenantId}/in/${emailRowId}/${a.id}-${filename}`;
       const { error: upErr } = await db.storage.from(BUCKET).upload(path, buf, { contentType: a.content_type || 'application/octet-stream', upsert: true });
       if (upErr) continue;
