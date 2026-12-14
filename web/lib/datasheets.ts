@@ -338,34 +338,61 @@ export async function getUpload(ctx: AgentCtx, id: string) {
 
 /* ---------------------------------------------------------------- for drafting */
 
-const STOP = new Set(['about', 'asks', 'asking', 'email', 'emails', 'when', 'with', 'their', 'there', 'these', 'those', 'from', 'that', 'this', 'what', 'which', 'reply', 'replies', 'replying', 'regarding', 'question', 'questions', 'client', 'clients', 'customer', 'customers', 'someone', 'anything', 'something']);
+const STOP = new Set(['about', 'asks', 'asking', 'email', 'emails', 'when', 'with', 'their', 'there', 'these', 'those', 'from', 'that', 'this', 'what', 'which', 'reply', 'replies', 'replying', 'regarding', 'question', 'questions', 'client', 'clients', 'customer', 'customers', 'someone', 'anything', 'something',
+  'always', 'and', 'for', 'the', 'use', 'any', 'all', 'are', 'our', 'you', 'your', 'its', 'per', 'can', 'has', 'not', 'but', 'get', 'new', 'who', 'how', 'why', 'was', 'own', 'one', 'out', 'may', 'yes']);
+
+// words and numbers, so "36PN46" and "200gsm" read as 36 pn 46 and 200 gsm; a plural counts as its singular
+const toks = (t: string) => String(t || '').toLowerCase().match(/[a-z]+|\d+(?:\.\d+)?/g) || [];
+const stem = (w: string) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
+const meaningful = (w: string) => (/^\d/.test(w) ? w.length >= 2 : w.length >= 3 && !STOP.has(w));
+
+/** How many of a sheet's "use when" words the text holds, as whole words. "always" with none counts as a half. */
+export function useWhenHits(useWhen: string, text: string) {
+  const hay = new Set(toks(text).map(stem));
+  const want = new Set(toks(useWhen).filter(meaningful).map(stem));
+  let n = 0;
+  for (const w of want) if (hay.has(w)) n++;
+  return n || (/\balways\b/i.test(useWhen) ? 0.5 : 0);
+}
+
+/**
+ * A sheet's rows as prompt lines, the ones that share words with the text first. Words that most rows
+ * hold (a unit, "gsm") don't rank anything; numbers weigh double. When some rows match, only those go
+ * in (and a file's first paragraph, which names it); when none do, the rows go in as they are.
+ */
+export function rowLines(rows: Record<string, string>[], text: string, o: { keepFirst?: boolean } = {}) {
+  const words = [...new Set(toks(text).filter(meaningful).map(stem))];
+  const rowWords = rows.map((r) => new Set(toks(Object.values(r).join(' ')).map(stem)));
+  const telling = words.filter((w) => rows.length < 4 || rowWords.filter((s) => s.has(w)).length <= rows.length / 2);
+  const scores = rowWords.map((s) => telling.reduce((n, w) => n + (s.has(w) ? (/^\d/.test(w) ? 2 : 1) : 0), 0));
+  const line = (r: Record<string, string>) => Object.entries(r).map(([k, v]) => `${k}: ${v}`).join('; ');
+  if (!scores.some((x) => x > 0)) return rows.map(line);
+  const order = rows.map((_, i) => i).filter((i) => scores[i] > 0 || (o.keepFirst && i === 0)).sort((a, b) => (o.keepFirst && a === 0 ? -1 : o.keepFirst && b === 0 ? 1 : scores[b] - scores[a] || a - b));
+  return order.map((i) => line(rows[i]));
+}
 
 /**
  * The datasheets that apply to a piece of text (an email, a quote): those whose "use when" shares
- * a meaningful word with it, or says "always". As a prompt block of rows, most relevant first.
+ * a whole word with it (most shared words first), or says "always". As a prompt block of rows, most
+ * relevant first; no one sheet takes more than about half the room, so the next ones still fit.
  */
 export async function sheetsFor(tenantId: string, text: string, maxChars = 6000) {
-  const hay = String(text || '').toLowerCase();
   const sheets = (await listSheets(tenantId)).filter((s) => s.ai_access && s.tab_type !== 'auto' && s.type !== 'folder' && s.use_when && (s.rows > 0 || s.has_text));
-  const picked = sheets.filter((s) => {
-    const u = String(s.use_when).toLowerCase();
-    if (/\balways\b/.test(u)) return true;
-    const words = u.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w));
-    return words.some((w) => hay.includes(w.replace(/s$/, '')));
-  });
+  const picked = sheets.map((s, i) => ({ s, i, hits: useWhenHits(String(s.use_when), text) })).filter((x) => x.hits > 0)
+    .sort((a, b) => b.hits - a.hits || a.i - b.i).slice(0, 8).map((x) => x.s);
   if (!picked.length) return '';
   const parts: string[] = [];
   let left = maxChars;
-  const tokens = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
   for (const s of picked) {
     const { rows } = await sheetRows(tenantId, s.tab_type, { limit: 1000 });
-    const score = (r: Record<string, string>) => { const t = Object.values(r).join(' ').toLowerCase(); return tokens.filter((w) => t.includes(w)).length; };
-    const lines = [...rows].sort((a, b) => score(b) - score(a)).map((r) => Object.entries(r).map(([k, v]) => `${k}: ${v}`).join('; '));
+    const room = Math.min(left, Math.max(800, Math.floor(maxChars * 0.45)));
     let block = `DATASHEET "${s.name}" (use it ${s.use_when}):\n`;
-    for (const l of lines) { if (block.length + l.length + 1 > left) break; block += `${l}\n`; }
+    for (const l of rowLines(rows, text, { keepFirst: s.type === 'file' })) { if (block.length + l.length + 1 > room) break; block += `${l}\n`; }
+    if (!block.includes('\n', block.indexOf(':\n') + 2)) continue;   // not one row fitted
     parts.push(block);
     left -= block.length;
     if (left < 400) break;
   }
+  if (!parts.length) return '';
   return `${parts.join('\n')}\nUse these datasheets for facts they hold; never invent a value that is not in them.`;
 }
