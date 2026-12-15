@@ -1,0 +1,35 @@
+# Bloomgard CMA
+
+> Bloomgard CMA is an AI sales desk for B2B manufacturers, traders and distributors. Quotations, the sales inbox and follow-ups live in one workspace, with an AI agent at the centre. It reads every client email, drafts the reply and the quote from the company's own catalogue and price lists, and waits for a person's OK before anything is sent or changed. Built in India, prices in INR.
+
+Website: https://cma.bloomgard.co
+Start a workspace: https://cma.bloomgard.co/signup
+Sign in: https://cma.bloomgard.co/login
+
+## What it does
+
+- Reads client emails as they arrive: who wrote, what they want, quantities, deadlines and how warm the enquiry is.
+- Drafts replies grounded in the company's own Master Data (codes, names, units, rates), Company data (price lists, data sheets, brochures) and each person's writing style.
+- Products not in the catalogue are matched to the closest product, and the rate is worked out from the company's own price lists.
+- Builds quotations from a configurable quote form: sections, fields, calculations, revisions (Rev-1, Rev-2), a PDF from the company's own template and logo.
+- Sends quotes and replies from the company's own verified email domain; client replies are filed against the right quote by its number.
+- Follow-ups: scores quiet quotes and drafts the follow-up; nothing goes out without approval.
+- Automations: triggers on new quotes, status changes, quiet quotes, schedules and incoming email, with steps such as sending email, AI replies, tasks and webhooks.
+- Ask in plain words: the agent answers from live data, draws charts, exports CSV or Excel, imports price lists and sets up the workspace.
+- Plugins: other companies' apps (for example an online shop) connect through a signed plugin with one admin approval.
+- Security: per-workspace data separation at database level, role-based access (agents, managers, admins), two-step sign-in, sign-in lockout and a signed security log.
+
+## Who it is for
+
+Sales teams that quote technical or made-to-order products: geosynthetics, textiles, industrial goods, building materials and similar B2B trades, where every enquiry needs a priced quote.
+
+## Pricing
+
+Two plans, priced to team size and email volume. Contact sales through the website for a price. Pilots are available.
+
+## Common questions
+
+- Does the AI send emails on its own? No. Replies are saved as drafts to read, edit and send; follow-ups go out only when approved.
+- What if a client asks for a product that is not listed? The AI never invents a price. It suggests the closest listed product and its rate, or says the team will confirm.
+- Can the catalogue come from Excel? Yes: upload a sheet, map the columns, and edit any cell afterwards.
+- How does a company start? Contact Bloomgard to set up a workspace, verify the sending domain and load the catalogue.

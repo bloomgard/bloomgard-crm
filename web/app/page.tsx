@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { FAQS } from "@/lib/site";
 import { Instrument_Serif, Geist, Geist_Mono } from "next/font/google";
 import {
   ArrowRight, ArrowUpRight, Bell, Bot, Check, ChevronDown, Copy, Database, FileText,
@@ -232,14 +233,7 @@ const WITH_AI = [
   "Bloomgard AI: ask your records questions",
 ];
 
-const FAQS = [
-  { q: "Does the AI send emails on its own?", a: "No. Replies to inbound client emails are saved as drafts for you to read, edit and send. Follow-up emails go out only when you approve them." },
-  { q: "What happens if a client asks about a product we do not list?", a: "The draft says you will confirm and follow up. Bloomgard AI is told to use only the codes, names, units and rates in your Master Data, and never to guess." },
-  { q: "Can we load our catalogue from Excel?", a: "Yes. Upload a sheet, map each column to a field, and Bloomgard builds the code, name, unit and rate links for you. You can edit any cell afterwards." },
-  { q: "Where do client replies arrive?", a: "At an inbound address for your workspace, and optionally one per person. Forward from your own mailbox or use it as the reply-to on quotes." },
-  { q: "Who can see what?", a: "Agents see their own quotes and threads. Managers and admins see the whole pipeline. Each workspace's data is separated at database level." },
-  { q: "How do we get started?", a: "Contact us and we will set up a workspace, verify your sending domain, and load your catalogue with you." },
-];
+
 
 type Theme = "system" | "light" | "dark";
 
