@@ -213,30 +213,28 @@ export default function MailView({ onCompose, onOpenLead, onOpenQuote, focusEmai
   const total = (f: Folder) => (f === "enquiries" ? enquiries : f === "inbox" ? 0 : counts[f] || 0);
 
   return (
+    <>
+    <div className="gh-bar">
+      <div className="qv-tabs" role="tablist" aria-label="Folders">
+        {FOLDERS.map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={folder === k} className={`qv-tab ${folder === k ? "qv-tab--on" : ""}`} onClick={() => switchFolder(k)}>
+            {label}{total(k) ? ` ${total(k)}` : ""}
+          </button>
+        ))}
+      </div>
+      <span className="gh-bar__gap" />
+      {docsLink}
+      <button type="button" onClick={refresh} disabled={refreshing} aria-busy={refreshing} className="gh-btn quiet icon" aria-label="Refresh" title={refreshing ? "Refreshing…" : "Refresh"}><RefreshCw className={refreshing ? "animate-spin" : ""} /></button>
+      <div className="gh-search">
+        <Search aria-hidden />
+        <input value={qInput} placeholder="Search emails..." aria-label="Search emails"
+          onChange={(e) => { const v = e.target.value; setQInput(v); clearTimeout(searchTimer.current); searchTimer.current = setTimeout(() => setQ(v), 300); }} />
+      </div>
+      <button type="button" onClick={onCompose} className="gh-btn">Compose</button>
+    </div>
+    <h2 className="sr-only">Inbox</h2>
     <div className={`${s.wrap} ${open ? s.reading : ""}`} data-testid="inbox-layout">
       <section className={s.listPane} aria-label="Conversations">
-        <header className={s.head}>
-          <div className={s.titleRow}>
-            <div className="flex items-center gap-3 min-w-0"><h2 className="text-3xl font-bold text-gray-900">Inbox</h2>{docsLink}</div>
-            <div className={s.headBtns}>
-              <button type="button" onClick={onCompose} className="agent-btn agent-btn--primary"><Pen className="w-3.5 h-3.5" />Compose</button>
-              <button type="button" onClick={refresh} disabled={refreshing} aria-busy={refreshing} className="agent-btn" aria-label="Refresh" title="Refresh"><RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />{refreshing ? "Refreshing…" : "Refresh"}</button>
-            </div>
-          </div>
-          <div className={s.search}>
-            <Search aria-hidden />
-            <input value={qInput} placeholder="Search emails..." aria-label="Search emails"
-              onChange={(e) => { const v = e.target.value; setQInput(v); clearTimeout(searchTimer.current); searchTimer.current = setTimeout(() => setQ(v), 300); }} />
-          </div>
-          <div className="qv-tabs" role="tablist" aria-label="Folders">
-            {FOLDERS.map(([k, label]) => (
-              <button key={k} role="tab" aria-selected={folder === k} className={`qv-tab ${folder === k ? "qv-tab--on" : ""}`} onClick={() => switchFolder(k)}>
-                {label}{total(k) ? ` ${total(k)}` : ""}
-              </button>
-            ))}
-          </div>
-        </header>
-
         <div className={s.list}>
           {error && <p className={s.error} role="alert">{error}</p>}
           {loading && !shown.length ? <p className={s.empty}><Loader2 className="w-4 h-4 animate-spin" /> Loading…</p> : null}
@@ -278,12 +276,12 @@ export default function MailView({ onCompose, onOpenLead, onOpenQuote, focusEmai
 
       <section className={s.readPane} aria-label="Conversation">
         {!open ? (
-          <div className={s.placeholder}><div className="agent-orb opacity-60" aria-hidden /><p>Select an email to read it</p></div>
+          <div className={s.placeholder}><p>Select an email to read it</p></div>
         ) : (
           <div className={s.reader}>
             <div className={s.readHead}>
               <button type="button" className={s.back} onClick={() => setOpen(null)} aria-label="Back to the list"><ArrowLeft /></button>
-              <h2 className="inbox-subject text-gray-900">{open.subject}</h2>
+              <h2 className="inbox-subject">{open.subject}</h2>
               <div className={s.readBtns}>
                 {folder === "trash" ? (
                   <button type="button" className={s.iconBtn} onClick={() => act("restore", open)} title="Move back to the inbox" aria-label="Restore"><RotateCcw /></button>
@@ -369,6 +367,7 @@ export default function MailView({ onCompose, onOpenLead, onOpenQuote, focusEmai
         )}
       </section>
     </div>
+    </>
   );
 }
 

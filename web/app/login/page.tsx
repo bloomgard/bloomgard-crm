@@ -4,11 +4,12 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/utils/supabaseClient";
 import BrandLockup from "@/components/BrandLockup";
 import JaaliLoader from "@/components/JaaliLoader";
+import Wall from "@/components/Wall";
 import { CodeStep, EnrolStep, deviceId, withSession } from "@/components/security/TwoStep";
 
 /**
- * Log in, and create account (?mode=signup). Split layout from the Bloomgard family: a Raat panel with the
- * jaali lattice on the left, the form on Kora paper on the right. Labels only, no placeholder text.
+ * Log in, and create account (?mode=signup). The one expressive moment in Glasshouse: the form on the left,
+ * a wall of panes with a single light on at the right. Labels only, no placeholder text.
  */
 export default function Login() {
   const router = useRouter();
@@ -96,28 +97,16 @@ export default function Login() {
 
   return (
     <div className="auth">
-      <aside className="auth__panel" aria-hidden="true">
-        <BrandLockup height={28} tone="onDark" style={{ color: "#f3ede1" }} />
-        <div>
-          <p className="auth__headline">Your sales desk, <em>run by AI.</em></p>
-          <p className="auth__sub">Bloomgard CMA reads every client email, drafts the reply from your own catalogue and keeps every quote moving. You approve; it does the rest.</p>
-        </div>
-      </aside>
-
       <main className="auth__main">
+        <BrandLockup height={17} />
         <div className="auth__form">
-          <div className="auth__mobile-brand"><BrandLockup height={24} tone="onLight" /></div>
-          <p className="auth__eyebrow">{isSignUp ? "Create account" : "Log in"}</p>
           <h1 className="auth__title">{step !== "password" ? "Two-step sign-in" : isSignUp ? "Start your company's workspace" : "Welcome back"}</h1>
-          {step === "password" && <p className="auth__lede">
-            {isSignUp
-              ? "Use your company email. You become the workspace admin; add your team and shape your quote form later, or just ask Bloomgard AI."
-              : "Log in to your Bloomgard CMA workspace with your email and password."}
-          </p>}
+          {step === "password" && <p className="auth__lede">{isSignUp ? "Use your company email" : "Log in to continue"}</p>}
+          {step === "password" && isSignUp && <p className="auth__lede auth__lede--small">You become the workspace admin. Add your team and shape your quote form later, or ask Bloomgard AI to do it.</p>}
 
           {step !== "password" ? (
             <>
-              <p className="auth__lede">{step === "verify"
+              <p className="auth__lede auth__lede--small">{step === "verify"
                 ? "Two-step sign-in is on for your account. Open your authenticator app and enter the code for Bloomgard."
                 : "Your workspace requires two-step sign-in. Set it up once with an authenticator app on your phone."}</p>
               {step === "verify" ? <CodeStep onDone={() => router.replace("/dashboard")} /> : <EnrolStep onDone={() => router.replace("/dashboard")} />}
@@ -159,10 +148,11 @@ export default function Login() {
               ? <>Already have an account? <button type="button" onClick={() => switchMode(false)}>Log in</button></>
               : <>New to Bloomgard? <button type="button" onClick={() => switchMode(true)}>Create an account</button></>}
           </p>
-          <p className="auth__note">{isSignUp ? "Already have a workspace at your company? Ask its admin to add you instead." : "Forgot your password? Ask your workspace admin to reset it."} <a href="https://docs.bloomgard.co/crm/getting-started/" target="_blank" rel="noopener noreferrer">Getting started</a></p>
           </>)}
         </div>
+        <p className="auth__note">{step !== "password" ? "" : isSignUp ? "Already have a workspace at your company? Ask its admin to add you instead." : "Forgot your password? Ask your workspace admin to reset it."} <a href="https://docs.bloomgard.co/crm/getting-started/" target="_blank" rel="noopener noreferrer">Getting started</a></p>
       </main>
+      <Wall />
     </div>
   );
 }

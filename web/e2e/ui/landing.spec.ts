@@ -50,7 +50,7 @@ test.describe('Landing page', () => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto('/');
     const bg = await page.evaluate(() => getComputedStyle(document.querySelector('[class*="root"]')!).backgroundColor);
-    expect(bg).toBe('rgb(11, 14, 26)');
+    expect(bg).toBe('rgb(26, 26, 26)');
   });
 
   test('Log in goes straight to the login page, which offers sign-up; the hero offers Create your workspace', async ({ page }) => {

@@ -28,7 +28,7 @@ function Copyable({ text, mono = true }: { text: string; mono?: boolean }) {
   const [ok, setOk] = useState(false);
   return (
     <button type="button" title="Copy" onClick={() => { navigator.clipboard?.writeText(text).catch(() => {}); setOk(true); setTimeout(() => setOk(false), 1200); }} className={`ed-copy ${mono ? "font-mono" : ""}`}>
-      <span className="truncate">{text}</span>{ok ? <Check className="w-3.5 h-3.5 shrink-0 text-[#0e6b57]" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
+      <span className="truncate">{text}</span>{ok ? <Check className="w-3.5 h-3.5 shrink-0 text-gray-900" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
     </button>
   );
 }
@@ -145,7 +145,7 @@ export default function EmailDomainSetup() {
             {!v.can_manage && <span className="text-xs text-gray-500">Ask an Admin or Manager to set this up.</span>}
           </div>
         )}
-        {d?.error && <p className="mt-3 text-sm text-[var(--danger,#a3192b)] flex gap-2"><TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" />{d.error}</p>}
+        {d?.error && <p className="mt-3 text-sm text-[var(--berry)] flex gap-2"><TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" />{d.error}</p>}
         {d?.test && <p className="mt-3 text-sm text-gray-600">{d.name} is a reserved test domain, so no DNS records are created for it.</p>}
 
         {/* 2. records */}
@@ -155,14 +155,14 @@ export default function EmailDomainSetup() {
               <div className="flex-1 min-w-[16rem]">
                 <p className="text-sm font-semibold text-gray-900">Add these records at {v.host?.name || "your DNS host"}</p>
                 <p className="text-xs text-gray-600 mt-1">{v.host?.tip}</p>
-                {v.host?.nameservers?.length ? <p className="text-[11px] text-gray-400 mt-1 font-mono">Nameservers: {v.host.nameservers.slice(0, 2).join(", ")}</p> : null}
+                {v.host?.nameservers?.length ? <p className="text-xs text-gray-400 mt-1 font-mono">Nameservers: {v.host.nameservers.slice(0, 2).join(", ")}</p> : null}
               </div>
               <button type="button" onClick={() => { setBusy("verify"); call("POST", { action: "verify" }).then((o) => setV(o)).then(() => load(false)).catch((e) => setErr(e.message)).finally(() => setBusy("")); }} disabled={!!busy} className="agent-btn">
                 {busy === "verify" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}Check now
               </button>
             </div>
             <div className="mt-3"><RecordTable records={d.records || []} /></div>
-            <p className="text-[11px] text-gray-500 mt-2">
+            <p className="text-xs text-gray-500 mt-2">
               <b>Our provider</b> is Resend's own check; <b>At your host</b> is our live DNS lookup. New records can take a few minutes (sometimes hours) to show up.
               We re-check automatically every 30 seconds while this page is open.{d.checked_at ? ` Last checked ${new Date(d.checked_at).toLocaleTimeString()}.` : ""}
             </p>
@@ -175,7 +175,7 @@ export default function EmailDomainSetup() {
                   <input type="password" value={cfToken} onChange={(e) => setCfToken(e.target.value)} placeholder="Cloudflare API token" className="ed-input flex-1 min-w-[14rem]" aria-label="Cloudflare API token" autoComplete="off" />
                   <button type="button" disabled={!cfToken || busy === "cloudflare"} onClick={() => act("cloudflare", { token: cfToken })} className="agent-btn agent-btn--primary">{busy === "cloudflare" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}Add records</button>
                 </div>
-                {v.cloudflare && <p className="text-xs text-[#0e6b57] mt-2">Added {v.cloudflare.added.length} record(s){v.cloudflare.already_there.length ? `, ${v.cloudflare.already_there.length} were already there` : ""}.</p>}
+                {v.cloudflare && <p className="text-xs text-gray-900 mt-2">Added {v.cloudflare.added.length} record(s){v.cloudflare.already_there.length ? `, ${v.cloudflare.already_there.length} were already there` : ""}.</p>}
               </div>
             )}
           </>
@@ -186,7 +186,7 @@ export default function EmailDomainSetup() {
       {d && !d.test && !d.error && (
         <section className="ed-card">
           <div className="flex items-center gap-3">
-            <ShieldCheck className={`w-5 h-5 ${verified ? "text-[#0e6b57]" : "text-gray-400"}`} />
+            <ShieldCheck className={`w-5 h-5 ${verified ? "text-gray-900" : "text-gray-400"}`} />
             <div>
               <h3 className="text-base font-semibold text-gray-900">Send from</h3>
               <p className="text-xs text-gray-500">{verified ? "Your domain is verified. Choose the address quotes and replies come from." : "Available once the records above are verified. Until then mail is sent from support@bloomgard.co."}</p>
@@ -215,8 +215,8 @@ export default function EmailDomainSetup() {
             {test.state === "sent" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}Send a test
           </button>
           {test.state === "sent" && <span className="text-xs text-gray-600">Sent to {test.to}, waiting for it to come back…</span>}
-          {test.state === "arrived" && <span className="text-xs text-[#0e6b57] font-semibold flex items-center gap-1"><Check className="w-3.5 h-3.5" />Arrived in your Inbox. Receiving works.</span>}
-          {test.state === "late" && <span className="text-xs text-[var(--danger,#a3192b)]">Not back after a minute. It can be delayed; check the Inbox shortly.</span>}
+          {test.state === "arrived" && <span className="text-xs text-gray-900 font-semibold flex items-center gap-1"><Check className="w-3.5 h-3.5" />Arrived in your Inbox. Receiving works.</span>}
+          {test.state === "late" && <span className="text-xs text-[var(--berry)]">Not back after a minute. It can be delayed; check the Inbox shortly.</span>}
         </div>
         <p className="text-sm font-semibold text-gray-900 mt-5">Also bring in mail sent to your existing inbox (optional)</p>
         <div className="flex gap-1 mt-2" role="tablist">
@@ -259,7 +259,7 @@ export default function EmailDomainSetup() {
         )}
       </section>
 
-      {err && <p className="text-sm text-[var(--danger,#a3192b)] flex gap-2"><TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" />{err}</p>}
+      {err && <p className="text-sm text-[var(--berry)] flex gap-2"><TriangleAlert className="w-4 h-4 shrink-0 mt-0.5" />{err}</p>}
       {d && v.can_manage && (
         <div className="flex items-center gap-3">
           <a href="https://docs.bloomgard.co/crm/email/email-setup/" target="_blank" rel="noopener noreferrer" className="text-xs text-gray-500 underline inline-flex items-center gap-1">Email setup guide <ExternalLink className="w-3 h-3" /></a>

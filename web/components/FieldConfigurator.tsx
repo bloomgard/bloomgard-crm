@@ -137,7 +137,7 @@ export default function FieldConfigurator({
 
       {(errors.length > 0 || warnings.length > 0) && (
         <div className="fc-issues" role="status">
-          {errors.map((e) => <p key={e} className="text-[var(--danger,#a3192b)]"><AlertTriangle className="w-3.5 h-3.5" />{e}</p>)}
+          {errors.map((e) => <p key={e} className="text-[var(--berry)]"><AlertTriangle className="w-3.5 h-3.5" />{e}</p>)}
           {warnings.map((w) => <p key={w} className="text-gray-600"><AlertTriangle className="w-3.5 h-3.5 text-[var(--marigold)]" />{w}</p>)}
         </div>
       )}
@@ -176,7 +176,7 @@ export default function FieldConfigurator({
             <header className="fc-mod__head">
               <span draggable onDragStart={() => setDragMod(mi)} className="fc-grip" title="Drag to reorder modules"><GripVertical className="w-4 h-4" /></span>
               <button type="button" onClick={() => setOpen({ ...open, [mi]: !isOpen(mi) })} className="fc-icon" aria-label={isOpen(mi) ? "Collapse" : "Expand"}>
-                <ChevronDown className={`w-4 h-4 transition-transform ${isOpen(mi) ? "" : "-rotate-90"}`} />
+                <ChevronDown className={`w-4 h-4 ${isOpen(mi) ? "" : "-rotate-90"}`} />
               </button>
               {m.is_log ? <History className="w-4 h-4 text-[var(--sindoor)] shrink-0" /> : <Rows3 className="w-4 h-4 text-gray-400 shrink-0" />}
               <input value={m.title} onChange={(e) => update((b) => { b[mi].title = e.target.value; })} className="fc-title" aria-label="Module name" />

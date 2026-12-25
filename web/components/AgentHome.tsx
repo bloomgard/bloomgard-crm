@@ -68,10 +68,10 @@ export type AgentHomeProps = {
 
 const inr = (n: number) => `₹${Math.round(n || 0).toLocaleString("en-IN")}`;
 const uid = () => Math.random().toString(36).slice(2, 10);
-const PALETTE = ["#2747d8", "#ea5420", "#e5a03a", "#0e6b57", "#7f9bff", "#b83a0e", "#18214a", "#8c8478"];
-const STATUS_DOT: Record<string, string> = {
-  Approved: "#0e6b57", Pending: "#e5a03a", Inquiry: "#2747d8", Draft: "#8c8478", Rejected: "#b83a0e", Lost: "#a3192b", Lead: "#ea5420",
-};
+// Charts stay in ink: steps of iron, dark to light, which follow Day and Night.
+const PALETTE = [100, 62, 38, 80, 24, 50, 70, 16].map((n) => `color-mix(in srgb, var(--iron) ${n}%, var(--snow))`);
+/** The one colour: a dot only on the statuses that need a person. Every other status is plain words. */
+const STATUS_DOT: Record<string, string> = { Inquiry: "var(--palm)", Lead: "var(--palm)" };
 const CHIP_ICONS: Record<string, any> = { mail: Mail, reply: CornerUpLeft, bell: Bell, plus: Plus, chart: BarChart3, sparkle: Sparkles, db: Database, settings: SettingsIcon };
 
 type Suggestion = { text: string; icon: string; fill?: boolean; prompt?: string };
@@ -182,7 +182,7 @@ function ChartBlock({ b }: { b: any }) {
         <span className="agent-label">{b.dimension} · {money ? "value" : "count"}</span>
       </div>
       {b.chart === "metric" ? (
-        <div className="py-2"><div className="text-4xl font-semibold tracking-tight">{fmt(total)}</div></div>
+        <div className="py-2"><div className="text-4xl font-semibold">{fmt(total)}</div></div>
       ) : (
         <div className="h-56">
           <ResponsiveContainer width="100%" height="100%">
@@ -196,16 +196,16 @@ function ChartBlock({ b }: { b: any }) {
             ) : b.chart === "line" ? (
               <LineChart data={b.data} margin={{ left: -12, right: 8, top: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--kora-line)" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#8c8478" }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: "#8c8478" }} axisLine={false} tickLine={false} tickFormatter={(v) => (money ? `${Math.round(v / 1000)}k` : v)} />
+                <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--moss)" }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: "var(--moss)" }} axisLine={false} tickLine={false} tickFormatter={(v) => (money ? `${Math.round(v / 1000)}k` : v)} />
                 <Tooltip formatter={(v: any) => fmt(Number(v))} contentStyle={{ borderRadius: 10, border: "1px solid var(--kora-line)", fontSize: 12 }} />
-                <Line type="monotone" dataKey="value" stroke="#2747d8" strokeWidth={2.4} dot={{ r: 3, fill: "#ea5420", strokeWidth: 0 }} />
+                <Line type="monotone" dataKey="value" stroke="var(--iron)" strokeWidth={2.4} dot={{ r: 3, fill: "var(--iron)", strokeWidth: 0 }} />
               </LineChart>
             ) : (
               <BarChart data={b.data} margin={{ left: -12, right: 8, top: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--kora-line)" vertical={false} />
-                <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#8c8478" }} axisLine={false} tickLine={false} interval={0} />
-                <YAxis tick={{ fontSize: 11, fill: "#8c8478" }} axisLine={false} tickLine={false} tickFormatter={(v) => (money ? `${Math.round(v / 1000)}k` : v)} />
+                <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--moss)" }} axisLine={false} tickLine={false} interval={0} />
+                <YAxis tick={{ fontSize: 11, fill: "var(--moss)" }} axisLine={false} tickLine={false} tickFormatter={(v) => (money ? `${Math.round(v / 1000)}k` : v)} />
                 <Tooltip cursor={{ fill: "rgba(39,71,216,0.06)" }} formatter={(v: any) => fmt(Number(v))} contentStyle={{ borderRadius: 10, border: "1px solid var(--kora-line)", fontSize: 12 }} />
                 <Bar dataKey="value" radius={[6, 6, 0, 0]}>{b.data.map((_: any, i: number) => <Cell key={i} fill={PALETTE[i % PALETTE.length]} />)}</Bar>
               </BarChart>
@@ -251,9 +251,9 @@ function Picker({ entries, value, onChange, label, dot, small, anyLabel, align =
   return (
     <div ref={ref} className="relative min-w-0">
       <button type="button" onClick={() => { setOpen((o) => !o); setQ(""); }} className={`agent-select ${small ? "agent-select--sm" : ""} ${small && value ? "agent-select--set" : ""}`} aria-haspopup="listbox" aria-expanded={open} aria-label={label} title={text(value)}>
-        {dot && value && <i style={{ background: dot(value) || "#8c8478" }} aria-hidden />}
+        {dot && value && <i style={{ background: dot(value) || "transparent" }} aria-hidden />}
         <span className={`truncate ${small ? "max-w-[7.5rem]" : "max-w-[9.5rem]"}`}>{text(value)}</span>
-        <ChevronRight className={`w-3.5 h-3.5 shrink-0 transition-transform ${open ? "-rotate-90" : "rotate-90"}`} aria-hidden />
+        <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${open ? "-rotate-90" : "rotate-90"}`} aria-hidden />
       </button>
       {open && (
         <div className={`agent-picker ${align === "left" ? "agent-picker--left" : ""}`} role="listbox" aria-label={label}>
@@ -263,7 +263,7 @@ function Picker({ entries, value, onChange, label, dot, small, anyLabel, align =
               <button key={v || "__any"} type="button" role="option" aria-selected={v === value} title={text(v)}
                 onClick={() => { onChange(v); setOpen(false); }}
                 className={`agent-picker__item ${v === value ? "agent-picker__item--on" : ""}`}>
-                {dot && <i style={{ background: v ? dot(v) || "#8c8478" : "transparent", border: v ? 0 : "1px solid var(--color-gray-300)" }} aria-hidden />}
+                {dot && <i style={{ background: v ? dot(v) || "transparent" : "transparent", border: v ? 0 : "1px solid var(--color-gray-300)" }} aria-hidden />}
                 <span className="truncate flex-1 text-left">{text(v)}</span>
                 {n != null && <b>{n}</b>}
               </button>
@@ -279,9 +279,7 @@ function Picker({ entries, value, onChange, label, dot, small, anyLabel, align =
 
 function StatusPill({ s }: { s: string }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-gray-200 bg-white/60">
-      <i className="w-1.5 h-1.5 rounded-full" style={{ background: STATUS_DOT[s] || "#8c8478" }} />{s}
-    </span>
+    <span className={`gh-status ${STATUS_DOT[s] ? "gh-status--you" : ""}`}>{s}</span>
   );
 }
 
@@ -293,7 +291,7 @@ function QuotesBlock({ b, onOpen }: { b: any; onOpen: (qn: string) => void }) {
         {b.quotes.map((q: any) => (
           <button key={q.qn} onClick={() => onOpen(q.qn)} className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-gray-50 transition-colors group">
             <span className="font-mono text-xs text-gray-500 w-28 shrink-0">{q.qn}</span>
-            <span className="flex-1 min-w-0 truncate text-sm font-medium">{q.client || "—"}</span>
+            <span className="flex-1 min-w-0 truncate text-sm">{q.client || "—"}</span>
             {q.temperature && <span className={`agent-temp agent-temp--${q.temperature}`}>{q.temperature}</span>}
             <StatusPill s={q.status} />
             <span className="text-sm font-semibold w-24 text-right tabular-nums">{q.value ? inr(q.value) : "—"}</span>
@@ -313,9 +311,9 @@ function EmailsBlock({ b, onOpen }: { b: any; onOpen: () => void }) {
         {b.emails.map((e: any) => (
           <button key={e.id} onClick={onOpen} className="w-full text-left px-4 py-2.5 hover:bg-gray-50 transition-colors">
             <div className="flex items-center gap-2">
-              {e.unread && <i className="w-1.5 h-1.5 rounded-full bg-[var(--sindoor)]" />}
-              <span className="text-sm font-medium truncate flex-1">{e.from}</span>
-              <span className="text-[11px] text-gray-400">{ago(e.at)}</span>
+              {e.unread && <i className="w-1.5 h-1.5 rounded-full bg-[var(--palm)]" />}
+              <span className="text-sm truncate flex-1">{e.from}</span>
+              <span className="text-xs text-gray-400">{ago(e.at)}</span>
             </div>
             <div className="text-xs text-gray-700 truncate">{e.subject}</div>
             <div className="text-xs text-gray-400 truncate">{e.snippet}</div>
@@ -366,7 +364,7 @@ function ExportBlock({ b }: { b: any }) {
   return (
     <div className="agent-block" data-export={b.filename}>
       <div className="flex flex-wrap items-center gap-3">
-        <FileSpreadsheet className="w-5 h-5 text-[#0e6b57]" />
+        <FileSpreadsheet className="w-5 h-5 text-gray-900" />
         <div className="min-w-0">
           <div className="font-semibold text-sm truncate">{b.filename}</div>
           <div className="agent-label">{b.format} · {rows.length} row{rows.length === 1 ? "" : "s"} · {b.columns.length} columns</div>
@@ -381,7 +379,7 @@ function ExportBlock({ b }: { b: any }) {
             <thead><tr>{b.columns.map((c: string) => <th key={c} className="text-left px-2 py-1 agent-label font-normal">{c}</th>)}</tr></thead>
             <tbody>{rows.slice(0, 3).map((r, i) => <tr key={i} className="border-t border-gray-100">{b.columns.map((c: string) => <td key={c} className="px-2 py-1 whitespace-nowrap">{String(r[c] ?? "")}</td>)}</tr>)}</tbody>
           </table>
-          {rows.length > 3 && <p className="text-[11px] text-gray-500 mt-1">…and {rows.length - 3} more in the file.</p>}
+          {rows.length > 3 && <p className="text-xs text-gray-500 mt-1">…and {rows.length - 3} more in the file.</p>}
         </div>
       )}
     </div>
@@ -400,7 +398,7 @@ function ActionCard({ a, onConfirm, onDismiss }: { a: Action; onConfirm: () => v
       <dl className="grid grid-cols-[88px_1fr] gap-x-3 gap-y-1 text-sm">
         {a.details.map(([k, v], i) => (<React.Fragment key={i}><dt className="agent-label pt-0.5">{k}</dt><dd className="break-words">{String(v)}</dd></React.Fragment>))}
       </dl>
-      {a.preview && <pre className="mt-3 p-3 rounded-lg bg-gray-50 border border-gray-200 text-[13px] whitespace-pre-wrap font-sans leading-relaxed max-h-64 overflow-auto">{a.preview}</pre>}
+      {a.preview && <pre className="mt-3 p-3 rounded-lg bg-gray-50 border border-gray-200 text-sm whitespace-pre-wrap font-sans leading-relaxed max-h-64 overflow-auto">{a.preview}</pre>}
       {(st === "pending" || st === "running") && (
         <div className="flex gap-2 mt-3">
           <button onClick={onConfirm} disabled={st === "running"} className="agent-btn agent-btn--primary">
@@ -410,7 +408,7 @@ function ActionCard({ a, onConfirm, onDismiss }: { a: Action; onConfirm: () => v
           <button onClick={onDismiss} disabled={st === "running"} className="agent-btn"><X className="w-3.5 h-3.5" />Dismiss</button>
         </div>
       )}
-      {a.result && <p className={`mt-3 text-sm font-medium ${st === "failed" ? "text-[var(--danger,#a3192b)]" : "text-[var(--success,#0e6b57)]"}`}>{a.result}</p>}
+      {a.result && <p className={`mt-3 text-sm ${st === "failed" ? "text-[var(--berry)]" : "text-gray-900"}`}>{a.result}</p>}
       {a.secret && <SecretRow value={a.secret} />}
     </div>
   );
@@ -481,7 +479,7 @@ function WorkLog({ steps, live, started }: { steps: Step[]; live: boolean; start
     <div className={`agent-log ${live ? "agent-log--live" : ""}`}>
       {!live && (
         <button type="button" className="agent-log__sum" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-          <ChevronRight className={`w-3.5 h-3.5 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
+          <ChevronRight className={`w-3.5 h-3.5 ${open ? "rotate-90" : ""}`} aria-hidden />
           Worked through {tools.length} step{tools.length === 1 ? "" : "s"}{total ? ` in ${fmtMs(total)}` : ""}{failed ? ` · ${failed} failed` : ""}
         </button>
       )}
@@ -845,6 +843,13 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
   }, [initialPrompt, busy, send, onInitialPromptUsed]);
 
   const hasChat = msgs.length > 0;
+  // what waits on the person, in the order they would deal with it
+  const needs = !ov ? [] : [
+    { n: ov.inbox.waiting, text: "Clients waiting on a reply", ask: "Which clients are waiting on a reply from us? Draft the replies for me to confirm." },
+    { n: ov.inbox.unread, text: "Unread emails", ask: "Summarize my unread emails and tell me which ones need a reply first." },
+    { n: ov.followups.hot, text: "Hot follow-ups", ask: "Show my hot follow-ups and what each client needs." },
+    { n: ov.followups.cold, text: "Quotes going cold", ask: "List my cold quotes and draft a short follow-up for the most valuable one." },
+  ].filter((x) => x.n > 0);
   const statusEntries = useMemo(() => Object.entries(ov?.stats.byStatus || {}).sort((a, b) => b[1] - a[1]), [ov]);
   const share = ov && ov.stats.total ? Math.round((ov.stats.mine / ov.stats.total) * 100) : 0;
   const name = ov?.user.name || userEmail.split("@")[0];
@@ -890,8 +895,17 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
   };
 
   return (
+    <>
+      {/* ---- toolbar ---- */}
+      <div className="gh-bar">
+        <span className="gh-bar__gap" />
+        {docsLink}
+        {hasChat && (
+          <button onClick={() => { abortRef.current?.abort(); setMsgs([]); localStorage.removeItem(storeKey); inputRef.current?.focus(); }} className="gh-btn second" title="Start a new conversation">New chat</button>
+        )}
+        <button onClick={onNewQuote} className="gh-btn">Create quote</button>
+      </div>
     <div className="agent-home relative flex flex-col" {...dropHandlers}>
-      <div className="agent-aurora" aria-hidden />
       {dragging && (
         <div className="agent-dropzone" aria-hidden>
           <div className="agent-dropzone__card">
@@ -902,11 +916,28 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
         </div>
       )}
 
-      {/* ---- header ---- */}
-      <div className="relative flex items-center justify-end gap-3 mb-2 min-h-[20px]">{docsLink}</div>
+      {/* ---- what needs the person ---- */}
+      {!hasChat && (
+        <section className="pt-[30px]">
+          <div className="gh-greet"><h2 className="agent-hello">{greeting()}, {name}.</h2>{ov && <> <p>{needs.length ? `${needs.length === 1 ? "One thing needs" : `${["Two", "Three", "Four"][needs.length - 2]} things need`} you` : "Nothing needs you"}</p></>}</div>
+          {ov && (
+            <div className="mt-6" aria-label="Briefing">
+              {needs.length > 0 && (
+                <div className="gh-needs">
+                  {needs.map((x) => <button key={x.text} onClick={() => send(x.ask)}><i className="gh-dot" /><span>{x.text}</span><span className="gh-num">{x.n}</span></button>)}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-2 mt-5">
+                <button onClick={() => send("Give me a briefing: what changed in the last 7 days across quotes, emails and follow-ups?")} className="gh-btn second">Brief me</button>
+                {isManager && <button onClick={() => send("I want to develop a new product. Find the next product number, then ask me what you need to set it up.")} className="gh-btn second">New product</button>}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* ---- stats ---- */}
-      <section className="agent-stats relative" aria-label="Pipeline statistics">
+      <section className="agent-stats relative mt-10" aria-label="Pipeline statistics">
         <div className="agent-stat">
           <span className="agent-label">Total quotes</span>
           <div className="flex items-end justify-between gap-2">
@@ -935,7 +966,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
                   <span className="text-xs text-gray-500">
                     {statusEntries.length === 0 ? "No quotes yet" : pickedStatus ? `${pickedShare}% of quotes · ${inr(ov.stats.valueByStatus?.[pickedStatus] || 0)}` : `${statusEntries.length} statuses · ${inr(ov.stats.totalValue)}`}
                   </span>
-                  {logMods.length === 0 && <button onClick={() => onNavigate("settings:blueprint")} className="text-[11px] font-semibold text-[var(--neelam)] hover:underline text-left">Add Status, Action or Remark logs →</button>}
+                  {logMods.length === 0 && <button onClick={() => onNavigate("settings:blueprint")} className="text-xs font-semibold text-[var(--neelam)] hover:underline text-left">Add Status, Action or Remark logs →</button>}
                 </>
               ) : (
                 <>
@@ -957,67 +988,47 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
         <div className="agent-stat">
           <span className="agent-label">My contribution</span>
           <span className="agent-num">{ov ? ov.stats.mine : "–"}</span>
-          <div className="h-1 rounded-full bg-gray-200 overflow-hidden"><div className="h-full rounded-full bg-[var(--neelam)] transition-all duration-700" style={{ width: `${share}%` }} /></div>
+          <div className="h-1 rounded-full bg-gray-200 overflow-hidden"><div className="h-full rounded-full bg-[var(--iron)] transition-all duration-700" style={{ width: `${share}%` }} /></div>
           <span className="text-xs text-gray-500">{ov ? `${inr(ov.stats.myValue)} · ${share}% of all quotes` : " "}</span>
         </div>
         <div className="agent-stat">
           <span className="agent-label">Pulse</span>
           <div className="flex items-baseline gap-4">
-            <button onClick={() => onNavigate("inbox")} className="text-left"><span className="agent-num !text-2xl">{ov?.inbox.unread ?? "–"}</span><span className="block text-[11px] text-gray-500">unread</span></button>
-            <button onClick={() => send("Which clients are waiting on a reply?")} className="text-left"><span className="agent-num !text-2xl text-[var(--sindoor)]">{ov?.inbox.waiting ?? "–"}</span><span className="block text-[11px] text-gray-500">waiting</span></button>
+            <button onClick={() => onNavigate("inbox")} className="text-left"><span className="agent-num !text-2xl">{ov?.inbox.unread ?? "–"}</span><span className="block text-xs text-gray-500">unread</span></button>
+            <button onClick={() => send("Which clients are waiting on a reply?")} className="text-left"><span className="agent-num !text-2xl">{ov?.inbox.waiting ?? "–"}</span><span className="block text-xs text-gray-500">waiting</span></button>
           </div>
           {ov && (
             <div className="flex h-1 rounded-full overflow-hidden bg-gray-200" title={`Hot ${ov.followups.hot} · Warm ${ov.followups.warm} · Cold ${ov.followups.cold}`}>
-              {(["hot", "warm", "cold"] as const).map((k, i) => ov.followups[k] > 0 && <div key={k} style={{ flex: ov.followups[k], background: ["#ea5420", "#e5a03a", "#2747d8"][i] }} />)}
+              {(["hot", "warm", "cold"] as const).map((k, i) => ov.followups[k] > 0 && <div key={k} style={{ flex: ov.followups[k], background: ["var(--iron)", "var(--bar-strong)", "var(--bar)"][i] }} />)}
             </div>
           )}
         </div>
       </section>
-      {ovError && <p className="text-xs text-[var(--danger,#a3192b)] mt-2">Could not load stats: {ovError}</p>}
+      {ovError && <p className="text-xs text-[var(--berry)] mt-2">Could not load stats: {ovError}</p>}
 
       {/* ---- latest quotes, then create ---- */}
-      <section className="relative mt-5" aria-label="Latest quotes">
+      <section className="relative mt-10" aria-label="Latest quotes">
         <div className="flex items-center mb-2">
-          <span className="agent-label">Latest quotes</span>
-          <button onClick={() => onNavigate("pipeline")} className="ml-auto text-xs font-semibold text-[var(--neelam)] hover:underline">View all →</button>
+          <h3 className="font-bold">Latest quotes</h3>
+          <button onClick={() => onNavigate("pipeline")} className="gh-link ml-auto">View all</button>
         </div>
         <div className="agent-latest">
           {(ov?.latest || []).map((q) => (
             <button key={q.qn} onClick={() => onOpenQuote(q.qn)} className="agent-quote group">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] text-gray-500 truncate min-w-0">{q.qn}</span>
-                <StatusPill s={q.status} />
-              </div>
-              <div className="mt-1.5 text-[15px] font-semibold truncate">{q.client || "Untitled client"}</div>
-              <div className="flex items-end justify-between mt-2 gap-2">
-                <span className="text-lg font-semibold tabular-nums">{q.value ? inr(q.value) : "—"}</span>
-                <span className="text-[11px] text-gray-400 whitespace-nowrap">{q.items} item{q.items === 1 ? "" : "s"} · {ago(q.date)}</span>
-              </div>
+              <span className="font-mono gh-num truncate">{q.qn}</span>
+              <span className="truncate">{q.client || "Untitled client"} <span className="text-gray-500">{ago(q.date)}</span></span>
+              <StatusPill s={q.status} />
+              <span className="gh-num text-right">{q.value ? inr(q.value) : "—"}</span>
             </button>
           ))}
           {ov && ov.latest.length === 0 && <p className="text-sm text-gray-400 p-4">No quotes yet. Create your first one below.</p>}
         </div>
-        <button onClick={onNewQuote} className="agent-create mt-3"><Plus className="w-4 h-4" />Create quote</button>
       </section>
 
       {/* ---- the conversation: the page itself ---- */}
       <section className="relative flex flex-col mt-2" aria-label="Bloomgard AI">
         {!hasChat ? (
-          <div className="flex flex-col items-center text-center pt-10 pb-6 agent-rise">
-            <h2 className="agent-hello">{greeting()}, {name}.</h2>
-            <p className="text-sm text-gray-500 mt-2">Ask anything about your quotes, email and catalogue, or tell me what to do.</p>
-            {ov && (
-              <div className="flex flex-wrap justify-center gap-2 mt-5" aria-label="Briefing">
-                {ov.inbox.unread > 0 && <button onClick={() => send("Summarize my unread emails and tell me which ones need a reply first.")} className="agent-brief"><Mail className="w-3.5 h-3.5" /><b>{ov.inbox.unread}</b> unread email{ov.inbox.unread === 1 ? "" : "s"}</button>}
-                {ov.inbox.waiting > 0 && <button onClick={() => send("Which clients are waiting on a reply from us? Draft the replies for me to confirm.")} className="agent-brief"><CornerUpLeft className="w-3.5 h-3.5" /><b>{ov.inbox.waiting}</b> waiting on you</button>}
-                {ov.followups.hot > 0 && <button onClick={() => send("Show my hot follow-ups and what each client needs.")} className="agent-brief"><Bell className="w-3.5 h-3.5" /><b>{ov.followups.hot}</b> hot</button>}
-                {ov.followups.cold > 0 && <button onClick={() => send("List my cold quotes and draft a short follow-up for the most valuable one.")} className="agent-brief"><Bell className="w-3.5 h-3.5" /><b>{ov.followups.cold}</b> going cold</button>}
-                {isManager && <button onClick={() => send("I want to develop a new product. Find the next product number, then ask me what you need to set it up.")} className="agent-brief"><Package className="w-3.5 h-3.5" />New product</button>}
-                <button onClick={() => send("Give me a briefing: what changed in the last 7 days across quotes, emails and follow-ups?")} className="agent-brief"><Sparkles className="w-3.5 h-3.5" />Brief me</button>
-              </div>
-            )}
-            <div className="w-full max-w-2xl mt-6 text-left"><AiQuestions compact /></div>
-          </div>
+          <div className="w-full mt-6"><AiQuestions compact /></div>
         ) : (
           <div className="flex-1 pt-5 pb-4 space-y-6" aria-live="polite">
             {msgs.map((m) => m.role === "user" ? (
@@ -1028,7 +1039,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
             ) : (
               <div key={m.id} className="flex gap-3 agent-rise group/msg">
                 <div className="agent-orb agent-orb--sm shrink-0 mt-1" aria-hidden />
-                <div className="min-w-0 flex-1 text-[15px]">
+                <div className="min-w-0 flex-1 text-sm">
                   {m.plan && <PlanCard plan={m.plan} live={!!m.live} />}
                   <WorkLog steps={m.steps || []} live={!!m.live} started={m.started} />
                   {m.live && !m.text && !m.error && !m.ask && (m.steps || []).every((st) => st.status !== "running") && <span className="agent-dots" aria-label="thinking"><i /><i /><i /></span>}
@@ -1054,7 +1065,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
                       onAnswer={(answer) => { setMsgs((all) => all.map((x) => (x.id === m.id && x.ask ? { ...x, ask: { ...x.ask, answer } } : x))); send(answer); }}
                     />
                   )}
-                  {m.error && <p className="text-sm text-[var(--danger,#a3192b)] mt-2">⚠ {m.error}</p>}
+                  {m.error && <p className="text-sm text-[var(--berry)] mt-2">⚠ {m.error}</p>}
                   {m.text && !m.live && (
                     <button
                       onClick={() => { navigator.clipboard?.writeText(m.text).catch(() => {}); setCopied(m.id); setTimeout(() => setCopied(""), 1400); }}
@@ -1086,11 +1097,6 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
                 return <button key={c.label} onClick={() => (c.nav ? onNavigate(c.nav) : send(c.prompt))} disabled={busy} className={`agent-chip ${c.nav ? "agent-chip--todo" : ""}`}><Icon className="w-3.5 h-3.5" />{c.label}</button>;
               })}
             </div>}
-            {hasChat && (
-              <button onClick={() => { abortRef.current?.abort(); setMsgs([]); localStorage.removeItem(storeKey); inputRef.current?.focus(); }} className="agent-btn ml-auto shrink-0" title="Start a new conversation">
-                <RotateCcw className="w-3.5 h-3.5" />New chat
-              </button>
-            )}
           </div>
           <form className="relative" onSubmit={(e) => { e.preventDefault(); send(input); }}>
             {showList && (
@@ -1185,5 +1191,6 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
         }} />
       )}
     </div>
+    </>
   );
 }

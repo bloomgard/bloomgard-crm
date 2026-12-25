@@ -22,10 +22,6 @@ const api = async (path: string, init: RequestInit = {}) => {
   return out;
 };
 
-const SEV: Record<string, string> = {
-  info: "bg-gray-100 text-gray-700", low: "bg-sky-50 text-sky-800", medium: "bg-amber-50 text-amber-800",
-  high: "bg-red-50 text-red-800", critical: "bg-red-600 text-white",
-};
 
 const LABELS: Record<string, string> = {
   "auth.login.succeeded": "Signed in", "auth.login.failed": "Wrong password", "auth.login.blocked": "Sign-in held back",
@@ -71,41 +67,41 @@ export default function SecurityView({ isManager, isAdmin, myId }: { isManager: 
 
   return (
     <div className="grid gap-5 max-w-4xl" data-testid="security-view">
-      {err && <div className="border border-red-200 bg-red-50 text-red-800 rounded-xl px-4 py-3 text-sm" role="alert">{err}</div>}
-      {msg && <div className="border border-emerald-200 bg-emerald-50 text-emerald-800 rounded-xl px-4 py-3 text-sm" role="status">{msg}</div>}
+      {err && <div className="border border-red-200 bg-red-50 text-red-800 rounded-lg px-4 py-3 text-sm" role="alert">{err}</div>}
+      {msg && <div className="border border-emerald-200 bg-emerald-50 text-emerald-800 rounded-lg px-4 py-3 text-sm" role="status">{msg}</div>}
 
-      <section className="border border-gray-200 rounded-2xl p-6 bg-white">
-        <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2"><KeyRound className="w-4 h-4" aria-hidden /> Two-step sign-in</h3>
+      <section className="ed-card">
+        <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2">Two-step sign-in</h3>
         <p className="text-sm text-gray-600 mt-1">After your password, a six-digit code from an authenticator app on your phone. Someone who learns your password still cannot get in.</p>
         {!state ? <p className="text-sm text-gray-500 mt-3">Loading…</p> : verified.length ? (
           <div className="mt-4 grid gap-2">
             <p className="text-sm text-emerald-800 flex items-center gap-2"><ShieldCheck className="w-4 h-4" aria-hidden /> On for your account{state.mfa.required ? ", and required by your workspace" : ""}.</p>
             {!state.mfa.required && verified.map((f) => (
               <button key={f.id} type="button" onClick={() => run(() => api("/api/auth/mfa", { method: "POST", body: JSON.stringify({ action: "remove", factor_id: f.id }) }), "Two-step sign-in is off.")}
-                className="bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-xl text-xs font-semibold w-fit">Turn off</button>
+                className="gh-btn second w-fit">Turn off</button>
             ))}
           </div>
         ) : enrolling ? (
           <div className="mt-4"><EnrolStep compact onDone={() => { setEnrolling(false); setMsg("Two-step sign-in is on. You'll be asked for a code when you next sign in."); load(); }} /></div>
         ) : (
-          <button type="button" onClick={() => setEnrolling(true)} className="mt-4 bg-gray-900 text-white px-4 py-2 rounded-xl text-xs font-semibold">Set up two-step sign-in</button>
+          <button type="button" onClick={() => setEnrolling(true)} className="gh-btn mt-4">Set up two-step sign-in</button>
         )}
       </section>
 
-      <section className="border border-gray-200 rounded-2xl p-6 bg-white">
-        <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2"><LogOut className="w-4 h-4" aria-hidden /> Other devices</h3>
+      <section className="ed-card">
+        <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2">Other devices</h3>
         <p className="text-sm text-gray-600 mt-1">Signed in on a computer you no longer use, or think someone else is? This ends every other session at once. This device stays signed in.</p>
         <button type="button" onClick={() => run(() => api("/api/auth/sessions", { method: "POST", body: JSON.stringify({ scope: "others" }) }), "Every other device is signed out.")}
-          className="mt-4 bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-xl text-xs font-semibold">Sign out all other devices</button>
+          className="gh-btn second mt-4">Sign out all other devices</button>
       </section>
 
       {isAdmin && state && (
-        <section className="border border-gray-200 rounded-2xl p-6 bg-white">
-          <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2"><ShieldAlert className="w-4 h-4" aria-hidden /> Workspace rules</h3>
+        <section className="ed-card">
+          <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2">Workspace rules</h3>
           <label className="grid gap-1 mt-3 text-sm max-w-md">
             <span className="text-gray-700">Who must use two-step sign-in</span>
             <select value={state.policy} onChange={(e) => run(() => api("/api/security/settings", { method: "PATCH", body: JSON.stringify({ require_mfa: e.target.value }) }), "Saved.")}
-              className="border border-gray-200 rounded-xl px-3 py-2 bg-white" data-testid="mfa-policy">
+              className="gh-input" data-testid="mfa-policy">
               <option value="none">Nobody (each person chooses)</option>
               <option value="managers">Managers and admins</option>
               <option value="everyone">Everyone</option>
@@ -118,7 +114,7 @@ export default function SecurityView({ isManager, isAdmin, myId }: { isManager: 
               <div className="flex flex-wrap gap-2 mt-2">
                 {team.map((m) => (
                   <button key={m.id} type="button" onClick={() => { if (confirm(`Reset two-step sign-in for ${m.email}? They will be signed out everywhere.`)) run(() => api("/api/auth/mfa", { method: "POST", body: JSON.stringify({ action: "reset_member", user_id: m.id }) }), `Reset for ${m.email}.`); }}
-                    className="bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 px-3 py-1.5 rounded-lg text-xs">{m.full_name || m.email}</button>
+                    className="gh-btn second">{m.full_name || m.email}</button>
                 ))}
               </div>
             </div>
@@ -127,8 +123,8 @@ export default function SecurityView({ isManager, isAdmin, myId }: { isManager: 
       )}
 
       {isManager && (
-        <section className="border border-gray-200 rounded-2xl p-6 bg-white">
-          <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2"><ScrollText className="w-4 h-4" aria-hidden /> Security log</h3>
+        <section className="ed-card">
+          <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2">Security log</h3>
           <p className="text-sm text-gray-600 mt-1">Sign-ins, wrong passwords, refused requests, team and permission changes, exports and alerts. Each entry is signed by the server, so a changed or deleted entry shows up here.</p>
           {integrity && (
             <p className={`text-xs mt-3 ${integrity.ok ? "text-emerald-800" : "text-red-700 font-semibold"}`} data-testid="audit-integrity">
@@ -138,20 +134,20 @@ export default function SecurityView({ isManager, isAdmin, myId }: { isManager: 
           )}
           {!events ? <p className="text-sm text-gray-500 mt-3">Loading…</p> : !events.length ? <p className="text-sm text-gray-500 mt-3">Nothing yet.</p> : (
             <div className="mt-3 overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead><tr className="text-left text-gray-500"><th className="py-2 pr-3">When</th><th className="pr-3">What</th><th className="pr-3">Who</th><th className="pr-3">Address</th><th className="pr-3">Result</th></tr></thead>
+              <table className="gh-table gh-log">
+                <thead><tr className="text-left text-gray-500"><th>When</th><th>What</th><th>Who</th><th>Address</th><th>Result</th></tr></thead>
                 <tbody>
                   {events.map((e) => (
                     <tr key={e.id} className="border-t border-gray-100 align-top">
-                      <td className="py-2 pr-3 whitespace-nowrap text-gray-600">{new Date(e.at).toLocaleString()}</td>
-                      <td className="pr-3">
-                        <span className={`inline-block rounded px-1.5 py-0.5 mr-1.5 ${SEV[e.severity] || SEV.info}`}>{e.severity}</span>
+                      <td className="gh-num text-gray-600">{new Date(e.at).toLocaleString()}</td>
+                      <td>
+                        <span className={`mr-2 ${e.severity === "high" || e.severity === "critical" ? "text-red-700" : "text-gray-500"}`}>{e.severity}</span>
                         {LABELS[e.action] || e.action}{e.target?.label ? `: ${e.target.label}` : ""}
                         {!e.verified && <span className="ml-1.5 text-red-700 font-semibold">(changed)</span>}
                       </td>
-                      <td className="pr-3 text-gray-700">{e.actor?.email || "—"}{e.actor?.role ? ` (${e.actor.role})` : ""}</td>
-                      <td className="pr-3 text-gray-600">{e.ip}</td>
-                      <td className="pr-3 text-gray-600">{e.outcome}</td>
+                      <td>{e.actor?.email || "—"}{e.actor?.role ? ` (${e.actor.role})` : ""}</td>
+                      <td className="text-gray-600">{e.ip}</td>
+                      <td className="text-gray-600">{e.outcome}</td>
                     </tr>
                   ))}
                 </tbody>

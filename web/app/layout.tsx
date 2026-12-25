@@ -1,13 +1,6 @@
 import "./globals.css"; // <--- THIS LINE IS MANDATORY
 import type { Metadata } from "next";
 import { SITE_URL, SITE_NAME, SITE_TITLE, SITE_DESCRIPTION, FAQS } from "@/lib/site";
-import { Instrument_Serif, Geist, Geist_Mono } from "next/font/google";
-
-// Jaali design-system typography, exposed as CSS variables for the whole app.
-const display = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--font-display" });
-const sans = Geist({ subsets: ["latin"], variable: "--font-sans" });
-const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
-
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: { default: SITE_TITLE, template: `%s | ${SITE_NAME}` },
@@ -38,8 +31,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${display.variable} ${sans.variable} ${mono.variable}`}>
-      <body className="antialiased bg-white text-black">
+    <html lang="en">
+      <body className="antialiased">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
         {children}
       </body>

@@ -139,9 +139,9 @@ export default function LeadsView({ isManager, userEmail, focusLeadId, onOpenQuo
         </form>
       )}
 
-      <div className={s.tabs} role="tablist" aria-label="Lead status">
+      <div className="qv-tabs" role="tablist" aria-label="Lead status">
         {TABS.map(([k, label]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} className={`${s.tab} ${tab === k ? s.tabOn : ""}`} onClick={() => setTab(k)}>
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={`qv-tab ${tab === k ? "qv-tab--on" : ""}`} onClick={() => setTab(k)}>
             {label} <b>{counts[k] ?? 0}</b>
           </button>
         ))}

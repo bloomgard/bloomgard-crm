@@ -508,3 +508,45 @@
 .agentPower h3 { font-size: 16px; font-weight: 600; color: var(--ink); }
 .agentPower p { font-size: 14px; line-height: 1.55; color: var(--ink-soft); }
 .agentPower span { font-size: 12px; color: var(--accent-text); line-height: 1.45; }
+
+/* ------------------------------------------------------------------
+   Glasshouse. The page keeps its structure; this layer gives it the same white, ink, bars and single
+   green light as the app and the sign-in screen.
+   ------------------------------------------------------------------ */
+.root { --canvas: #ffffff; --surface: #ffffff; --surface-raised: #ffffff; --surface-ink: #111111; --line: #e0e0e0; --line-strong: #858585; --ink: #111111; --ink-soft: #5e5e5e; --ink-mute: #5e5e5e; --ink-inverse: #111111; --primary: #111111; --on-primary: #ffffff; --accent: #111111; --accent-text: #5e5e5e; --on-accent: #ffffff; --accent-soft: #e9e9e9; --brand-blue: #111111; --brand-blue-soft: #f6f6f6; --focus: #127a50; --success: #127a50; --success-soft: #f6f6f6; --warning: #5e5e5e; --danger: #b3261e; --info: #5e5e5e; --dew: #f6f6f6; --mist: #e9e9e9; --palm: #127a50; --kora-light: var(--ink); --radius-md: 0px; --radius-lg: 0px; --radius-xl: 0px; font-family: var(--font-sans); font-size: 13px; line-height: 20px; }
+@media (prefers-color-scheme: dark) { .root:not([data-theme="light"]) { --canvas: #1a1a1a; --surface: #1a1a1a; --surface-raised: #1a1a1a; --surface-ink: #f2f2f2; --line: #303030; --line-strong: #7a7a7a; --ink: #f2f2f2; --ink-soft: #a6a6a6; --ink-mute: #a6a6a6; --ink-inverse: #f2f2f2; --primary: #f2f2f2; --on-primary: #111111; --accent: #f2f2f2; --accent-text: #a6a6a6; --on-accent: #111111; --accent-soft: #e9e9e9; --brand-blue: #111111; --brand-blue-soft: #f6f6f6; --focus: #4dbb88; --success: #4dbb88; --success-soft: #f6f6f6; --warning: #5e5e5e; --danger: #b3261e; --info: #5e5e5e; --dew: #121212; --mist: #303030; --palm: #4dbb88; } }
+.root[data-theme="dark"] { --canvas: #1a1a1a; --surface: #1a1a1a; --surface-raised: #1a1a1a; --surface-ink: #f2f2f2; --line: #303030; --line-strong: #7a7a7a; --ink: #f2f2f2; --ink-soft: #a6a6a6; --ink-mute: #a6a6a6; --ink-inverse: #f2f2f2; --primary: #f2f2f2; --on-primary: #111111; --accent: #f2f2f2; --accent-text: #a6a6a6; --on-accent: #111111; --accent-soft: #e9e9e9; --brand-blue: #111111; --brand-blue-soft: #f6f6f6; --focus: #4dbb88; --success: #4dbb88; --success-soft: #f6f6f6; --warning: #5e5e5e; --danger: #b3261e; --info: #5e5e5e; --dew: #121212; --mist: #303030; --palm: #4dbb88; }
+.eyebrow, .heroNote, .footColTitle, .agentCardHead span, .badge, .stepNum, .tabCount, .agentSteps span { font-family: inherit; font-size: 12px; line-height: 16px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink-soft); }
+.display, .planName, .dialogTitle { font-family: inherit; font-weight: 700; }
+.display em, .band .display em { font-style: normal; font-weight: 400; color: var(--ink-soft); }
+.h1 { font-size: clamp(40px, 6.4vw, 88px); line-height: 1; letter-spacing: -0.05em; }
+.h2 { font-size: clamp(32px, 3.6vw, 40px); line-height: 1.1; letter-spacing: -0.04em; }
+.h3, .planName, .dialogTitle { font-size: 24px; line-height: 30px; letter-spacing: -0.032em; }
+.lede { font-size: 17px; line-height: 26px; }
+.sectionIntro { font-size: 13px; line-height: 20px; max-width: 60ch; }
+.pillarTitle, .stepTitle, .bandColTitle, .featHead, .faq summary, .agentPower h3 { font-size: 13px; line-height: 20px; font-weight: 700; letter-spacing: 0; }
+.pillarText, .stepText, .bandColText, .faqBody, .planBlurb, .planList, .featList, .featSub, .agentPower p, .footTag, .msgText, .draftText { font-size: 13px; line-height: 20px; }
+.pillarIcon { display: none; }
+.btn, .btnLg { height: 26px; padding: 0 11px; border: 0; border-radius: 8px; font-size: 13px; font-weight: 400; }
+.btn svg { width: 14px; height: 14px; } .btnLg svg { display: none; }
+.btnSecondary, .btnOnDark { background: var(--mist); color: var(--ink); }
+.iconBtn { width: 26px; padding: 0; }
+@media (pointer: coarse) { .btn, .btnLg { height: 34px; border-radius: 11px; } .iconBtn { width: 34px; } }
+.navLinks a, .tabs, .tab, .mockBtn, .fuSearch, .agentOk, .agentNo, .agentSteps span { border-radius: 8px; }
+.mockBtn { height: 26px; font-size: 13px; font-weight: 400; } .mockBtnGhost { border: 0; background: var(--mist); }
+.badge { height: auto; padding: 0; background: none; border: 0; } .badge::before { display: none; }
+.badgeWarn::before, .badgeDanger::before { display: block; background: var(--palm); }
+.fuAside .badgeWarn::before { display: none; }
+.tabs { background: var(--mist); border: 0; padding: 2px; } .tab { height: 22px; font-size: 13px; font-weight: 400; color: var(--ink); border-radius: 6px; } .tabOn { background: var(--surface); color: var(--ink); }
+.agentChat { box-shadow: none; } .agentCard { border-radius: 0; border-left: 1px solid var(--line); }
+.agentUser { justify-self: start; padding: 0; background: none; color: var(--ink-soft); font-size: 13px; line-height: 20px; }
+.agentOk { background: var(--primary); color: var(--on-primary); border: 0; font-weight: 400; } .agentNo { background: var(--mist); border: 0; font-weight: 400; }
+.band, .footer { background: var(--dew); color: var(--ink); border-block: 1px solid var(--line); }
+.band::before, .footer::before { display: none; }
+.band .eyebrow, .bandColText, .footTag, .footBase { color: var(--ink-soft); }
+.bandCols, .bandCol, .bandCol + .bandCol, .footBase { border-color: var(--line); }
+.footLinks a, .footLinks button { font-size: 13px; color: var(--ink); } .footLinks a:hover, .footLinks button:hover { color: var(--ink); text-decoration: underline; }
+.planInk { background: var(--dew); color: var(--ink); border-color: var(--line); }
+.planInk :is(p, li, span) { color: inherit; }
+.dialog { border: 0; border-radius: 11px; box-shadow: 0 0 0 1px #0000001a, 0 6px 20px #0000001f; }
+.emailBox { border-radius: 8px; }

@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
+import PageHead from '@/components/PageHead';
 import { supabase } from "@/utils/supabaseClient";
 
 export default function UsersPage() {
@@ -45,15 +46,15 @@ export default function UsersPage() {
 
   if (loading) {
     return (
-      <div className="p-8 flex items-center justify-center min-h-[50vh]">
-        <p className="font-semibold text-xs tracking-widest text-gray-500 uppercase animate-pulse">Loading Team...</p>
+      <div className="jaali p-8 flex items-center justify-center min-h-[50vh]">
+        <p className="text-xs text-gray-500 animate-pulse">Loading Team...</p>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="p-8">
+      <div className="jaali p-8">
         <div className="bg-red-50 text-red-600 p-4 rounded-lg border border-red-100">
           Error: {error}
         </div>
@@ -62,41 +63,34 @@ export default function UsersPage() {
   }
 
   return (
-    <div className="p-8 max-w-6xl mx-auto">
-      <div className="flex justify-between items-center mb-8">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-gray-900">Team Management</h1>
-          <p className="text-gray-500 mt-1 text-sm">View and manage roles for your workspace.</p>
-        </div>
-        <button className="bg-black text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-gray-800 transition-colors active:scale-95">
+    <div className="jaali gh-main min-h-screen">
+      <PageHead title="Team Management" rest="View and manage roles for your workspace">
+        <button className="gh-btn">
           + Invite User
         </button>
-      </div>
+      </PageHead>
 
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <table className="w-full text-left border-collapse">
+      <div className="gh-bleed">
+        <table className="gh-table">
           <thead>
-            <tr className="bg-[#F8F9FA] border-b border-gray-100 text-xs text-gray-500 uppercase tracking-widest">
-              <th className="p-4 font-bold">Email</th>
-              <th className="p-4 font-bold">Role</th>
-              <th className="p-4 font-bold">Joined</th>
+            <tr>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Joined</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-gray-100">
+          <tbody>
             {users.map((user) => (
-              <tr key={user.id} className="hover:bg-gray-50 transition-colors">
-                <td className="p-4 text-gray-900 text-sm font-medium">
+              <tr key={user.id} data-row>
+                <td>
                   {user.email || 'Unknown'}
                 </td>
-                <td className="p-4">
-                  <span className={`px-3 py-1 rounded-md text-[10px] font-black uppercase tracking-widest
-                    ${user.role === 'admin' ? 'bg-black text-white' : 
-                      user.role === 'manager' ? 'bg-gray-200 text-gray-800' : 
-                      'bg-gray-100 text-gray-500'}`}>
+                <td>
+                  <span>
                     {user.role || 'Agent'}
                   </span>
                 </td>
-                <td className="p-4 text-gray-500 text-sm">
+                <td className="text-gray-500">
                   {new Date(user.created_at).toLocaleDateString()}
                 </td>
               </tr>

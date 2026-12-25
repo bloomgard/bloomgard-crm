@@ -48,20 +48,18 @@ export default function SharedQuote({ params }: { params: Promise<{ token: strin
     finally { setBusy(false); }
   };
 
-  if (error && !q) return <main className={s.page}><div className={s.sheet}><p className={s.lost}>{error}</p></div></main>;
-  if (!q) return <main className={s.page}><div className={s.sheet}><p className={s.muted}>Opening the quote…</p></div></main>;
+  if (error && !q) return <main className={s.page}><div className={s.doc}><p className={s.lost}>{error}</p></div></main>;
+  if (!q) return <main className={s.page}><div className={s.doc}><p className={s.muted}>Opening the quote…</p></div></main>;
 
   return (
     <main className={s.page}>
       <article className={s.sheet} aria-label={`Quotation ${q.qn}`}>
+        <div className={s.doc}>
         <header className={s.top}>
           <div>
             {q.logo ? <img src={q.logo} alt={q.company} className={s.logo} /> : <p className={s.company}>{q.company}</p>}
           </div>
-          <div className={s.right}>
-            <h1 className={s.h1}>Quotation</h1>
-            <p className={s.mono}>{q.qn} · {q.date}</p>
-          </div>
+          <div className={s.title}><h1 className={s.h1}>Quotation</h1> <p className={s.ref}>{q.qn} · {q.date}</p></div>
         </header>
 
         <section className={s.to}>
@@ -94,9 +92,14 @@ export default function SharedQuote({ params }: { params: Promise<{ token: strin
           </section>
         ))}
 
+        <p className={s.foot}>Sent with Bloomgard CMA</p>
+        </div>
+
+        <aside className={s.side}>
         <section className={s.answer} aria-live="polite">
+          <h2>Your answer</h2>
           {done ? (
-            <p className={s.thanks}>
+            <p>
               {done.action === "accept" ? <>Thank you, {done.name}. <b>{q.company}</b> has your acceptance and will be in touch about the order.</>
                 : <>Thank you, {done.name}. <b>{q.company}</b> has your request and will send a revised quote.</>}
             </p>
@@ -122,8 +125,8 @@ export default function SharedQuote({ params }: { params: Promise<{ token: strin
             </div>
           )}
         </section>
+        </aside>
       </article>
-      <p className={s.foot}>Sent with Bloomgard CMA</p>
     </main>
   );
 }

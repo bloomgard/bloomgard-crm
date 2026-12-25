@@ -35,7 +35,7 @@ test.describe.serial('Follow-ups screen', () => {
     await expect(rows.first()).toBeVisible();
     await expect(page.getByText(/QN-9999-\d+/).first()).toBeVisible();
     const text = await page.locator('main').innerText();
-    const order = ['HOT', 'WARM', 'COLD'].map((w) => text.indexOf(w));
+    const order = ['Hot', 'Warm', 'Cold'].map((w) => text.indexOf(w));
     expect(order.every((i) => i >= 0), `badges missing in: ${order}`).toBe(true);
     expect(order[0]).toBeLessThan(order[1]);
     expect(order[1]).toBeLessThan(order[2]);

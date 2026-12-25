@@ -11,6 +11,7 @@ import Handlebars from "handlebars";
 import { evaluateFormula } from "@/lib/safeMath";
 import { sanitizeDocumentHtml } from "@/lib/security/sanitizeHtml";
 import BrandLockup from '@/components/BrandLockup';
+import PageHead from '@/components/PageHead';
 import AgentHome from '@/components/AgentHome';
 import FieldConfigurator from '@/components/FieldConfigurator';
 import LogModule from '@/components/LogModule';
@@ -140,7 +141,7 @@ const HELP: Record<string, { text: string; href: string }> = {
   'settings:users': { text: 'Add teammates as Agent, Manager or Admin, change roles and reset passwords. Agents only see their own quotes.', href: 'configuration/settings/#user-access' },
   'settings:blueprint': { text: 'Design the quote form: sections and fields (text, number, dropdown, paragraph, attachment, formula). Save the blueprint to apply it.', href: 'configuration/settings/#field-configurator' },
   'settings:email': { text: 'Set your personal address and your forwarding address, then forward client mail from Gmail or Outlook so it reaches the Inbox.', href: 'email/email-setup/' },
-  'settings:personalization': { text: 'Switch between the light (Kora) and dark (Raat) themes.', href: 'configuration/settings/#personalization' },
+  'settings:personalization': { text: 'Switch between the light (Day) and dark (Night) themes.', href: 'configuration/settings/#personalization' },
   'settings:ai-personality': { text: 'Set tone, English level, how eager the replies sound, and your own instructions. Add routing rules to forward certain mail to a teammate.', href: 'ai/ai-assistant/#ai-settings-managersadmins' },
   'settings:quote-template': { text: 'Set your company name and logo and edit the HTML used for quote PDFs. Use {{field_name}} to insert quote values and {{company_logo}} for your logo.', href: 'configuration/settings/#quote-template' },
   'settings:automations': { text: 'Rules that run by themselves: when something happens to a quote, check conditions, then act. Anything a client would see waits in Permissions for a person.', href: 'platform/automations/' },
@@ -161,9 +162,9 @@ function DocsLink({ view, sub }: { view: string; sub?: string }) {
       target="_blank"
       rel="noopener noreferrer"
       title={h.text}
-      className="inline-flex items-center gap-1 text-xs font-medium text-gray-500 underline underline-offset-2 hover:text-indigo-600 transition-colors"
+      className="gh-btn quiet"
     >
-      Docs <ExternalLink className="w-3 h-3" />
+      Docs
     </a>
   );
 }
@@ -2282,7 +2283,7 @@ Command: ${dashCommand}`;
 
   if (authState === 'unauthed') return (
     <div className="h-screen flex items-center justify-center bg-gray-50">
-      <p className="font-semibold text-[12px] tracking-widest text-gray-500 uppercase animate-pulse">Redirecting...</p>
+      <p className="text-xs text-gray-500 animate-pulse">Redirecting...</p>
     </div>
   );
 
@@ -2290,11 +2291,11 @@ Command: ${dashCommand}`;
   const isDark = userPreferences.theme === 'dark';
 
   return (
-    <div className={`${JAALI_UI ? 'jaali' : ''} flex min-h-screen font-sans transition-colors duration-500 ${isDark ? 'dark text-gray-100' : 'text-gray-800'} ${isGlass ? 'glass-mode !bg-transparent' : 'bg-gray-50 dark:bg-[#030712]'}`}>
+    <div className={`${JAALI_UI ? 'jaali' : ''} flex min-h-screen font-sans ${isDark ? 'dark' : ''}`}>
       {!isMobileMenuOpen && !selectedRecord && !viewingDoc && !showEmailModal && (
-        <button onClick={() => setIsMobileMenuOpen(true)} className="md:hidden fixed top-4 left-4 z-40 p-3 bg-gray-900 text-white rounded-lg shadow-md active:scale-95 transition-transform"><Menu className="w-5 h-5" /></button>
+        <button onClick={() => setIsMobileMenuOpen(true)} className="gh-menu-btn gh-btn second md:!hidden">Menu</button>
       )}
-      {isMobileMenuOpen && <div onClick={() => setIsMobileMenuOpen(false)} className="md:hidden fixed inset-0 bg-black/50 z-[90] backdrop-blur-sm transition-opacity"></div>}
+      {isMobileMenuOpen && <div onClick={() => setIsMobileMenuOpen(false)} className="md:hidden fixed inset-0 bg-black/50 z-[90] transition-opacity"></div>}
 
       {/* collapsed: the Bloomgard mark top left (click to pin the sidebar open); the left edge opens it for a peek */}
       {navCollapsed && !navPeek && (
@@ -2307,47 +2308,46 @@ Command: ${dashCommand}`;
 
       <aside data-testid="sidebar" data-state={navCollapsed ? (navPeek ? 'peek' : 'collapsed') : 'open'}
         onMouseEnter={() => { if (navCollapsed) peek(true); }} onMouseLeave={() => { if (navCollapsed) peek(false); }}
-        className={`fixed inset-y-0 left-0 z-[100] w-60 flex flex-col border-r transition-transform duration-300 ease-in-out overflow-hidden rounded-none
-        ${isMobileMenuOpen ? 'translate-x-0 shadow-2xl' : navCollapsed && !navPeek ? '-translate-x-full' : navCollapsed ? '-translate-x-full md:translate-x-0 md:shadow-2xl' : '-translate-x-full md:translate-x-0'}
-        ${isDark ? 'bg-[#121628] border-[#262c47]' : 'bg-white border-gray-200'}`}>
-        <div className="px-4 pt-6 pb-4 border-b border-gray-100">
-          <h1 className="text-gray-900">
-            <button type="button" className="nav-brand" onClick={() => { if (isMobileMenuOpen) return; setCollapsed(!navCollapsed); }}
-              aria-label={navCollapsed ? 'Keep the sidebar open' : 'Collapse the sidebar'} title={navCollapsed ? 'Keep the sidebar open' : 'Collapse the sidebar'}>
-              <BrandLockup height={25} />
-            </button>
-          </h1>
-          <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest mt-1">{companyName || "Workspace"}</p>
-        </div>
-        <nav className="flex-1 px-3 space-y-1 mt-3 overflow-y-auto scrollbar-hide">
-          {[
-            ['home', <div key='home' className='flex items-center gap-2'><Sparkles className='w-4 h-4' /> Home</div>],
-            ['pipeline', <div key='pipeline' className='flex items-center gap-2'><Rocket className='w-4 h-4' /> Quotes</div>],
-            ['inbox', <div key='inbox' className='flex items-center gap-2'><Inbox className='w-4 h-4' /> Inbox</div>],
-            ['alerts', <div key='alerts' className='flex items-center gap-2'><Bell className='w-4 h-4' /> Follow ups</div>],
-            ['tasks', <div key='tasks' className='flex items-center gap-2'><CheckSquare className='w-4 h-4' /> Permissions</div>],
-            ['leadgen', <div key='leadgen' className='flex items-center gap-2'><Magnet className='w-4 h-4' /> Lead Gen</div>],
-            ['docs', <div key='docs' className='flex items-center gap-2'><FileText className='w-4 h-4' /> Docs</div>],
+        className={`gh-side fixed inset-y-0 left-0 z-[100] w-50 flex flex-col transition-transform duration-[120ms] overflow-hidden rounded-none
+        ${isMobileMenuOpen ? 'translate-x-0' : navCollapsed && !navPeek ? '-translate-x-full' : '-translate-x-full md:translate-x-0'}`}
+        style={isMobileMenuOpen || (navCollapsed && navPeek) ? { boxShadow: 'var(--shadow-menu)' } : undefined}>
+        <h1 className="gh-side__top">
+          <button type="button" className="nav-brand" onClick={() => { if (isMobileMenuOpen) return; setCollapsed(!navCollapsed); }}
+            aria-label={navCollapsed ? 'Keep the sidebar open' : 'Collapse the sidebar'} title={navCollapsed ? 'Keep the sidebar open' : 'Collapse the sidebar'}>
+            <BrandLockup />
+          </button>
+        </h1>
+        <nav className="gh-nav flex-1 overflow-y-auto scrollbar-hide" aria-label="Main">
+          {([
+            ['home', 'Home'],
+            ['pipeline', 'Quotes', records.length],
+            ['inbox', 'Inbox'],
+            ['alerts', 'Follow ups', pendingAlerts.length],
+            ['tasks', 'Permissions', taskCounts.approvals + taskCounts.todos],
+            ['leadgen', 'Lead Gen'],
+            ['docs', 'Docs'],
             // everyone plans and chats; People & activity inside it is for managers and admins
-            ['team', <div key='team' className='flex items-center gap-2'><UsersRound className='w-4 h-4' /> Team</div>],
-            ['studio', <div key='studio' className='flex items-center gap-2'><Wand2 className='w-4 h-4' /> Studio</div>],
-            ['settings', <div key='settings' className='flex items-center gap-2'><Settings className='w-4 h-4' /> Settings</div>]
-          ].map(([v, label]) => (
-            <div key={v} onClick={() => { setCurrentView(v); setIsMobileMenuOpen(false); }} className={`flex items-center justify-between pl-3 pr-4 py-2.5 rounded-md cursor-pointer transition-colors font-semibold text-sm border-l-2 ${currentView === v ? 'bg-gray-100 text-gray-900 border-[var(--sindoor)]' : 'text-gray-600 border-transparent hover:bg-gray-50 hover:text-gray-900'}`}>
+            ['team', 'Team'],
+            ['studio', 'Studio'],
+            ['settings', 'Settings'],
+          ] as Array<[string, string, number?]>).map(([v, label, n]) => (
+            <button type="button" key={v} aria-current={currentView === v ? 'page' : undefined} onClick={() => { setCurrentView(v); setIsMobileMenuOpen(false); }}>
               <span>{label}</span>
-              {v === 'tasks' && taskCounts.approvals + taskCounts.todos > 0 && (
-                <span className="nav-count" aria-label={`${taskCounts.approvals} approvals and ${taskCounts.todos} to-dos open`}>{taskCounts.approvals + taskCounts.todos}</span>
+              {!!n && (
+                <span className="gh-nav__n" aria-label={v === 'tasks' ? `${taskCounts.approvals} approvals and ${taskCounts.todos} to-dos open` : undefined}>
+                  {v === 'tasks' && <i className="gh-dot" />}{n}
+                </span>
               )}
-            </div>
+            </button>
           ))}
           {/* The old standalone 'Bloomgard AI' link is gone: Home is the assistant now. */}
         </nav>
-        <div className="p-4 border-t border-gray-200 space-y-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 bg-gray-200 rounded-full flex items-center justify-center text-gray-700 text-xs font-bold uppercase border border-gray-300">{user?.email?.charAt(0) || 'O'}</div>
+        <div className="gh-side__foot">
+          <div className="flex items-center gap-2">
             <div className="overflow-hidden flex-1">
-              <p className="text-[11px] font-semibold truncate text-gray-900 dark:text-gray-900">{user?.email || 'Operator'}</p>
-              <p className="text-[9px] text-gray-500 uppercase font-medium tracking-widest mt-0.5">{user?.role || "Operator"}</p>
+              <p className="truncate text-gray-900" title={companyName || undefined}>{companyName || 'Workspace'}</p>
+              <p className="gh-label truncate" title={user?.email}>{user?.email}</p>
+              <p className="gh-label">{user?.role || 'Operator'}</p>
             </div>
             {tenantId && (
               <NotificationBell onNavigate={(link) => {
@@ -2365,11 +2365,11 @@ Command: ${dashCommand}`;
               }} />
             )}
           </div>
-          <button onClick={handleLogout} className="w-full py-2.5 rounded-lg bg-red-50 text-red-600 text-[11px] font-bold uppercase tracking-wider border border-red-200 hover:bg-red-100 transition-all shadow-sm active:scale-95">Sign Out</button>
+          <button onClick={handleLogout} className="gh-btn quiet -ml-[11px] mt-2">Sign Out</button>
         </div>
       </aside>
 
-      <main className={`flex-1 min-w-0 w-full px-3 ${navCollapsed ? 'md:ml-0 md:pl-16 md:pr-6 lg:pr-8' : 'md:ml-60 md:px-6 lg:px-8'} pt-[calc(env(safe-area-inset-top)+5rem)] md:pt-6 pb-[calc(env(safe-area-inset-bottom)+1rem)] min-h-screen relative z-10 transition-all duration-500 ${isGlass ? '!bg-transparent' : ''}`}>
+      <main className={`gh-main flex-1 min-w-0 w-full min-h-screen relative z-10 ${navCollapsed ? 'gh-main--open' : 'md:ml-50'}`}>
         {isGlass && (
           <>
             {isDark && <div className="fixed inset-0 z-[-1] bg-black/30 transition-opacity duration-700"></div>}
@@ -2378,7 +2378,7 @@ Command: ${dashCommand}`;
         )}
 
         {!tenantId && (
-          <div className="max-w-6xl mx-auto bg-amber-50 border-l-4 border-amber-500 p-4 md:p-6 rounded-xl mb-8 flex items-start gap-4">
+          <div className="max-w-6xl mx-auto bg-amber-50 border-l-4 border-amber-500 p-4 md:p-6 rounded-lg mb-8 flex items-start gap-4">
             <AlertTriangle className="w-6 h-6 text-amber-500" />
             <div>
               <h3 className="text-sm font-bold text-amber-900">This account is not in a workspace yet</h3>
@@ -2422,10 +2422,8 @@ Command: ${dashCommand}`;
 
         {currentView === "tasks" && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-5xl mx-auto">
-            <header className="mb-6">
-              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">Permissions</h2><DocsLink view="tasks" /></div>
-              <p className="text-sm text-gray-600 mt-1">What waits on a person: changes the AI and your automations prepared, and to-dos the team gave each other.</p>
-            </header>
+            <PageHead title="Permissions" docs={<DocsLink view="tasks" />}
+              rest={taskCounts.approvals + taskCounts.todos > 0 ? `${taskCounts.approvals + taskCounts.todos} waiting for you` : 'Nothing needs you'} />
             <TasksView
               isManager={isManager}
               userId={user?.id || ''}
@@ -2438,10 +2436,8 @@ Command: ${dashCommand}`;
 
         {currentView === "team" && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-6xl mx-auto">
-            <header className="mb-6">
-              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">Team</h2><DocsLink view="team" /></div>
-              <p className="text-sm text-gray-600 mt-1">{(isManager ? teamTab : teamTab === 'people' ? 'planning' : teamTab) === 'people' ? 'Who is carrying which quotes, what is waiting on whom, and what moved today.' : (isManager ? teamTab : teamTab === 'people' ? 'planning' : teamTab) === 'chat' ? 'Talk it through: channels for the whole team and direct messages.' : 'Plan the work together: cards for what needs doing, who has it, and by when.'}</p>
-            </header>
+            <PageHead title="Team" docs={<DocsLink view="team" />}
+              rest={teamTab === 'chat' ? 'Talk it through' : isManager && teamTab === 'people' ? 'Who is carrying what' : 'Plan the work together'} />
             <TeamView
               isManager={isManager}
               tab={teamTab}
@@ -2478,12 +2474,9 @@ Command: ${dashCommand}`;
 
         {currentView === "alerts" && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-5xl mx-auto">
-            <header className="mb-7">
-              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">Follow ups</h2><DocsLink view="alerts" /></div>
-              <p className="text-sm text-gray-600 mt-1">Quotes that have gone quiet, client replies waiting on you, and what has already been sent.</p>
-            </header>
-
-            <div className="fu-tabs" role="tablist" aria-label="Follow ups">
+            <PageHead title="Follow ups" docs={<DocsLink view="alerts" />}
+              rest={sortedPendingAlerts.length ? `${sortedPendingAlerts.length} due` : 'Nothing is due'}
+              left={<div className="fu-tabs" role="tablist" aria-label="Follow ups">
               {([
                 ['due', 'Due', sortedPendingAlerts.length],
                 ['incoming', 'Incoming', visibleEmailThreads.filter(t => t.triage_status === 'incoming').length],
@@ -2500,7 +2493,8 @@ Command: ${dashCommand}`;
                   {label} <b>{count}</b>
                 </button>
               ))}
-            </div>
+            </div>}
+            />
 
             {triageTab === 'due' && (
               <>
@@ -2589,7 +2583,7 @@ Command: ${dashCommand}`;
                             <button className="fu-go" onClick={() => handleTriggerAgent(r)} disabled={dispatchingId === r.id}>
                               {dispatchingId === r.id
                                 ? <><span className="w-3 h-3 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" aria-hidden /> Sending…</>
-                                : <><Bot className="w-4 h-4" aria-hidden /> Send follow-up</>}
+                                : <>Send follow-up</>}
                             </button>
                           </div>
                         </div>
@@ -2761,14 +2755,9 @@ Command: ${dashCommand}`;
 
         {currentView === "settings" && (
           <div className="settings-page animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-6xl mx-auto space-y-5">
-            <header className="mb-1 flex flex-col items-start gap-2">
-              {settingsSubView !== 'menu' && (
-                <button onClick={() => setSettingsSubView('menu')} className="text-gray-500 hover:text-gray-900 text-sm font-semibold">
-                  ← Back to Menu
-                </button>
-              )}
-              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">{({ profile: "Your Profile", "master-data": "Company data", users: "User Access", blueprint: "Field Configurator", email: "Email Settings", personalization: "Personalization", "ai-personality": "AI Settings", "quote-template": "Quote Template", automations: "Automations", plugins: "Plugins", security: "Security", data: "Import & export" } as Record<string, string>)[settingsSubView] || "Workspace Settings"}</h2><DocsLink view="settings" sub={settingsSubView} /></div>
-            </header>
+            <PageHead title={({ profile: "Your Profile", "master-data": "Company data", users: "User Access", blueprint: "Field Configurator", email: "Email Settings", personalization: "Personalization", "ai-personality": "AI Settings", "quote-template": "Quote Template", automations: "Automations", plugins: "Plugins", security: "Security", data: "Import & export" } as Record<string, string>)[settingsSubView] || "Workspace Settings"} docs={<DocsLink view="settings" sub={settingsSubView} />}
+              rest={settingsSubView === 'menu' ? companyName || undefined : undefined}
+              left={settingsSubView !== 'menu' ? <button onClick={() => setSettingsSubView('menu')} className="gh-btn quiet -ml-[11px]">← Back to Menu</button> : undefined} />
 
             {settingsSubView === 'menu' && (
               <nav className="set-list mb-8" aria-label="Settings">
@@ -2778,7 +2767,7 @@ Command: ${dashCommand}`;
                   { key: 'users', icon: Users, title: 'User Access', desc: 'Add agents, managers and admins, and reset their passwords.', managerOnly: true },
                   { key: 'blueprint', icon: Wrench, title: 'Field Configurator', desc: 'Design the quote form: modules, fields and log modules.', managerOnly: true },
                   { key: 'email', icon: Mail, title: 'Email Settings', desc: 'Connect your company domain and set where client replies arrive.', managerOnly: false },
-                  { key: 'personalization', icon: Sparkles, title: 'Personalization', desc: 'Switch between the light and dark Jaali themes.', managerOnly: false },
+                  { key: 'personalization', icon: Sparkles, title: 'Personalization', desc: 'Switch between the light (Day) and dark (Night) themes.', managerOnly: false },
                   { key: 'ai-personality', icon: Bot, title: 'AI Settings', desc: 'Tone, English level, instructions and email routing rules.', managerOnly: true },
                   { key: 'quote-template', icon: Palette, title: 'Quote Template', desc: 'Brand identity and the HTML your quote PDFs are built from.', managerOnly: true },
                   { key: 'automations', icon: Workflow, title: 'Automations', desc: 'Rules that chase quiet quotes, hand out tasks and keep the team informed. They live in Studio, with everything else the AI builds.', managerOnly: false },
@@ -2829,16 +2818,16 @@ Command: ${dashCommand}`;
                       </select>
                     </label>
                     <label className="ua-field"><span>Password <em>(optional)</em></span><input type="text" value={onboardPassword} onChange={e => setOnboardPassword(e.target.value)} autoComplete="new-password" /></label>
-                    <button onClick={handleCreateUser} className="agent-btn agent-btn--primary h-[38px]">Add user</button>
+                    <button onClick={handleCreateUser} className="agent-btn agent-btn--primary">Add user</button>
                   </div>
-                  <p className="text-[11px] text-gray-500 mt-2"><b>Agent</b>: own quotes, and company data to read, unless an admin allows more or less below. <b>Manager</b>: every quote, catalogue, users, AI settings. <b>Admin</b>: everything, including other admins and what each agent may see.</p>
+                  <p className="text-xs text-gray-500 mt-2"><b>Agent</b>: own quotes, and company data to read, unless an admin allows more or less below. <b>Manager</b>: every quote, catalogue, users, AI settings. <b>Admin</b>: everything, including other admins and what each agent may see.</p>
                   {userSecret && (
                     <div className="agent-secret">
                       <span className="agent-label">{userSecret.kind === 'new' ? 'New user' : 'New password'}</span>
                       <span className="text-sm">{userSecret.email}</span>
                       <code>{userSecret.password}</code>
                       <button type="button" className="agent-btn" onClick={() => { navigator.clipboard.writeText(`${userSecret.email} / ${userSecret.password}`); }}>Copy</button>
-                      <span className="text-[11px] text-gray-500">Shown once. Share it privately.</span>
+                      <span className="text-xs text-gray-500">Shown once. Share it privately.</span>
                       <button type="button" className="fc-icon ml-auto" aria-label="Hide" onClick={() => setUserSecret(null)}><X className="w-4 h-4" /></button>
                     </div>
                   )}
@@ -2852,7 +2841,7 @@ Command: ${dashCommand}`;
                       <tbody>
                         {tenantUsers.map(u => (
                           <tr key={u.id}>
-                            <td><div className="font-medium text-gray-900">{u.full_name || u.email}</div>{u.full_name && <div className="text-[11px] text-gray-500">{u.email}</div>}</td>
+                            <td><div className="text-gray-900">{u.full_name || u.email}</div>{u.full_name && <div className="text-xs text-gray-500">{u.email}</div>}</td>
                             <td>
                               {u.id === user?.id ? <span className="ed-type">{u.role}</span> : (
                                 <select value={u.role} onChange={e => handleRoleChange(u.id, e.target.value)} className="ed-input !py-1 text-xs" aria-label={`Role for ${u.email}`}>
@@ -2862,7 +2851,7 @@ Command: ${dashCommand}`;
                               )}
                             </td>
                             <td data-testid={`access-${u.email}`}>
-                              {String(u.role).toLowerCase() !== 'agent' ? <span className="text-[11px] text-gray-500">Everything</span>
+                              {String(u.role).toLowerCase() !== 'agent' ? <span className="text-xs text-gray-500">Everything</span>
                                 : user?.role?.toLowerCase() === 'admin' ? (
                                   <div className="flex flex-col gap-1">
                                     <select value={u.access?.quotes || 'own'} onChange={e => handleAccessChange(u.id, { quotes: e.target.value })} className="ed-input !py-1 text-xs" aria-label={`Quotes ${u.email} may see`}>
@@ -2876,9 +2865,9 @@ Command: ${dashCommand}`;
                                       <option value="write">Company data: read and edit</option>
                                     </select>
                                   </div>
-                                ) : <span className="text-[11px] text-gray-500">{({ own: 'Own quotes', view_all: 'All quotes (read)', edit_all: 'All quotes' } as any)[u.access?.quotes || 'own']} · {({ none: 'no company data', read: 'company data (read)', write: 'company data' } as any)[u.access?.company || 'read']}</span>}
+                                ) : <span className="text-xs text-gray-500">{({ own: 'Own quotes', view_all: 'All quotes (read)', edit_all: 'All quotes' } as any)[u.access?.quotes || 'own']} · {({ none: 'no company data', read: 'company data (read)', write: 'company data' } as any)[u.access?.company || 'read']}</span>}
                             </td>
-                            <td>{u.inbound_email ? <code className="text-[11px]">{u.inbound_email}</code> : <span className="text-[11px] text-gray-400">uses the workspace address</span>}</td>
+                            <td>{u.inbound_email ? <code className="text-xs">{u.inbound_email}</code> : <span className="text-xs text-gray-400">uses the workspace address</span>}</td>
                             <td className="text-right whitespace-nowrap">
                               {u.id !== user?.id && <button onClick={() => handleResetPassword(u.id)} className="agent-btn mr-2">Reset password</button>}
                               {u.id !== user?.id && <button onClick={async () => {
@@ -2913,7 +2902,7 @@ Command: ${dashCommand}`;
             )}
 
             {settingsSubView === 'profile' && (
-              <div className="bg-white border border-gray-200 rounded-2xl p-6 md:p-8 shadow-sm max-w-2xl">
+              <div className="bg-white border border-gray-200 rounded-lg p-6 md:p-8 max-w-2xl">
                 <div className="set-head flex items-center gap-3 mb-8 pb-4 border-b border-gray-100">
                   <ClipboardList className="w-6 h-6" />
                   <div>
@@ -2925,58 +2914,58 @@ Command: ${dashCommand}`;
                 <div className="space-y-6">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Full Name</label>
+                      <label className="text-xs text-gray-500 ml-1">Full Name</label>
                       <input
                         type="text"
                         value={profileForm.full_name} aria-label="Full name"
                         onChange={e => setProfileForm({ ...profileForm, full_name: e.target.value })}
-                        className="w-full bg-gray-50 border border-gray-200 px-4 py-3 rounded-xl text-sm font-medium outline-none focus:border-indigo-400"
+                        className="gh-input w-full"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Job Title</label>
+                      <label className="text-xs text-gray-500 ml-1">Job Title</label>
                       <input
                         type="text"
                         value={profileForm.job_title} aria-label="Job title"
                         onChange={e => setProfileForm({ ...profileForm, job_title: e.target.value })}
-                        className="w-full bg-gray-50 border border-gray-200 px-4 py-3 rounded-xl text-sm font-medium outline-none focus:border-indigo-400"
+                        className="gh-input w-full"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Phone</label>
+                      <label className="text-xs text-gray-500 ml-1">Phone</label>
                       <input
                         type="text"
                         value={profileForm.phone} aria-label="Phone"
                         onChange={e => setProfileForm({ ...profileForm, phone: e.target.value })}
-                        className="w-full bg-gray-50 border border-gray-200 px-4 py-3 rounded-xl text-sm font-medium outline-none focus:border-indigo-400"
+                        className="gh-input w-full"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Company Name</label>
+                      <label className="text-xs text-gray-500 ml-1">Company Name</label>
                       {user?.role?.toLowerCase() === 'admin' ? (
                         <>
                           <input type="text" value={companyDraft ?? companyName ?? ''} aria-label="Company name"
                             onChange={e => setCompanyDraft(e.target.value)}
-                            className="w-full bg-gray-50 border border-gray-200 px-4 py-3 rounded-xl text-sm font-medium outline-none focus:border-indigo-400" />
-                          <p className="text-[10px] text-gray-400 ml-1">The workspace's name, for everyone in it. Only admins can change it.</p>
+                            className="gh-input w-full" />
+                          <p className="text-xs text-gray-400 ml-1">The workspace's name, for everyone in it. Only admins can change it.</p>
                         </>
                       ) : (
                         <>
-                          <input type="text" readOnly value={companyName || ''} aria-label="Company name" className="w-full bg-gray-100 border border-gray-200 px-4 py-3 rounded-xl text-sm font-medium outline-none cursor-not-allowed text-gray-500" />
-                          <p className="text-[10px] text-gray-400 ml-1">Set by your workspace admin.</p>
+                          <input type="text" readOnly value={companyName || ''} aria-label="Company name" className="gh-input w-full cursor-not-allowed" />
+                          <p className="text-xs text-gray-400 ml-1">Set by your workspace admin.</p>
                         </>
                       )}
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Email Sign-Off (optional)</label>
+                    <label className="text-xs text-gray-500 ml-1">Email Sign-Off (optional)</label>
                     <p className="text-xs text-gray-500 mb-1">Overrides the default Name / Title / Company sign-off with your own exact wording. Leave blank to use the fields above.</p>
                     <textarea
                       value={profileForm.signature} aria-label="Email sign-off"
                       onChange={e => setProfileForm({ ...profileForm, signature: e.target.value })}
                       rows={4}
-                      className="w-full bg-gray-50 border border-gray-200 px-4 py-3 rounded-xl text-sm font-medium outline-none focus:border-indigo-400 resize-y"
+                      className="gh-textarea w-full"
                     />
                   </div>
 
@@ -3012,7 +3001,7 @@ Command: ${dashCommand}`;
                 {!user?.inbound_email ? (
                   <div className="mt-4 flex flex-wrap items-center gap-3">
                     <p className="text-xs text-gray-600">
-                      You're on the shared address{workspaceInbound && <> <code className="text-[11px]">{workspaceInbound}</code></>}. Set up your own address so the mail you forward stays private to you.
+                      You're on the shared address{workspaceInbound && <> <code className="text-xs">{workspaceInbound}</code></>}. Set up your own address so the mail you forward stays private to you.
                     </p>
                     <button
                       onClick={async () => {
@@ -3027,7 +3016,7 @@ Command: ${dashCommand}`;
                         setUserRoutingSlug(String(j.address).split('@')[0]);
                       }}
                       disabled={isSavingSettings}
-                      className="agent-btn h-[38px]"
+                      className="agent-btn"
                     >{isSavingSettings ? "Making it…" : "Give me my own address"}</button>
                   </div>
                 ) : (
@@ -3037,7 +3026,7 @@ Command: ${dashCommand}`;
                         <span>Your address</span>
                         <span className="ed-input flex items-center font-mono text-sm text-[var(--neelam)] break-all" data-testid="personal-address">{user.inbound_email}</span>
                       </label>
-                      <button onClick={() => { navigator.clipboard.writeText(user.inbound_email); alert("Copied!"); }} className="agent-btn h-[38px]">Copy</button>
+                      <button onClick={() => { navigator.clipboard.writeText(user.inbound_email); alert("Copied!"); }} className="agent-btn">Copy</button>
                       <button
                         onClick={async () => {
                           if (!confirm(`Remove ${user.inbound_email}? Mail sent to it will be refused. Mail forwarded to the shared workspace address instead can be seen by the team until someone answers it.`)) return;
@@ -3049,10 +3038,10 @@ Command: ${dashCommand}`;
                           else { setUser({ ...user, inbound_email: null }); setUserRoutingSlug(""); setPersonalRoutingOpen(false); }
                         }}
                         disabled={isSavingSettings}
-                        className="agent-btn h-[38px]"
+                        className="agent-btn"
                       >Remove</button>
                     </div>
-                    <p className="text-[11px] text-gray-500 mt-3">
+                    <p className="text-xs text-gray-500 mt-3">
                       You sign in as <b>{user?.email}</b>. Forward client mail here from your own inbox the same way as above. Only you see what arrives here.
                       Your address is made from your email, your name and the workspace name, with a number so nobody else has it; it can't be edited.
                     </p>
@@ -3066,26 +3055,26 @@ Command: ${dashCommand}`;
 
             {settingsSubView === 'data' && (
               <div className="grid gap-5 max-w-3xl">
-                <section className="border border-gray-200 rounded-2xl p-6 bg-white">
-                  <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2"><Download className="w-4 h-4" aria-hidden /> Export quotes</h3>
+                <section className="ed-card">
+                  <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2">Export quotes</h3>
                   <p className="text-sm text-gray-600 mt-1">Every quote you can see ({visibleRecords.length}). The spreadsheet has a column for every field of your quote form; the backup keeps everything, line items and logs included, and can be imported again.</p>
                   <div className="flex flex-wrap gap-2 mt-4">
-                    <button type="button" onClick={() => handleExportData('csv')} className="bg-gray-900 text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-transform">Download spreadsheet (CSV)</button>
-                    <button type="button" onClick={() => handleExportData('json')} className="bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-transform">Download backup (JSON)</button>
+                    <button type="button" onClick={() => handleExportData('csv')} className="gh-btn">Download spreadsheet (CSV)</button>
+                    <button type="button" onClick={() => handleExportData('json')} className="gh-btn second">Download backup (JSON)</button>
                   </div>
                   <p className="text-xs text-gray-500 mt-3">Want only some quotes, or particular columns? Ask Bloomgard AI on Home, for example “export my approved quotes from this month as Excel”.</p>
                 </section>
-                <section className="border border-gray-200 rounded-2xl p-6 bg-white">
-                  <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2"><Upload className="w-4 h-4" aria-hidden /> Import quotes</h3>
+                <section className="ed-card">
+                  <h3 className="text-base font-semibold text-gray-900 flex items-center gap-2">Import quotes</h3>
                   <p className="text-sm text-gray-600 mt-1">Bring quotes in from a Bloomgard backup (.json). Each one is added as a new quote owned by you; nothing already here is changed.</p>
                   <input type="file" accept=".json,application/json" className="hidden" ref={fileInputRef} onChange={handleImportData} />
-                  <button type="button" onClick={() => fileInputRef.current?.click()} className="mt-4 bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-transform">Choose a backup file…</button>
+                  <button type="button" onClick={() => fileInputRef.current?.click()} className="gh-btn second mt-4">Choose a backup file…</button>
                 </section>
               </div>
             )}
 
             {settingsSubView === 'personalization' && (
-              <div className="bg-white border border-gray-200 rounded-2xl p-6 md:p-8 shadow-sm max-w-2xl">
+              <div className="bg-white border border-gray-200 rounded-lg p-6 md:p-8 max-w-2xl">
                 <div className="set-head flex items-center gap-3 mb-6 border-b border-gray-100 pb-4">
                   <Sparkles className="w-6 h-6" />
                   <div>
@@ -3096,10 +3085,10 @@ Command: ${dashCommand}`;
                 <div className="space-y-6 mb-12">
                   <div className="grid grid-cols-1 gap-6">
                     <div>
-                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1 block mb-2">Theme Mode</label>
-                      <div className="flex bg-gray-100/50 p-1 rounded-xl w-full border border-gray-200/50">
-                        <button onClick={() => setUserPreferences({ ...userPreferences, theme: 'light' })} className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${userPreferences.theme === 'light' ? 'bg-white shadow-sm text-gray-900 border border-gray-200/50' : 'text-gray-500 hover:text-gray-700'}`}>Light Mode</button>
-                        <button onClick={() => setUserPreferences({ ...userPreferences, theme: 'dark' })} className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${userPreferences.theme === 'dark' ? 'bg-gray-900 shadow-sm text-white' : 'text-gray-500 hover:text-gray-700'}`}>Dark Mode</button>
+                      <label className="text-xs text-gray-500 ml-1 block mb-2">Theme Mode</label>
+                      <div className="gh-seg" role="group" aria-label="Theme">
+                        <button onClick={() => setUserPreferences({ ...userPreferences, theme: 'light' })} aria-pressed={userPreferences.theme === 'light'}>Day</button>
+                        <button onClick={() => setUserPreferences({ ...userPreferences, theme: 'dark' })} aria-pressed={userPreferences.theme === 'dark'}>Night</button>
                       </div>
                     </div>
                   </div>
@@ -3123,7 +3112,7 @@ Command: ${dashCommand}`;
             )}
 
             {settingsSubView === 'ai-personality' && isManager && (
-              <div className="bg-white border border-gray-200 rounded-2xl p-6 md:p-8 shadow-sm max-w-3xl">
+              <div className="bg-white border border-gray-200 rounded-lg p-6 md:p-8 max-w-3xl">
                 <div className="set-head flex items-center gap-3 mb-6 border-b border-gray-100 pb-4">
                   <Bot className="w-6 h-6" />
                   <div>
@@ -3133,8 +3122,8 @@ Command: ${dashCommand}`;
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
                   <div>
-                    <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Tone</label>
-                    <select value={aiSettings.tone} onChange={e => setAiSettings({ ...aiSettings, tone: e.target.value })} className="w-full bg-gray-50 border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium outline-none focus:border-indigo-400 mt-1 cursor-pointer">
+                    <label className="text-xs text-gray-500 ml-1">Tone</label>
+                    <select value={aiSettings.tone} onChange={e => setAiSettings({ ...aiSettings, tone: e.target.value })} className="gh-input w-full mt-1 cursor-pointer">
                       <option>Professional</option>
                       <option>Casual</option>
                       <option>Friendly</option>
@@ -3142,16 +3131,16 @@ Command: ${dashCommand}`;
                     </select>
                   </div>
                   <div>
-                    <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">English Level</label>
-                    <select value={aiSettings.englishLevel} onChange={e => setAiSettings({ ...aiSettings, englishLevel: e.target.value })} className="w-full bg-gray-50 border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium outline-none focus:border-indigo-400 mt-1 cursor-pointer">
+                    <label className="text-xs text-gray-500 ml-1">English Level</label>
+                    <select value={aiSettings.englishLevel} onChange={e => setAiSettings({ ...aiSettings, englishLevel: e.target.value })} className="gh-input w-full mt-1 cursor-pointer">
                       <option>Native</option>
                       <option>Simple / Basic</option>
                       <option>Corporate Jargon</option>
                     </select>
                   </div>
                   <div>
-                    <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Desperation Level</label>
-                    <select value={aiSettings.desperation} onChange={e => setAiSettings({ ...aiSettings, desperation: e.target.value })} className="w-full bg-gray-50 border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium outline-none focus:border-indigo-400 mt-1 cursor-pointer">
+                    <label className="text-xs text-gray-500 ml-1">Desperation Level</label>
+                    <select value={aiSettings.desperation} onChange={e => setAiSettings({ ...aiSettings, desperation: e.target.value })} className="gh-input w-full mt-1 cursor-pointer">
                       <option>Low (Confident)</option>
                       <option>Medium (Eager)</option>
                       <option>High (Need the deal)</option>
@@ -3160,20 +3149,20 @@ Command: ${dashCommand}`;
                 </div>
 
                 <div className="mb-8">
-                  <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1 mb-2 block">System Instructions</label>
+                  <label className="text-xs text-gray-500 ml-1 mb-2 block">System Instructions</label>
                   <textarea
                     value={aiSettings.instructions || ''} aria-label="System instructions"
                     onChange={e => setAiSettings({ ...aiSettings, instructions: e.target.value })}
-                    className="w-full bg-gray-50 border border-gray-200 px-4 py-3 rounded-xl text-sm outline-none focus:border-indigo-400 min-h-[100px] resize-y"
+                    className="gh-textarea w-full"
                   />
                 </div>
 
                 <div className="mb-8">
                   <div className="flex items-center justify-between mb-4">
-                    <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Email Routing Rules</label>
+                    <label className="text-xs text-gray-500 ml-1">Email Routing Rules</label>
                     <button
                       onClick={() => setAiSettings({ ...aiSettings, emailRouting: [...(aiSettings.emailRouting || []), { lookFor: '', routeTo: '', sendRouteMessage: false, routeMessage: '' }] })}
-                      className="px-3 py-1.5 bg-indigo-50 text-indigo-700 text-[10px] font-bold rounded-lg hover:bg-indigo-100 transition-colors uppercase tracking-wider"
+                      className="gh-btn second"
                     >
                       + Add Rule
                     </button>
@@ -3181,7 +3170,7 @@ Command: ${dashCommand}`;
                   
                   <div className="space-y-4">
                     {(aiSettings.emailRouting || []).map((rule, idx) => (
-                      <div key={idx} className="bg-gray-50 border border-gray-200 rounded-xl p-4 relative">
+                      <div key={idx} className="bg-gray-50 border border-gray-200 rounded-lg p-4 relative">
                         <button
                           onClick={() => setAiSettings({ ...aiSettings, emailRouting: aiSettings.emailRouting.filter((_, i) => i !== idx) })}
                           className="absolute top-4 right-4 text-gray-400 hover:text-red-500 transition-colors"
@@ -3191,7 +3180,7 @@ Command: ${dashCommand}`;
                         
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4 pr-8">
                           <div>
-                            <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1 block mb-1">Condition (Look For)</label>
+                            <label className="text-xs text-gray-500 ml-1 block mb-1">Condition (Look For)</label>
                             <input
                               type="text"
                               value={rule.lookFor} aria-label="Condition"
@@ -3200,11 +3189,11 @@ Command: ${dashCommand}`;
                                 newRouting[idx].lookFor = e.target.value;
                                 setAiSettings({ ...aiSettings, emailRouting: newRouting });
                               }}
-                              className="w-full bg-white border border-gray-200 px-3 py-2 rounded-lg text-sm outline-none focus:border-indigo-400"
+                              className="gh-input w-full"
                             />
                           </div>
                           <div>
-                            <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1 block mb-1">Route To (Email ID)</label>
+                            <label className="text-xs text-gray-500 ml-1 block mb-1">Route To (Email ID)</label>
                             <input
                               type="email"
                               value={rule.routeTo} aria-label="Route to"
@@ -3213,7 +3202,7 @@ Command: ${dashCommand}`;
                                 newRouting[idx].routeTo = e.target.value;
                                 setAiSettings({ ...aiSettings, emailRouting: newRouting });
                               }}
-                              className="w-full bg-white border border-gray-200 px-3 py-2 rounded-lg text-sm outline-none focus:border-indigo-400"
+                              className="gh-input w-full"
                             />
                           </div>
                         </div>
@@ -3241,14 +3230,14 @@ Command: ${dashCommand}`;
                                 newRouting[idx].routeMessage = e.target.value;
                                 setAiSettings({ ...aiSettings, emailRouting: newRouting });
                               }}
-                              className="w-full bg-white border border-gray-200 px-3 py-2 rounded-lg text-sm outline-none focus:border-indigo-400 min-h-[60px]"
+                              className="gh-textarea w-full"
                             />
                           </div>
                         )}
                       </div>
                     ))}
                     {(aiSettings.emailRouting || []).length === 0 && (
-                      <div className="text-center py-6 text-sm text-gray-500 bg-gray-50 border border-gray-200 border-dashed rounded-xl">
+                      <div className="text-center py-6 text-sm text-gray-500 bg-gray-50 border border-gray-200 border-dashed rounded-lg">
                         No email routing rules configured.
                       </div>
                     )}
@@ -3281,7 +3270,7 @@ Command: ${dashCommand}`;
             )}
 
             {settingsSubView === 'quote-template' && isManager && (
-              <div className="bg-white border border-gray-200 rounded-2xl p-6 md:p-8 shadow-sm">
+              <div className="bg-white border border-gray-200 rounded-lg p-6 md:p-8">
                 {/* BRANDING / LOGO CONFIGURATION */}
                 <div className="set-head flex items-center gap-3 mb-6 border-b border-gray-100 pb-4">
                   <Palette className="w-6 h-6" />
@@ -3291,14 +3280,14 @@ Command: ${dashCommand}`;
                 </div>
                 <div className="space-y-4 max-w-md mb-10">
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Company Logo URL</label>
+                    <label className="text-xs text-gray-500 ml-1">Company Logo URL</label>
                     <input
                       type="url"
                       value={logoUrl} aria-label="Company logo URL"
                       onChange={e => setLogoUrl(e.target.value)}
-                      className="w-full bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium outline-none focus:border-indigo-400 transition-colors"
+                      className="gh-input w-full"
                     />
-                    <p className="text-[10px] text-gray-400 mt-1 ml-1 leading-relaxed">
+                    <p className="text-xs text-gray-400 mt-1 ml-1 leading-relaxed">
                       Accessible in the template as <code className="bg-gray-100 px-1 py-0.5 rounded text-indigo-500">{"{{company_logo}}"}</code>
                     </p>
                   </div>
@@ -3345,7 +3334,7 @@ Command: ${dashCommand}`;
                     <ClipboardList className="w-6 h-6" />
                     <div>
                       <h3 className="text-lg font-bold text-gray-900">Quotation Template Editor</h3>
-                      <p className="text-[10px] uppercase tracking-widest text-gray-400 mt-1">Live Document Engine</p>
+                      <p className="text-xs text-gray-400 mt-1">Live Document Engine</p>
                     </div>
                   </div>
                   <button
@@ -3372,16 +3361,16 @@ Command: ${dashCommand}`;
                     {isSavingSettings ? "Saving..." : "Save Template & Logo"}
                   </button>
                 </div>
-                <div className="flex flex-col lg:flex-row gap-6 h-[800px] mb-12">
-                  <div className="flex-1 bg-gray-900 rounded-3xl overflow-hidden flex flex-col shadow-inner">
-                    <div className="bg-gray-950 px-6 py-4 border-b border-gray-800 flex justify-between items-center"><span className="text-[10px] font-black uppercase text-gray-500 tracking-widest">Source Code</span><span className="text-[10px] font-black text-indigo-400">{'{{db_key}}'} Supported</span></div>
-                    <textarea className="w-full flex-1 bg-transparent text-gray-300 font-mono text-[11px] p-6 outline-none resize-none leading-relaxed" value={htmlTemplate} onChange={e => setHtmlTemplate(e.target.value)} spellCheck={false} placeholder="Paste pure HTML here..." />
+                <div className="flex flex-col lg:flex-row h-[800px] mb-12 border-b border-gray-200">
+                  <div className="flex-1 min-w-0 border-r border-gray-200 flex flex-col">
+                    <div className="py-2 pr-5 border-b border-gray-200 flex justify-between items-center"><span className="font-bold">Source Code</span><span className="gh-label">{'{{db_key}}'} Supported</span></div>
+                    <textarea className="qt-code w-full flex-1 resize-none" value={htmlTemplate} onChange={e => setHtmlTemplate(e.target.value)} spellCheck={false} placeholder="Paste pure HTML here..." />
                   </div>
-                  <div className="flex-1 bg-gray-100 rounded-3xl border-4 border-dashed border-gray-200 flex flex-col items-center p-8 overflow-y-auto">
-                    <span className="text-[10px] font-black uppercase text-gray-400 tracking-widest mb-6">A4 Live Preview</span>
+                  <div className="flex-1 min-w-0 bg-gray-50 flex flex-col items-center p-5 overflow-y-auto">
+                    <span className="gh-label mb-5">A4 Live Preview</span>
                     {htmlTemplate ? (
-                      <div className="shadow-2xl bg-white shrink-0 overflow-hidden origin-top" style={{ width: '794px', height: '1123px', transform: 'scale(0.7)', marginBottom: '-300px' }}><iframe sandbox="" srcDoc={htmlTemplate.replace(/\\{\\{\\{?company_logo\\}\\}?\\}?/g, logoUrl)} className="w-full h-full border-none pointer-events-none" title="Live Preview" /></div>
-                    ) : (<div className="flex flex-col items-center justify-center text-gray-400 mt-40"><Monitor className="w-12 h-12 mb-4" /><p className="font-bold uppercase tracking-widest text-xs text-center max-w-xs">Write or paste your code on the left to see the live rendering here.</p></div>)}
+                      <div className="bg-white shrink-0 overflow-hidden origin-top" style={{ width: '794px', height: '1123px', transform: 'scale(0.7)', marginBottom: '-300px' }}><iframe sandbox="" srcDoc={htmlTemplate.replace(/\\{\\{\\{?company_logo\\}\\}?\\}?/g, logoUrl)} className="w-full h-full border-none pointer-events-none" title="Live Preview" /></div>
+                    ) : (<div className="flex flex-col items-center justify-center text-gray-400 mt-40"><Monitor className="w-12 h-12 mb-4" /><p className="text-xs text-center max-w-xs">Write or paste your code on the left to see the live rendering here.</p></div>)}
                   </div>
                 </div>
               </div>
@@ -3394,39 +3383,39 @@ Command: ${dashCommand}`;
             <header className="mb-8 flex justify-between items-end border-b border-gray-200 pb-8">
               <div>
                 <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900 flex items-center gap-3"><Bot className="w-8 h-8" /> Agent Fleet</h2><DocsLink view="agents" /></div>
-                <p className="text-[10px] font-semibold text-indigo-500 uppercase tracking-widest mt-1">Manage Autonomous Follow-up Agents</p>
+                <p className="text-xs text-indigo-500 mt-1">Manage Autonomous Follow-up Agents</p>
               </div>
               <div className="flex items-center gap-3">
-                <button onClick={handleRunCoordinator} disabled={isRunningCoordinator || agents.length === 0} className="bg-white text-gray-900 border border-gray-200 px-6 py-2.5 rounded-xl text-xs font-bold shadow-sm hover:bg-gray-50 active:scale-95 transition-transform disabled:opacity-50">
+                <button onClick={handleRunCoordinator} disabled={isRunningCoordinator || agents.length === 0} className="gh-btn second disabled:opacity-50">
                   {isRunningCoordinator ? "Syncing..." : "▶ Run Daily Sync"}
                 </button>
-                <button onClick={() => setEditingAgent({ name: '', email: customSender || '', importance: 5, frequency: 'Immediate', auto_send: true, task: '', instructions: '' })} className="bg-indigo-600 text-white px-6 py-2.5 rounded-xl text-xs font-bold shadow-sm hover:bg-indigo-700 active:scale-95 transition-transform">
+                <button onClick={() => setEditingAgent({ name: '', email: customSender || '', importance: 5, frequency: 'Immediate', auto_send: true, task: '', instructions: '' })} className="gh-btn">
                   + Create Agent
                 </button>
               </div>
             </header>
 
             {editingAgent ? (
-              <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm max-w-2xl mx-auto">
+              <div className="bg-white border border-gray-200 rounded-lg p-6 max-w-2xl mx-auto">
                 <h3 className="text-lg font-bold text-gray-900 mb-6">{editingAgent.id ? "Edit Agent Profile" : "New Agent Profile"}</h3>
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Agent Name</label>
-                      <input type="text" value={editingAgent.name} onChange={e => setEditingAgent({ ...editingAgent, name: e.target.value })} className="w-full bg-gray-50 border border-gray-200 px-4 py-2.5 rounded-xl text-sm outline-none focus:border-indigo-400" placeholder="e.g. Sarah from Sales" />
+                      <label className="text-xs text-gray-500 ml-1">Agent Name</label>
+                      <input type="text" value={editingAgent.name} onChange={e => setEditingAgent({ ...editingAgent, name: e.target.value })} className="gh-input w-full" placeholder="e.g. Sarah from Sales" />
                     </div>
                     <div>
-                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Agent Email</label>
-                      <div className="w-full bg-gray-100/80 border border-gray-200 px-4 py-2.5 rounded-xl text-sm text-gray-500 flex items-center justify-between cursor-not-allowed">
+                      <label className="text-xs text-gray-500 ml-1">Agent Email</label>
+                      <div className="w-full bg-gray-100/80 border border-gray-200 px-4 py-2.5 rounded-lg text-sm text-gray-500 flex items-center justify-between cursor-not-allowed">
                         <span className="truncate">{customSender || "Configure in Workspace Settings"}</span>
-                        <span className="text-[9px] font-bold uppercase tracking-widest text-indigo-400 bg-indigo-50 px-2 py-0.5 rounded shadow-sm">Global</span>
+                        <span className="text-xs text-indigo-400 bg-indigo-50 px-2 py-0.5 rounded">Global</span>
                       </div>
                     </div>
                   </div>
                   <div>
                     <div className="flex justify-between items-center mb-2">
-                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Importance Level</label>
-                      <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded shadow-sm">{editingAgent.importance || 5}</span>
+                      <label className="text-xs text-gray-500 ml-1">Importance Level</label>
+                      <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">{editingAgent.importance || 5}</span>
                     </div>
                     <input
                       type="range"
@@ -3436,7 +3425,7 @@ Command: ${dashCommand}`;
                       onChange={e => setEditingAgent({ ...editingAgent, importance: parseInt(e.target.value) })}
                       className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
                     />
-                    <div className="flex justify-between text-[9px] font-bold text-gray-400 mt-2 px-1">
+                    <div className="flex justify-between text-xs font-bold text-gray-400 mt-2 px-1">
                       <span>Low Priority</span>
                       <span>Critical</span>
                     </div>
@@ -3445,8 +3434,8 @@ Command: ${dashCommand}`;
                   <div className="grid grid-cols-2 gap-6">
                     <div>
                       <div className="flex justify-between items-center mb-2">
-                        <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Follow-up Frequency</label>
-                        <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded shadow-sm">
+                        <label className="text-xs text-gray-500 ml-1">Follow-up Frequency</label>
+                        <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded">
                           {editingAgent.frequency === 0 || editingAgent.frequency === 'Immediate' ? 'Immediate' : `${editingAgent.frequency} Days`}
                         </span>
                       </div>
@@ -3458,25 +3447,25 @@ Command: ${dashCommand}`;
                         onChange={e => setEditingAgent({ ...editingAgent, frequency: parseInt(e.target.value) })}
                         className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"
                       />
-                      <div className="flex justify-between text-[9px] font-bold text-gray-400 mt-2 px-1">
+                      <div className="flex justify-between text-xs font-bold text-gray-400 mt-2 px-1">
                         <span>Immediate</span>
                         <span>14 Days</span>
                       </div>
                     </div>
                     <div>
-                      <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1 block mb-2">Action Control</label>
-                      <div className="flex p-1 bg-gray-100 rounded-xl border border-gray-200">
+                      <label className="text-xs text-gray-500 ml-1 block mb-2">Action Control</label>
+                      <div className="flex p-1 bg-gray-100 rounded-lg border border-gray-200">
                         <button
                           type="button"
                           onClick={() => setEditingAgent({ ...editingAgent, auto_send: true })}
-                          className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${editingAgent.auto_send !== false ? 'bg-white text-indigo-600 shadow-sm border border-indigo-100' : 'text-gray-500 hover:text-gray-700'}`}
+                          className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${editingAgent.auto_send !== false ? 'bg-white text-indigo-600 border border-indigo-100' : 'text-gray-500 hover:text-gray-700'}`}
                         >
                           Auto-Send
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingAgent({ ...editingAgent, auto_send: false })}
-                          className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${editingAgent.auto_send === false ? 'bg-white text-amber-600 shadow-sm border border-amber-100' : 'text-gray-500 hover:text-gray-700'}`}
+                          className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all ${editingAgent.auto_send === false ? 'bg-white text-amber-600 border border-amber-100' : 'text-gray-500 hover:text-gray-700'}`}
                         >
                           Manual Review
                         </button>
@@ -3484,28 +3473,28 @@ Command: ${dashCommand}`;
                     </div>
                   </div>
                   <div>
-                    <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Specific Task</label>
-                    <input type="text" value={editingAgent.task} onChange={e => setEditingAgent({ ...editingAgent, task: e.target.value })} className="w-full bg-gray-50 border border-gray-200 px-4 py-2.5 rounded-xl text-sm outline-none focus:border-indigo-400" placeholder="e.g. Negotiate a 10% discount to close the deal" />
+                    <label className="text-xs text-gray-500 ml-1">Specific Task</label>
+                    <input type="text" value={editingAgent.task} onChange={e => setEditingAgent({ ...editingAgent, task: e.target.value })} className="gh-input w-full" placeholder="e.g. Negotiate a 10% discount to close the deal" />
                     <div className="flex flex-wrap gap-2 mt-2">
-                      <button type="button" onClick={() => setEditingAgent({ ...editingAgent, task: 'Follow up on the quote and ask if they have any questions' })} className="px-3 py-1 bg-indigo-50 text-indigo-600 rounded-full text-[10px] font-bold hover:bg-indigo-100 transition-colors">Follow Up</button>
-                      <button type="button" onClick={() => setEditingAgent({ ...editingAgent, task: 'Negotiate a deal within a 10% discount margin' })} className="px-3 py-1 bg-indigo-50 text-indigo-600 rounded-full text-[10px] font-bold hover:bg-indigo-100 transition-colors">Negotiate Deal</button>
-                      <button type="button" onClick={() => setEditingAgent({ ...editingAgent, task: 'Act as a chatbot and answer their questions about the product' })} className="px-3 py-1 bg-indigo-50 text-indigo-600 rounded-full text-[10px] font-bold hover:bg-indigo-100 transition-colors">Answer Questions</button>
+                      <button type="button" onClick={() => setEditingAgent({ ...editingAgent, task: 'Follow up on the quote and ask if they have any questions' })} className="gh-btn second">Follow Up</button>
+                      <button type="button" onClick={() => setEditingAgent({ ...editingAgent, task: 'Negotiate a deal within a 10% discount margin' })} className="gh-btn second">Negotiate Deal</button>
+                      <button type="button" onClick={() => setEditingAgent({ ...editingAgent, task: 'Act as a chatbot and answer their questions about the product' })} className="gh-btn second">Answer Questions</button>
                     </div>
                   </div>
                   <div>
-                    <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Core Instructions (Product, Policy, Tone)</label>
-                    <textarea value={editingAgent.instructions} onChange={e => setEditingAgent({ ...editingAgent, instructions: e.target.value })} className="w-full bg-gray-50 border border-gray-200 px-4 py-3 rounded-xl text-sm outline-none focus:border-indigo-400 h-32 resize-none" placeholder="Enter specific instructions regarding products, company policies, and negotiation tactics..."></textarea>
+                    <label className="text-xs text-gray-500 ml-1">Core Instructions (Product, Policy, Tone)</label>
+                    <textarea value={editingAgent.instructions} onChange={e => setEditingAgent({ ...editingAgent, instructions: e.target.value })} className="gh-textarea w-full resize-none" placeholder="Enter specific instructions regarding products, company policies, and negotiation tactics..."></textarea>
                   </div>
                   <div>
-                    <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1 mb-2 block">Assign Quotes to Agent</label>
+                    <label className="text-xs text-gray-500 ml-1 mb-2 block">Assign Quotes to Agent</label>
                     <input
                       type="text"
                       value={agentQuoteSearch}
                       onChange={e => setAgentQuoteSearch(e.target.value)}
-                      className="w-full mb-3 bg-white border border-gray-200 px-4 py-2 rounded-xl text-xs outline-none focus:border-indigo-400 shadow-sm"
+                      className="gh-input w-full mb-3"
                       placeholder="Search by QN Number or Client Name..."
                     />
-                    <div className="w-full bg-gray-50 border border-gray-200 rounded-xl max-h-48 overflow-y-auto p-2 space-y-1">
+                    <div className="w-full bg-gray-50 border border-gray-200 rounded-lg max-h-48 overflow-y-auto p-2 space-y-1">
                       {records.filter(r => {
                         const qnStr = (r.qn_number || r.qn || r.id || "").toLowerCase();
                         const clientStr = (r.clients?.company_name || r.custom_metadata?.client_name || 'Client').toLowerCase();
@@ -3539,24 +3528,24 @@ Command: ${dashCommand}`;
                   </div>
                 </div>
                 <div className="flex justify-end gap-4 mt-8">
-                  <button onClick={() => setEditingAgent(null)} className="px-6 py-2.5 rounded-xl text-xs font-semibold text-gray-500 hover:bg-gray-100 transition-colors">Cancel</button>
-                  <button onClick={() => handleSaveAgent(editingAgent)} disabled={isSavingAgent} className="bg-indigo-600 text-white px-8 py-2.5 rounded-xl text-xs font-bold shadow-sm hover:bg-indigo-700 active:scale-95 transition-transform disabled:opacity-50">
+                  <button onClick={() => setEditingAgent(null)} className="gh-btn second">Cancel</button>
+                  <button onClick={() => handleSaveAgent(editingAgent)} disabled={isSavingAgent} className="gh-btn disabled:opacity-50">
                     {isSavingAgent ? "Saving..." : "Save Agent"}
                   </button>
                 </div>
               </div>
             ) : selectedAgentView ? (
-              <div className="bg-white border border-gray-200 rounded-3xl p-8 shadow-sm max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
+              <div className="bg-white border border-gray-200 rounded-lg p-8 max-w-4xl mx-auto animate-in fade-in slide-in-from-bottom-4 duration-500">
                 <div className="flex justify-between items-start mb-8 pb-6 border-b border-gray-100">
                   <div>
-                    <button onClick={() => setSelectedAgentView(null)} className="text-[10px] font-bold text-gray-400 uppercase tracking-widest hover:text-indigo-600 flex items-center gap-1 mb-4">
+                    <button onClick={() => setSelectedAgentView(null)} className="text-xs text-gray-400 hover:text-indigo-600 flex items-center gap-1 mb-4">
                       ← Back to Fleet
                     </button>
                     <h3 className="text-2xl font-bold text-gray-900">{selectedAgentView.name}</h3>
-                    <p className="text-sm font-medium text-gray-500 mt-1">{selectedAgentView.email}</p>
+                    <p className="text-sm text-gray-500 mt-1">{selectedAgentView.email}</p>
                     <div className="mt-4 flex flex-wrap gap-2">
-                      <span className="bg-indigo-50 border border-indigo-100 text-indigo-700 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-widest">Rank {selectedAgentView.importance}</span>
-                      <span className="bg-gray-100 text-gray-600 text-[10px] font-bold px-3 py-1 rounded-full">{selectedAgentView.task}</span>
+                      <span className="bg-indigo-50 border border-indigo-100 text-indigo-700 text-xs px-3 py-1 rounded-full uppercase">Rank {selectedAgentView.importance}</span>
+                      <span className="bg-gray-100 text-gray-600 text-xs font-bold px-3 py-1 rounded-full">{selectedAgentView.task}</span>
                     </div>
                   </div>
                   <div className="flex flex-col gap-2">
@@ -3568,13 +3557,13 @@ Command: ${dashCommand}`;
                       }).map(r => r.id);
                       setEditingAgent({ ...selectedAgentView, assigned_quote_ids: assigned });
                       setSelectedAgentView(null);
-                    }} className="px-6 py-2 bg-gray-50 text-indigo-600 rounded-xl text-xs font-bold hover:bg-gray-100 transition-colors border border-gray-200 shadow-sm">
+                    }} className="gh-btn second">
                       Edit Agent
                     </button>
                     <button onClick={() => {
                       handleDeleteAgent(selectedAgentView.id);
                       setSelectedAgentView(null);
-                    }} className="px-6 py-2 bg-red-50 text-red-500 rounded-xl text-xs font-bold hover:bg-red-100 transition-colors border border-red-100 shadow-sm">
+                    }} className="gh-btn second">
                       Delete Agent
                     </button>
                   </div>
@@ -3582,7 +3571,7 @@ Command: ${dashCommand}`;
 
                 <div className="space-y-6">
                   <div className="flex gap-4 border-b border-gray-100">
-                    <button onClick={() => setAgentViewTab('follow_up')} className={`pb-3 text-xs font-bold uppercase tracking-widest ${agentViewTab === 'follow_up' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'text-gray-400 hover:text-gray-600'}`}>Follow-ups</button>
+                    <button onClick={() => setAgentViewTab('follow_up')} className={`pb-3 text-xs ${agentViewTab === 'follow_up' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'text-gray-400 hover:text-gray-600'}`}>Follow-ups</button>
                   </div>
 
                   {(() => {
@@ -3614,8 +3603,8 @@ Command: ${dashCommand}`;
 
                       if (displayedQuotes.length === 0) {
                         return (
-                          <div className="text-center py-16 bg-gray-50/50 border border-dashed border-gray-200 rounded-3xl">
-                            <p className="text-sm text-gray-500 font-medium">No quotes due for follow up.</p>
+                          <div className="text-center py-16 bg-gray-50/50 border border-dashed border-gray-200 rounded-lg">
+                            <p className="text-sm text-gray-500">No quotes due for follow up.</p>
                           </div>
                         );
                       }
@@ -3625,10 +3614,10 @@ Command: ${dashCommand}`;
                         if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch (e) { meta = {}; } }
 
                         return (
-                          <div key={q.id} className="bg-gray-50/50 border border-gray-200 rounded-2xl p-6 shadow-sm">
+                          <div key={q.id} className="bg-gray-50/50 border border-gray-200 rounded-lg p-6">
                             <div className="flex justify-between items-center mb-6">
                               <div>
-                                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1">{q.qn_number}</p>
+                                <p className="text-xs text-gray-400 mb-1">{q.qn_number}</p>
                                 <p className="text-lg font-bold text-gray-900">{q.clients?.company_name || meta?.client_name || 'Client'}</p>
                               </div>
                               <button
@@ -3655,7 +3644,7 @@ Command: ${dashCommand}`;
                                     alert("Error: " + e.message);
                                   }
                                 }}
-                                className="px-6 py-2 bg-indigo-600 text-white rounded-xl text-xs font-bold shadow-sm hover:bg-indigo-700 transition-colors"
+                                className="gh-btn"
                               >
                                 Dispatch Agent Manually
                               </button>
@@ -3672,26 +3661,26 @@ Command: ${dashCommand}`;
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {agents.length === 0 ? (
-                  <div className="col-span-full text-center py-16 border-2 border-dashed border-gray-200 rounded-3xl">
+                  <div className="col-span-full text-center py-16 border-2 border-dashed border-gray-200 rounded-lg">
                     <Bot className="w-10 h-10 mb-4 block opacity-50" />
-                    <p className="text-gray-500 font-medium text-sm">No Agents Created Yet</p>
+                    <p className="text-gray-500 text-sm">No Agents Created Yet</p>
                     <p className="text-gray-400 text-xs mt-1">Create an agent to automate your follow-ups and negotiations.</p>
                   </div>
                 ) : (
                   agents.map(a => (
-                    <div key={a.id} onClick={() => setSelectedAgentView(a)} className="bg-white border border-gray-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition-all cursor-pointer hover:border-indigo-300 group flex flex-col justify-between">
+                    <div key={a.id} onClick={() => setSelectedAgentView(a)} className="bg-white border border-gray-200 p-6 rounded-lg transition-all cursor-pointer hover:border-indigo-300 group flex flex-col justify-between">
                       <div>
                         <div className="flex justify-between items-start mb-4">
                           <div>
                             <h3 className="font-bold text-gray-900 group-hover:text-indigo-600 transition-colors">{a.name}</h3>
-                            <p className="text-[10px] text-gray-500 uppercase tracking-widest">{a.email}</p>
+                            <p className="text-xs text-gray-500">{a.email}</p>
                           </div>
-                          <span className="bg-indigo-100 text-indigo-700 text-[10px] font-bold px-2 py-1 rounded-full">Rank {a.importance}</span>
+                          <span className="bg-indigo-100 text-indigo-700 text-xs font-bold px-2 py-1 rounded-full">Rank {a.importance}</span>
                         </div>
                         <p className="text-xs text-gray-600 mb-4 line-clamp-2">{a.task}</p>
                       </div>
                       <div className="flex justify-end pt-4 border-t border-gray-50">
-                        <span className="text-[10px] font-bold uppercase tracking-widest text-indigo-400 group-hover:text-indigo-600 transition-colors">View Details & Logs →</span>
+                        <span className="text-xs text-indigo-400 group-hover:text-indigo-600 transition-colors">View Details & Logs →</span>
                       </div>
                     </div>
                   ))
@@ -3703,10 +3692,7 @@ Command: ${dashCommand}`;
 
         {currentView === "leadgen" && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-6xl mx-auto">
-            <header className="mb-6">
-              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">Lead Generation</h2><DocsLink view="leadgen" /></div>
-              <p className="text-sm text-gray-600 mt-1">Enquiries that are not quotes yet. New client emails are read by Bloomgard AI as they arrive: who wrote, what they want, what is in your catalogue, and how promising it looks.</p>
-            </header>
+            <PageHead title="Lead Generation" docs={<DocsLink view="leadgen" />} rest="Enquiries that are not quotes yet" />
             <LeadsView
               isManager={isManager}
               userEmail={user?.email || ''}
@@ -3739,54 +3725,44 @@ Command: ${dashCommand}`;
 
         {currentView === "pipeline" && (
           <div className="animate-in fade-in slide-in-from-right-4 duration-500 max-w-6xl mx-auto">
-            <div className="flex flex-col gap-4 mb-6">
-              <div className="flex items-center justify-start gap-6">
-                <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">{currentView === "leadgen" ? "Lead Generation" : "Quotes"}</h2><DocsLink view={currentView} /></div>
-                {currentView !== "leadgen" && (
-                  <button
-                    onClick={() => {
-                      setEditingId(null);
-                      setQn("");
-                      setDynamicData(blueprint.reduce((acc, s) => ({ ...acc, [s.title]: s.is_log ? [] : s.allow_multiple ? [{}] : {} }), {}));
-                      setCurrentView('new_entry');
-                    }}
-                    className="bg-gray-900 text-white px-6 py-2.5 rounded-xl text-xs font-semibold shadow-sm hover:bg-gray-800 active:scale-95 transition-transform"
-                  >
-                    + New Entry
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative flex-1 min-w-[200px] max-w-sm">
-                  <input
-                    placeholder="Search anything in a quote: client, item, note…"
-                    aria-label="Search quotes"
-                    value={quoteFilters.search || ''}
-                    className="w-full h-[38px] bg-white border border-gray-200 pl-10 pr-4 rounded-xl text-xs font-medium outline-none focus:border-gray-400 text-gray-700 placeholder:text-gray-400"
-                    onChange={e => setQuoteFilters((f: any) => { const n = { ...f }; if (e.target.value) n.search = e.target.value; else delete n.search; return n; })}
-                  />
-                  <div className="absolute left-4 top-1/2 -translate-y-1/2"><svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg></div>
-                </div>
-                <FiltersPopover filters={quoteFilters} onChange={setQuoteFilters} me={user?.email || ''}
-                  tagPicker={<TagPicker label="Colour tags" values={(quoteFilters.tags || []) as Tag[]} size={20} onToggle={(t) => setQuoteFilters((f: any) => { const cur: string[] = f.tags || []; const next = cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]; const n = { ...f }; if (next.length) n.tags = next; else delete n.tags; return n; })} />}
-                  owners={[...new Set(visibleRecords.map((r: any) => String(r.created_by_email || '')).filter(Boolean))].sort()} />
-                <ColumnsPopover all={quoteColumnDefs} value={quoteColumns} onChange={setQuoteColumns} onReset={() => setQuoteColumns(DEFAULT_QUOTE_COLUMNS)} />
-              </div>
-            </div>
-
-            {/* Saved views: a tab per saved list (its filters, columns and sort), plus All quotes */}
-            {currentView === "pipeline" && records.length > 0 && (
-              <div className="qv-tabs" role="tablist" aria-label="Saved views">
+            <PageHead title="Quotes" docs={<DocsLink view={currentView} />}
+              rest={sortedRecords.length === visibleRecords.length ? `${visibleRecords.length} in all` : `${sortedRecords.length} of ${visibleRecords.length}`}
+              left={records.length > 0 ? (
+                <>
+                  {/* Saved views: one segment per saved list (its filters, columns and sort), plus All quotes */}
+                  <div className="qv-tabs" role="tablist" aria-label="Saved views">
                 <button role="tab" aria-selected={!activeViewId} className={`qv-tab ${!activeViewId ? 'qv-tab--on' : ''}`} onClick={() => openView('')}>All quotes</button>
                 {savedViews.map((v) => (
                   <button key={v.id} role="tab" aria-selected={activeViewId === v.id} className={`qv-tab ${activeViewId === v.id ? 'qv-tab--on' : ''}`} onClick={() => openView(v.id)} title={v.shared ? 'Shared with the team' : 'Only you see this view'}>{v.name}</button>
                 ))}
-                {activeView && viewChanged && (activeView.mine || isManager) && <button className="qv-save" onClick={() => saveCurrentAsView(true)}>Save changes to “{activeView.name}”</button>}
-                {(!activeView || viewChanged) && <button className="qv-save" onClick={() => saveCurrentAsView(false)} title="A view saves the search, filters, columns and sort you have now as a tab here, so you can come back to exactly this list in one click.">+ Save as view</button>}
-                {activeView && !viewChanged && (activeView.mine || isManager) && <button className="qv-save qv-save--quiet" onClick={deleteView}>Delete view</button>}
-                <span className="qv-help" title="A view is a saved list: the search, filters, columns and sort you set, kept as a tab here. Yours are private; a manager can share one with the team from Studio → Saved.">What is a view?</span>
               </div>
-            )}
+                  {activeView && viewChanged && (activeView.mine || isManager) && <button className="qv-save" onClick={() => saveCurrentAsView(true)}>Save changes to “{activeView.name}”</button>}
+                  {(!activeView || viewChanged) && <button className="qv-save" onClick={() => saveCurrentAsView(false)} title="A view saves the search, filters, columns and sort you have now as a tab here, so you can come back to exactly this list in one click.">+ Save as view</button>}
+                  {activeView && !viewChanged && (activeView.mine || isManager) && <button className="qv-save qv-save--quiet" onClick={deleteView}>Delete view</button>}
+                </>
+              ) : undefined}
+            >
+              <FiltersPopover filters={quoteFilters} onChange={setQuoteFilters} me={user?.email || ''}
+                  tagPicker={<TagPicker label="Colour tags" values={(quoteFilters.tags || []) as Tag[]} size={20} onToggle={(t) => setQuoteFilters((f: any) => { const cur: string[] = f.tags || []; const next = cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]; const n = { ...f }; if (next.length) n.tags = next; else delete n.tags; return n; })} />}
+                  owners={[...new Set(visibleRecords.map((r: any) => String(r.created_by_email || '')).filter(Boolean))].sort()} />
+                <ColumnsPopover all={quoteColumnDefs} value={quoteColumns} onChange={setQuoteColumns} onReset={() => setQuoteColumns(DEFAULT_QUOTE_COLUMNS)} />
+              <div className="gh-search">
+                <Search aria-hidden />
+                <input
+                  placeholder="Search"
+                  aria-label="Search quotes"
+                  title="Search anything in a quote: client, item, note"
+                  value={quoteFilters.search || ''}
+                  onChange={e => setQuoteFilters((f: any) => { const n = { ...f }; if (e.target.value) n.search = e.target.value; else delete n.search; return n; })}
+                />
+              </div>
+              <button onClick={() => {
+                      setEditingId(null);
+                      setQn("");
+                      setDynamicData(blueprint.reduce((acc, s) => ({ ...acc, [s.title]: s.is_log ? [] : s.allow_multiple ? [{}] : {} }), {}));
+                      setCurrentView('new_entry');
+                    }} className="gh-btn">+ New Entry</button>
+            </PageHead>
 
             {/* Status at a glance: click to show only those, click again to clear; several can be on */}
             {records.length > 0 && (
@@ -3810,39 +3786,37 @@ Command: ${dashCommand}`;
                 })}
                 {all.length > FOLDED && (
                   <button type="button" className="qv-more" aria-expanded={statusesOpen} onClick={toggleStatuses}>
-                    {statusesOpen ? 'Show fewer' : `+${hidden} more`}<ChevronDown className={`w-3.5 h-3.5 transition-transform ${statusesOpen ? 'rotate-180' : ''}`} aria-hidden />
+                    {statusesOpen ? 'Show fewer' : `+${hidden} more`}<ChevronDown className={`w-3.5 h-3.5 ${statusesOpen ? 'rotate-180' : ''}`} aria-hidden />
                   </button>
                 )}
                   </>);
                 })()}
-                <span className="qv-count">{sortedRecords.length} of {visibleRecords.length} quotes</span>
               </div>
             )}
-            <div className="mb-3"><FilterChips filters={quoteFilters} onChange={setQuoteFilters} money={(n) => money(n, 'INR')} ownerLabel={(v) => (v === 'me' ? 'Me' : v)} /></div>
+            <div className="my-2"><FilterChips filters={quoteFilters} onChange={setQuoteFilters} money={(n) => money(n, 'INR')} ownerLabel={(v) => (v === 'me' ? 'Me' : v)} /></div>
 
             {records.length === 0 && currentView === "pipeline" && (
-              <div className="border border-dashed border-gray-300 rounded-2xl p-8 mb-6 text-center">
+              <div className="border border-dashed border-gray-300 rounded-lg p-8 mb-6 text-center">
                 <p className="text-sm font-semibold text-gray-900">No quotes yet</p>
                 <p className="text-xs text-gray-500 mt-1 max-w-md mx-auto">Start one with <b>+ New Entry</b>, ask Bloomgard AI on Home to draft one, or forward a client enquiry to your inbound address and turn it into a quote.</p>
                 <div className="flex flex-wrap items-center justify-center gap-2 mt-5">
-                  <button onClick={() => { setEditingId(null); setQn(""); setCurrentView('new_entry'); }} className="bg-gray-900 text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-transform">+ New Entry</button>
-                  <button onClick={() => { setSettingsSubView('data' as any); setCurrentView('settings'); }} className="bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-xl text-xs font-semibold shadow-sm active:scale-95 transition-transform">Import quotes</button>
+                  <button onClick={() => { setEditingId(null); setQn(""); setCurrentView('new_entry'); }} className="gh-btn">+ New Entry</button>
+                  <button onClick={() => { setSettingsSubView('data' as any); setCurrentView('settings'); }} className="gh-btn second">Import quotes</button>
                 </div>
               </div>
             )}
 
-            <div className="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
-              <div className="overflow-x-auto w-full">
-                <table className="min-w-full text-left border-collapse" data-testid="quotes-table">
+            <div className="gh-bleed">
+              <div>
+                <table className="gh-table" data-testid="quotes-table">
                   <thead>
-                    <tr className="bg-gray-50 border-b border-gray-200 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                    <tr>
                       {quoteColumns.map((id) => {
                         const def = quoteColumnDefs.find((c) => c.id === id);
                         if (!def) return null;
                         const sorted = quoteSort.key === id || (id === 'amount' && quoteSort.key === 'subtotal');
-                        const centre = ['status', 'docs', 'items'].includes(id);
                         return (
-                          <th key={id} scope="col" aria-sort={sorted ? (quoteSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={`px-3 py-2 whitespace-nowrap ${centre ? 'text-center w-[1%]' : ''} ${id === 'client' ? 'min-w-[200px]' : ''}`}>
+                          <th key={id} scope="col" aria-sort={sorted ? (quoteSort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} className={id === 'amount' ? 'n' : undefined}>
                             {id === 'docs' ? def.label : (
                               <button type="button" className={`qv-th ${sorted ? 'qv-th--on' : ''}`} onClick={() => sortBy(id)} title={`Sort by ${def.label}`}>
                                 {def.label}<span aria-hidden>{sorted ? (quoteSort.dir === 'asc' ? '↑' : '↓') : '↕'}</span>
@@ -3853,33 +3827,34 @@ Command: ${dashCommand}`;
                       })}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-100">
+                  <tbody>
                     {sortedRecords.length > 0 ? sortedRecords.map((r, i) => (
-                      <tr key={r.id || i} onClick={() => setSelectedRecord(r)} className="hover:bg-indigo-50/40 transition-colors cursor-pointer">
+                      <tr key={r.id || i} onClick={() => setSelectedRecord(r)} data-row aria-selected={selectedRecord?.id === r.id} className="cursor-pointer">
                         {quoteColumns.map((id) => {
                           if (!quoteColumnDefs.some((c) => c.id === id)) return null;
-                          const cell = 'px-3 py-2 whitespace-nowrap text-[11px] text-gray-600';
+                          const cell = 'text-gray-500';
                           switch (id) {
                             case 'ref': return (
-                              <td key={id} className="px-3 py-2 whitespace-nowrap">
-                                <p className="text-xs font-semibold text-gray-900 flex items-center gap-1.5"><TagDot tag={tagOf(r)} size={9} />{r.qn_number || r.qn || r.id?.slice(0, 8)}</p>
-                                {!quoteColumns.includes('date') && <p className="text-[9px] text-gray-500 mt-0.5">{r.date || r.quote_date}</p>}
+                              <td key={id}>
+                                <span className="inline-flex items-center gap-2">{tagOf(r) !== DEFAULT_TAG && <TagDot tag={tagOf(r)} size={8} />}{r.qn_number || r.qn || r.id?.slice(0, 8)}</span>
+                                {!quoteColumns.includes('date') && <span className="text-gray-500 ml-3 gh-num">{r.date || r.quote_date}</span>}
                               </td>
                             );
-                            case 'client': return <td key={id} className={`${cell} truncate max-w-[250px]`}>{columnValue(r, 'client') || '-'}</td>;
-                            case 'amount': return <td key={id} className={`${cell} tabular-nums`}>{getFieldValue(r, { name: 'subtotal', sectionTitle: 'Quote Details' })}</td>;
-                            case 'items': { const n = lineItems(r); return <td key={id} className={`${cell} text-center tabular-nums`} title={n.map((x: any) => x.item_name || x.name).filter(Boolean).join(', ')}>{n.length || '-'}</td>; }
+                            case 'client': return <td key={id} className="truncate max-w-[250px]">{columnValue(r, 'client') || '-'}</td>;
+                            case 'amount': return <td key={id} className="n">{getFieldValue(r, { name: 'subtotal', sectionTitle: 'Quote Details' })}</td>;
+                            case 'items': { const n = lineItems(r); return <td key={id} className={`${cell} tabular-nums`} title={n.map((x: any) => x.item_name || x.name).filter(Boolean).join(', ')}>{n.length || '-'}</td>; }
                             case 'owner': return <td key={id} className={`${cell} truncate max-w-[180px]`}>{r.created_by_email || '-'}</td>;
                             case 'status': return (
-                              <td key={id} className="px-3 py-2 whitespace-nowrap w-[1%] text-center">
-                                <span className={`px-2 py-0.5 rounded text-[9px] font-bold tracking-wide border shadow-sm ${r.status === 'Approved' ? 'bg-green-50 text-green-700 border-green-200' : r.status === 'Lost' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-gray-50 text-gray-700 border-gray-200'}`}>{r.status || "Inquiry"}</span>
+                              <td key={id}>
+                                {/* the one colour: an enquiry nobody has priced yet needs a person */}
+                                <span className={`gh-status ${!r.status || r.status === 'Inquiry' ? 'gh-status--you' : ''}`}>{r.status || "Inquiry"}</span>
                               </td>
                             );
                             case 'tag': return <td key={id} className={cell}><span className="inline-flex items-center gap-1.5"><TagDot tag={tagOf(r)} />{TAG_STYLE[tagOf(r)].label}</span></td>;
-                            case 'quiet': { const d = columnValue(r, 'quiet'); return <td key={id} className={`${cell} tabular-nums ${d >= 7 && !['approved', 'lost'].includes(String(r.status).toLowerCase()) ? 'text-[var(--sindoor)] font-semibold' : ''}`}>{d}d</td>; }
+                            case 'quiet': { const d = columnValue(r, 'quiet'); return <td key={id} className={`${cell} tabular-nums ${d >= 7 && !['approved', 'lost'].includes(String(r.status).toLowerCase()) ? '!text-gray-900' : ''}`}>{d}d</td>; }
                             case 'docs': return (
-                              <td key={id} className="px-3 py-2 whitespace-nowrap w-[1%] text-center">
-                                <button onClick={(e) => { e.stopPropagation(); handleViewDocument(r); }} className="px-2.5 py-1 bg-white border border-gray-200 rounded text-[9px] font-bold uppercase hover:bg-gray-50 active:scale-95 transition-transform text-indigo-600 shadow-sm">View</button>
+                              <td key={id}>
+                                <button onClick={(e) => { e.stopPropagation(); handleViewDocument(r); }} className="gh-link">View</button>
                               </td>
                             );
                             default: {
@@ -3919,43 +3894,38 @@ Command: ${dashCommand}`;
 
         {currentView === "docs" && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-6xl mx-auto">
-            <header className="mb-6 flex flex-wrap items-center gap-4 justify-between">
-              <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">Document Library</h2><DocsLink view="docs" /></div>
-              <div className="docs-layout" role="group" aria-label="Layout">
-                <button type="button" aria-pressed={docsLayout === 'tiles'} className={docsLayout === 'tiles' ? 'on' : ''} onClick={() => setDocsLayoutSaved('tiles')} title="Tiles"><LayoutGrid className="w-4 h-4" aria-hidden /><span>Tiles</span></button>
-                <button type="button" aria-pressed={docsLayout === 'table'} className={docsLayout === 'table' ? 'on' : ''} onClick={() => setDocsLayoutSaved('table')} title="Table"><Rows3 className="w-4 h-4" aria-hidden /><span>Table</span></button>
-              </div>
-            </header>
-            <div className="relative mb-6 max-w-xl">
-              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" aria-hidden />
-              <input value={docsQuery} onChange={(e) => setDocsQuery(e.target.value)} placeholder="Search documents: quote number, client, date, status…" aria-label="Search documents"
-                className="w-full h-[42px] pl-10 pr-4 rounded-xl bg-white border border-gray-200 text-sm outline-none focus:border-gray-400" />
-            </div>
+            <PageHead title="Document Library" rest={docsRecords.length ? `${docsRecords.length} document${docsRecords.length === 1 ? '' : 's'}` : 'Nothing here yet'} docs={<DocsLink view="docs" />}
+              left={<div className="gh-seg" role="group" aria-label="Layout">
+                <button type="button" aria-pressed={docsLayout === 'tiles'} onClick={() => setDocsLayoutSaved('tiles')} title="Tiles"><span>Tiles</span></button>
+                <button type="button" aria-pressed={docsLayout === 'table'} onClick={() => setDocsLayoutSaved('table')} title="Table"><span>Table</span></button>
+              </div>}>
+              <div className="gh-search"><Search aria-hidden /><input value={docsQuery} onChange={(e) => setDocsQuery(e.target.value)} placeholder="Search" title="Search by quote number, client, date or status" aria-label="Search documents" /></div>
+            </PageHead>
             {(() => {
               const q = docsQuery.trim().toLowerCase();
               const list = docsRecords.filter((r: any) => !q || [r.qn_number, r.qn, getManifestTitle(r), r.date, r.quote_date, r.status, r.created_by_email].some((x) => String(x || '').toLowerCase().includes(q)));
-              if (!docsRecords.length) return <div className="py-20 text-center text-gray-400 font-medium text-xs tracking-wider border-2 border-dashed border-gray-200 rounded-3xl bg-gray-50">Generate a PDF to add it to the Library.</div>;
+              if (!docsRecords.length) return <div className="py-20 text-center text-gray-400 text-xs border-2 border-dashed border-gray-200 rounded-lg bg-gray-50">Generate a PDF to add it to the Library.</div>;
               if (!list.length) return <p className="py-16 text-center text-sm text-gray-500">No document matches “{docsQuery}”.</p>;
               return docsLayout === 'table' ? (
-                <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-                  <div className="overflow-x-auto">
-                    <table className="min-w-full text-left text-sm" data-testid="docs-table">
-                      <thead><tr className="bg-gray-50 border-b border-gray-200 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
-                        <th className="px-4 py-2.5">Document</th><th className="px-4 py-2.5">Client</th><th className="px-4 py-2.5">Date</th><th className="px-4 py-2.5">Status</th><th className="px-4 py-2.5 text-right">Amount</th><th className="px-4 py-2.5 w-[1%]"><span className="sr-only">Actions</span></th>
+                <div className="gh-bleed">
+                  <div>
+                    <table className="gh-table" data-testid="docs-table">
+                      <thead><tr>
+                        <th>Document</th><th>Client</th><th>Date</th><th>Status</th><th className="n">Amount</th><th><span className="sr-only">Actions</span></th>
                       </tr></thead>
-                      <tbody className="divide-y divide-gray-100">
+                      <tbody>
                         {list.map((r: any) => (
-                          <tr key={r.id} className="hover:bg-gray-50">
-                            <td className="px-4 py-3 font-semibold text-gray-900 whitespace-nowrap"><span className="inline-flex items-center gap-2"><FileText className="w-4 h-4 text-gray-400" aria-hidden />{r.qn_number || r.qn}</span></td>
-                            <td className="px-4 py-3 text-gray-700 max-w-[260px] truncate">{getManifestTitle(r)}</td>
-                            <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{r.date || r.quote_date}</td>
-                            <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{r.status}</td>
-                            <td className="px-4 py-3 text-gray-800 text-right tabular-nums whitespace-nowrap">{getFieldValue(r, { name: 'subtotal', sectionTitle: 'Quote Details' })}</td>
-                            <td className="px-4 py-3 whitespace-nowrap">
+                          <tr key={r.id} data-row>
+                            <td><span className="inline-flex items-center gap-2">{r.qn_number || r.qn}</span></td>
+                            <td className="truncate max-w-[260px]">{getManifestTitle(r)}</td>
+                            <td className="text-gray-500">{r.date || r.quote_date}</td>
+                            <td className="text-gray-500">{r.status}</td>
+                            <td className="n">{getFieldValue(r, { name: 'subtotal', sectionTitle: 'Quote Details' })}</td>
+                            <td>
                               <div className="flex gap-2 justify-end">
-                                <button onClick={() => handleViewDocument(r)} className="px-2.5 py-1 bg-white border border-gray-200 rounded text-[10px] font-bold uppercase hover:bg-gray-50 text-gray-700">View</button>
-                                <button onClick={() => handleGeneratePDF(r)} className="px-2.5 py-1 bg-gray-900 text-white rounded text-[10px] font-bold uppercase hover:bg-gray-800">Export</button>
-                                <button onClick={() => handleDelete(r.id)} className="px-2 py-1 text-red-500 hover:bg-red-50 rounded" aria-label={`Delete ${r.qn_number || 'document'}`}><Trash className="w-3.5 h-3.5" /></button>
+                                <button onClick={() => handleViewDocument(r)} className="gh-btn second">View</button>
+                                <button onClick={() => handleGeneratePDF(r)} className="gh-btn second">Export</button>
+                                <button onClick={() => handleDelete(r.id)} className="gh-btn quiet icon" aria-label={`Delete ${r.qn_number || 'document'}`}><Trash className="w-3.5 h-3.5" /></button>
                               </div>
                             </td>
                           </tr>
@@ -3965,18 +3935,16 @@ Command: ${dashCommand}`;
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6" data-testid="docs-tiles">
+                <div className="gh-tiles" data-testid="docs-tiles">
                   {list.map((r: any, i: number) => (
-                    <div key={r.id || i} className="relative bg-white border border-gray-200 p-6 rounded-2xl shadow-sm hover:shadow-md transition-all group flex flex-col">
-                      <button onClick={e => { e.stopPropagation(); handleDelete(r.id); }} aria-label={`Delete ${r.qn_number || 'document'}`} className="absolute top-4 right-4 w-7 h-7 bg-red-50 text-red-500 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-red-500 hover:text-white transition-all z-10 active:scale-95"><Trash className="w-4 h-4" /></button>
-                      <div className="flex justify-between items-start mb-6">
-                        <div className="w-10 h-10 bg-gray-100 text-gray-600 rounded-xl flex items-center justify-center font-bold text-[10px] border border-gray-200 group-hover:bg-gray-900 group-hover:text-white transition-colors">PDF</div>
-                        <span className="text-[9px] font-semibold text-gray-500 uppercase tracking-widest bg-gray-50 px-2.5 py-1 rounded-md border border-gray-100">{r.date || r.quote_date}</span>
-                      </div>
-                      <div className="flex-1"><h4 className="font-bold text-lg mb-1 text-gray-900">{r.qn_number || r.qn}</h4><p className="text-[11px] text-gray-500 mb-6 truncate font-medium">{getManifestTitle(r)}</p></div>
-                      <div className="flex gap-2">
-                        <button onClick={(e) => { e.stopPropagation(); handleViewDocument(r); }} className="flex-1 py-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-700 rounded text-[9px] font-bold uppercase tracking-wider active:scale-95 transition-transform">View</button>
-                        <button onClick={(e) => { e.stopPropagation(); handleGeneratePDF(r); }} className="flex-1 py-1.5 bg-gray-900 hover:bg-gray-800 text-white rounded text-[9px] font-bold uppercase tracking-wider active:scale-95 transition-transform">Export</button>
+                    <div key={r.id || i} className="gh-tile">
+                      <span className="text-gray-500 gh-num">{r.date || r.quote_date}</span>
+                      <h4 className="font-bold mt-1">{r.qn_number || r.qn}</h4>
+                      <p className="truncate">{getManifestTitle(r)}</p>
+                      <div className="flex gap-2 mt-6">
+                        <button onClick={(e) => { e.stopPropagation(); handleViewDocument(r); }} className="gh-btn second">View</button>
+                        <button onClick={(e) => { e.stopPropagation(); handleGeneratePDF(r); }} className="gh-btn second">Export</button>
+                        <button onClick={(e) => { e.stopPropagation(); handleDelete(r.id); }} aria-label={`Delete ${r.qn_number || 'document'}`} className="gh-btn quiet icon ml-auto"><Trash /></button>
                       </div>
                     </div>
                   ))}
@@ -3988,25 +3956,17 @@ Command: ${dashCommand}`;
 
         {currentView === "new_entry" && (
           <div className="animate-in slide-in-from-bottom-4 duration-500">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4 border-b border-gray-100 pb-6">
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">{editingId ? "Revise Entry" : "Create Entry"}</h2><DocsLink view="new_entry" /></div>
-                <div className="flex items-center gap-2 mt-1">
-                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Quote ID:</span>
-                  <input type="text" value={qn} onChange={(e) => setQn(e.target.value)} className="bg-transparent border-b border-dashed border-gray-300 hover:border-gray-500 focus:border-indigo-500 text-xs font-bold text-gray-700 outline-none w-48 transition-colors" placeholder="Auto-generated on Save" />
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <button onClick={() => { setEditingId(null); setCurrentView('pipeline'); setSelectedRecord(null); }} className="px-4 py-2 text-xs font-semibold text-gray-500 hover:text-gray-900 active:scale-95 transition-transform">Discard</button>
-                <button onClick={handleSave} disabled={isSavingRecord} className={`bg-white text-white px-6 py-2.5 rounded-xl font-semibold text-xs shadow-sm transition-transform ${isSavingRecord ? 'opacity-50 cursor-not-allowed' : 'hover:bg-gray-800 active:scale-95'}`} style={{ backgroundColor: '#111827' }}>{isSavingRecord ? 'Saving...' : 'Save'}</button>
-              </div>
-            </div>
+            <PageHead title={editingId ? "Revise Entry" : "Create Entry"} docs={<DocsLink view="new_entry" />}
+              rest={qn || 'The quote number is given when you save'}>
+              <button onClick={() => { setEditingId(null); setCurrentView('pipeline'); setSelectedRecord(null); }} className="gh-btn second">Discard</button>
+              <button onClick={handleSave} disabled={isSavingRecord} className="gh-btn">{isSavingRecord ? 'Saving...' : 'Save'}</button>
+            </PageHead>
 
-            <div className="py-6 mb-2 border-b border-gray-200 grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="space-y-1.5"><label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Ref ID</label><input readOnly className="w-full bg-gray-50 border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium text-gray-400 outline-none cursor-not-allowed italic" value={qn || "Auto-generated on save"} /></div>
-              <div className="space-y-1.5"><label className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">Date</label><input type="date" className="w-full bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium outline-none focus:border-gray-400" value={date} onChange={e => setDate(e.target.value)} /></div>
+<div className="py-5 border-t border-b border-gray-200 grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="space-y-1.5"><label className="text-xs text-gray-500 ml-1">Ref ID</label><input className="gh-input w-full" value={qn} onChange={(e) => setQn(e.target.value)} aria-label="Ref ID" placeholder="Auto-generated on Save" /></div>
+              <div className="space-y-1.5"><label className="text-xs text-gray-500 ml-1">Date</label><input type="date" className="gh-input w-full" value={date} onChange={e => setDate(e.target.value)} /></div>
               <div className="space-y-1.5">
-                <span className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1 block">Colour tag</span>
+                <span className="text-xs text-gray-500 ml-1 block">Colour tag</span>
                 <div className="h-[42px] flex items-center"><TagPicker value={formTag} onChange={setFormTag} /></div>
               </div>
             </div>
@@ -4022,9 +3982,9 @@ Command: ${dashCommand}`;
               {blueprint.filter(s => s.title.toLowerCase() !== "status logs" && !s.is_log).map((section, sIdx) => (
                 <div key={sIdx} className="pt-4 pb-8 border-b border-gray-200">
                   <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4 border-b border-gray-100 pb-4">
-                    <h3 className="text-xl font-semibold text-gray-900 flex items-center gap-3"><span className="w-1.5 h-1.5 bg-[var(--sindoor)] rounded-full"></span>{section.title}</h3>
+                    <h3 className="font-bold">{section.title}</h3>
                     {section.allow_multiple && (
-                      <button onClick={() => { const nd = { ...dynamicData }; nd[section.title] = [...(nd[section.title] || []), {}]; setDynamicData(nd); }} className="text-[10px] font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 px-4 py-2 rounded-lg uppercase tracking-wider active:scale-95 transition-transform">+ Add Row</button>
+                      <button onClick={() => { const nd = { ...dynamicData }; nd[section.title] = [...(nd[section.title] || []), {}]; setDynamicData(nd); }} className="gh-btn second">+ Add Row</button>
                     )}
                   </div>
 
@@ -4088,13 +4048,13 @@ Command: ${dashCommand}`;
 
                             return (
                               <div key={fIdx} className="space-y-1.5 relative">
-                                <label htmlFor={fieldId} className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">{f.label}</label>
+                                <label htmlFor={fieldId} className="text-xs text-gray-500 ml-1">{f.label}</label>
                                 {f.type === "dropdown" || f.type === "master_status" ? (
                                   <select
                                     id={fieldId}
                                     value={row[f.name] || ""}
                                     onChange={e => updateDynamicDataField(section.title, f.name, e.target.value, rIdx)}
-                                    className="w-full bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-gray-400 shadow-sm"
+                                    className="gh-input w-full"
                                   >
                                     <option value="">Select...</option>
                                     {Array.from(new Set([
@@ -4103,11 +4063,11 @@ Command: ${dashCommand}`;
                                     ])).map((o, i) => <option key={i} value={o}>{o}</option>)}
                                   </select>
                                 ) : f.type === "logged_in" ? (
-                                  <input id={fieldId} type="text" readOnly value={user?.email || ""} className="w-full bg-gray-100 border border-gray-200 px-4 py-2.5 rounded-xl text-xs font-medium outline-none shadow-sm cursor-not-allowed text-gray-500" />
+                                  <input id={fieldId} type="text" readOnly value={user?.email || ""} className="gh-input w-full cursor-not-allowed" />
                                 ) : f.type === "file" || f.type === "attachment" ? (
                                   <div className="flex flex-col gap-1">
-                                    <input id={fieldId} type="file" onChange={e => { const file = e.target.files[0]; if (file) { const reader = new FileReader(); reader.onload = (ev) => { updateDynamicDataField(section.title, f.name, ev.target.result, rIdx) }; reader.readAsDataURL(file); } }} className="w-full bg-white border border-gray-200 px-4 py-2 rounded-xl text-xs font-medium outline-none shadow-sm focus:border-gray-400 file:mr-4 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-[10px] file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer" />
-                                    {(row[f.name]) && <span className="text-[9px] text-green-600 font-bold ml-1"><Check className="w-3 h-3 inline mr-1" /> File Attached</span>}
+                                    <input id={fieldId} type="file" onChange={e => { const file = e.target.files[0]; if (file) { const reader = new FileReader(); reader.onload = (ev) => { updateDynamicDataField(section.title, f.name, ev.target.result, rIdx) }; reader.readAsDataURL(file); } }} className="gh-input w-full cursor-pointer" />
+                                    {(row[f.name]) && <span className="text-xs text-green-600 font-bold ml-1"><Check className="w-3 h-3 inline mr-1" /> File Attached</span>}
                                   </div>
                                 ) : f.type === "paragraph" ? (
                                   <div className="flex flex-col gap-1">
@@ -4116,10 +4076,10 @@ Command: ${dashCommand}`;
                                       value={row[f.name] || ""}
                                       maxLength={1500}
                                       onChange={e => updateDynamicDataField(section.title, f.name, e.target.value, rIdx)}
-                                      className="w-full bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-gray-400 shadow-sm min-h-[100px] resize-y"
+                                      className="gh-textarea w-full"
                                       placeholder="Enter text..."
                                     />
-                                    <span className="text-[9px] text-gray-400 text-right">{(row[f.name] || "").length}/1500</span>
+                                    <span className="text-xs text-gray-400 text-right">{(row[f.name] || "").length}/1500</span>
                                   </div>
                                 ) : (
                                   <SuggestInput
@@ -4134,14 +4094,14 @@ Command: ${dashCommand}`;
                                       const fill = company.fillFrom(section.fields, f, v, name => row[name]);
                                       Object.entries(fill).forEach(([k, val]) => updateDynamicDataField(section.title, k, val, rIdx));
                                     }}
-                                    className={`w-full bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-xs font-medium outline-none focus:border-gray-400 shadow-sm ${f.type === 'calculated' ? 'bg-gray-100 cursor-not-allowed text-indigo-700 font-bold' : ''}`}
+                                    className={`gh-input w-full ${f.type === 'calculated' ? 'bg-gray-100 cursor-not-allowed text-indigo-700 font-bold' : ''}`}
                                     placeholder={hasMasterValues ? "Select or type..." : "..."}
                                   />
                                 )}
                               </div>
                             );
                           })}
-                          <button onClick={() => { const nd = { ...dynamicData }; nd[section.title].splice(rIdx, 1); Object.keys(cascadeSeen.current).forEach(k => { if (k.includes(`|${section.title}|`)) delete cascadeSeen.current[k]; }); setDynamicData(nd); }} className="absolute -top-3 -right-3 bg-white text-red-500 hover:text-white hover:bg-red-500 w-7 h-7 rounded-full border border-gray-200 shadow-sm flex items-center justify-center text-xs transition-colors active:scale-95"><X className="w-4 h-4" /></button>
+                          <button onClick={() => { const nd = { ...dynamicData }; nd[section.title].splice(rIdx, 1); Object.keys(cascadeSeen.current).forEach(k => { if (k.includes(`|${section.title}|`)) delete cascadeSeen.current[k]; }); setDynamicData(nd); }} className="absolute -top-3 -right-3 bg-white text-red-500 hover:text-white hover:bg-red-500 w-7 h-7 rounded-full border border-gray-200 flex items-center justify-center text-xs transition-colors"><X className="w-4 h-4" /></button>
                         </div>
                       ))}
                     </div>
@@ -4201,13 +4161,13 @@ Command: ${dashCommand}`;
 
                         return (
                           <div key={fIdx} className="space-y-1.5 relative">
-                            <label htmlFor={fieldId} className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest ml-1">{f.label}</label>
+                            <label htmlFor={fieldId} className="text-xs text-gray-500 ml-1">{f.label}</label>
                             {f.type === "dropdown" || f.type === "master_status" ? (
                               <select
                                 id={fieldId}
                                 value={dynamicData[section.title]?.[f.name] || ""}
                                 onChange={e => updateDynamicDataField(section.title, f.name, e.target.value)}
-                                className="w-full bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium outline-none focus:border-gray-400"
+                                className="gh-input w-full"
                               >
                                 <option value="">Select...</option>
                                 {Array.from(new Set([
@@ -4216,11 +4176,11 @@ Command: ${dashCommand}`;
                                 ])).map((o, i) => <option key={i} value={o}>{o}</option>)}
                               </select>
                             ) : f.type === "logged_in" ? (
-                              <input id={fieldId} type="text" readOnly value={user?.email || ""} className="w-full bg-gray-100 border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium outline-none cursor-not-allowed text-gray-500" />
+                              <input id={fieldId} type="text" readOnly value={user?.email || ""} className="gh-input w-full cursor-not-allowed" />
                             ) : f.type === "file" || f.type === "attachment" ? (
                               <div className="flex flex-col gap-1">
-                                <input id={fieldId} type="file" onChange={e => { const file = e.target.files[0]; if (file) { const reader = new FileReader(); reader.onload = (ev) => { updateDynamicDataField(section.title, f.name, ev.target.result) }; reader.readAsDataURL(file); } }} className="w-full bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 px-4 py-2 rounded-xl text-sm font-medium outline-none focus:border-gray-400 file:mr-4 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100 cursor-pointer" />
-                                {(dynamicData[section.title]?.[f.name]) && <span className="text-[9px] text-green-600 font-bold ml-1"><Check className="w-3 h-3 inline mr-1" /> File Attached</span>}
+                                <input id={fieldId} type="file" onChange={e => { const file = e.target.files[0]; if (file) { const reader = new FileReader(); reader.onload = (ev) => { updateDynamicDataField(section.title, f.name, ev.target.result) }; reader.readAsDataURL(file); } }} className="gh-input w-full cursor-pointer" />
+                                {(dynamicData[section.title]?.[f.name]) && <span className="text-xs text-green-600 font-bold ml-1"><Check className="w-3 h-3 inline mr-1" /> File Attached</span>}
                               </div>
                             ) : f.type === "paragraph" ? (
                               <div className="flex flex-col gap-1">
@@ -4229,10 +4189,10 @@ Command: ${dashCommand}`;
                                   value={dynamicData[section.title]?.[f.name] || ""}
                                   maxLength={1500}
                                   onChange={e => updateDynamicDataField(section.title, f.name, e.target.value)}
-                                  className="w-full bg-gray-50 hover:bg-white focus:bg-white border border-gray-200 px-4 py-2.5 rounded-xl text-sm font-medium outline-none focus:border-gray-400 min-h-[100px] resize-y"
+                                  className="gh-textarea w-full"
                                   placeholder="Enter text..."
                                 />
-                                <span className="text-[9px] text-gray-400 text-right">{(dynamicData[section.title]?.[f.name] || "").length}/1500</span>
+                                <span className="text-xs text-gray-400 text-right">{(dynamicData[section.title]?.[f.name] || "").length}/1500</span>
                               </div>
                             ) : (
                               <SuggestInput
@@ -4248,7 +4208,7 @@ Command: ${dashCommand}`;
                                   const fill = company.fillFrom(section.fields, f, v, name => dynamicData[section.title]?.[name]);
                                   Object.entries(fill).forEach(([k, val]) => updateDynamicDataField(section.title, k, val));
                                 }}
-                                className={`w-full border px-4 py-2.5 rounded-xl text-sm font-medium outline-none shadow-sm ${f.type === 'calculated' ? 'bg-indigo-50 text-indigo-700 font-bold cursor-not-allowed border-gray-200' : 'bg-gray-50 hover:bg-white focus:bg-white focus:border-gray-400 border-gray-200'}`}
+                                className={`gh-input w-full ${f.type === 'calculated' ? 'cursor-not-allowed' : ''}`}
                                 placeholder={hasMasterValues ? "Select or type..." : "..."}
                               />
                             )}
@@ -4265,28 +4225,28 @@ Command: ${dashCommand}`;
 
         {currentView === "copilot" && (
           <div className="flex flex-col h-[calc(100vh-6rem)] animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-5xl mx-auto">
-            <header className="mb-6"><div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">Bloomgard AI</h2><DocsLink view="copilot" /></div><p className="text-[10px] font-semibold text-indigo-500 uppercase tracking-widest mt-1">Deep Data Analysis</p></header>
-            <div className="flex-1 bg-white border border-gray-200 rounded-[2rem] shadow-sm flex flex-col overflow-hidden">
+            <header className="mb-6"><div className="flex items-center gap-3 flex-wrap"><h2 className="text-3xl font-bold text-gray-900">Bloomgard AI</h2><DocsLink view="copilot" /></div><p className="text-xs text-indigo-500 mt-1">Deep Data Analysis</p></header>
+            <div className="flex-1 bg-white border border-gray-200 rounded-lg flex flex-col overflow-hidden">
               <div className="flex-1 overflow-y-auto p-4 md:p-8 space-y-6 bg-gray-50/30">
                 {chatHistory.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-center opacity-50 px-4"><div className="mb-4 flex justify-center"><Brain className="w-12 h-12 text-gray-400" /></div><p className="text-sm font-bold text-gray-700">How can I help you analyze your pipeline today?</p><p className="text-[11px] font-semibold uppercase tracking-widest text-gray-400 mt-2">I can read your manifest data in real-time.</p></div>
+                  <div className="h-full flex flex-col items-center justify-center text-center opacity-50 px-4"><div className="mb-4 flex justify-center"><Brain className="w-12 h-12 text-gray-400" /></div><p className="text-sm font-bold text-gray-700">How can I help you analyze your pipeline today?</p><p className="text-xs text-gray-400 mt-2">I can read your manifest data in real-time.</p></div>
                 ) : chatHistory.map((msg, i) => (
-                  <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[85%] md:max-w-[80%] rounded-2xl p-5 shadow-sm text-sm leading-relaxed ${msg.role === 'user' ? 'bg-gray-900 text-white rounded-br-none' : 'bg-white border border-gray-200 text-gray-700 rounded-bl-none'}`}>{msg.role === 'ai' ? formatAIText(msg.content) : msg.content}</div></div>
+                  <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}><div className={`max-w-[85%] md:max-w-[80%] rounded-lg p-5 text-sm leading-relaxed ${msg.role === 'user' ? 'bg-gray-900 text-white rounded-br-none' : 'bg-white border border-gray-200 text-gray-700 rounded-bl-none'}`}>{msg.role === 'ai' ? formatAIText(msg.content) : msg.content}</div></div>
                 ))}
-                {isThinking && <div className="flex justify-start"><div className="bg-white border border-gray-200 rounded-2xl rounded-bl-none p-5 shadow-sm flex items-center gap-3"><div className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div><span className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest">Analyzing...</span></div></div>}
+                {isThinking && <div className="flex justify-start"><div className="bg-white border border-gray-200 rounded-lg rounded-bl-none p-5 flex items-center gap-3"><div className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin"></div><span className="text-xs text-indigo-500">Analyzing...</span></div></div>}
                 <div ref={chatEndRef} />
               </div>
               <div className="p-4 md:p-6 bg-white border-t border-gray-100">
                 <div className="relative max-w-4xl mx-auto flex flex-col gap-3">
                   <div className="flex flex-wrap gap-2">
-                    <button onClick={() => handleSendChatAI("Where has each client/quote reached in follow-ups?")} className="bg-white border border-gray-200 text-gray-600 px-3 py-1.5 rounded-full text-[10px] font-semibold hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 shadow-sm transition-colors active:scale-95">Where are clients in follow-ups?</button>
-                    <button onClick={() => handleSendChatAI("Summarize recent emails from the inbox")} className="bg-white border border-gray-200 text-gray-600 px-3 py-1.5 rounded-full text-[10px] font-semibold hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 shadow-sm transition-colors active:scale-95">Summarize inbox emails</button>
-                    <button onClick={() => handleSendChatAI("What master data fields are configured?")} className="bg-white border border-gray-200 text-gray-600 px-3 py-1.5 rounded-full text-[10px] font-semibold hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 shadow-sm transition-colors active:scale-95">What master data is set up?</button>
-                    <button onClick={() => handleSendChatAI("What are my most sold products?")} className="bg-white border border-gray-200 text-gray-600 px-3 py-1.5 rounded-full text-[10px] font-semibold hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 shadow-sm transition-colors active:scale-95">Most sold products</button>
+                    <button onClick={() => handleSendChatAI("Where has each client/quote reached in follow-ups?")} className="gh-btn second">Where are clients in follow-ups?</button>
+                    <button onClick={() => handleSendChatAI("Summarize recent emails from the inbox")} className="gh-btn second">Summarize inbox emails</button>
+                    <button onClick={() => handleSendChatAI("What master data fields are configured?")} className="gh-btn second">What master data is set up?</button>
+                    <button onClick={() => handleSendChatAI("What are my most sold products?")} className="gh-btn second">Most sold products</button>
                   </div>
                   <div className="relative">
-                    <input value={currentInput} onChange={e => setCurrentInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSendChatAI()} placeholder="Ask a question about your pipeline data..." className="w-full bg-gray-50 border border-gray-200 pl-4 md:pl-6 pr-14 py-4 rounded-xl text-sm font-medium outline-none focus:bg-white focus:border-indigo-400 shadow-inner" />
-                    <button onClick={() => handleSendChatAI()} disabled={isThinking || !currentInput.trim() || !tenantId} className="absolute right-3 top-1/2 -translate-y-1/2 bg-indigo-600 text-white w-9 h-9 rounded-lg flex items-center justify-center hover:bg-indigo-700 disabled:bg-gray-300 shadow-sm active:scale-95 transition-transform">↑</button>
+                    <input value={currentInput} onChange={e => setCurrentInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSendChatAI()} placeholder="Ask a question about your pipeline data..." className="gh-input w-full md:pl-6" />
+                    <button onClick={() => handleSendChatAI()} disabled={isThinking || !currentInput.trim() || !tenantId} className="absolute right-3 top-1/2 -translate-y-1/2 bg-indigo-600 text-white w-9 h-9 rounded-lg flex items-center justify-center hover:bg-indigo-700 disabled:bg-gray-300">↑</button>
                   </div>
                 </div>
               </div>
@@ -4299,18 +4259,18 @@ Command: ${dashCommand}`;
 
       {selectedRecord && (
         <div
-          className="fixed inset-0 z-[150] flex justify-end bg-gray-900/40 backdrop-blur-sm animate-in fade-in duration-200"
+          className="fixed inset-0 z-[150] flex justify-end bg-black/30"
           role="dialog"
           aria-modal="true"
           aria-label={`Quote ${selectedRecord.qn_number || selectedRecord.qn || ''}`}
           onMouseDown={(e) => { if (e.target === e.currentTarget) setSelectedRecord(null); }}
         >
-          <div ref={quotePanelRef} className="w-full max-w-2xl h-full bg-white shadow-2xl p-6 md:p-10 overflow-y-auto animate-in slide-in-from-right duration-300 border-l border-gray-200">
+          <div ref={quotePanelRef} className="gh-panel w-full max-w-2xl h-full px-5 py-6 md:px-10 overflow-y-auto">
             <FindInQuote scope={quotePanelRef} resetKey={selectedRecord.id || ''} />
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-10 gap-6">
               <div>
-                <h3 className="text-2xl font-bold text-gray-900 break-words pr-4">{getManifestTitle()}</h3>
-                <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-widest mt-1">Ref ID: {selectedRecord.qn_number || selectedRecord.qn || selectedRecord.id?.slice(0, 8).toUpperCase()}</p>
+                <h3 className="text-2xl tracking-[-0.032em] font-bold break-words pr-4">{getManifestTitle()}.</h3>
+                <p className="text-xs text-gray-500 mt-1">Ref ID: {selectedRecord.qn_number || selectedRecord.qn || selectedRecord.id?.slice(0, 8).toUpperCase()}</p>
                 <div className="mt-3" data-find-skip>
                   <TagPicker value={tagOf(selectedRecord)} size={20} onChange={async (t) => {
                     const fields = { ...(selectedRecord.custom_fields || {}), color_tag: t };
@@ -4327,7 +4287,7 @@ Command: ${dashCommand}`;
                     {selectedRecord.custom_metadata.plugin_links.filter((l: any) => /^https?:\/\//.test(String(l?.url || ''))).map((l: any) => (
                       <a key={`${l.label}-${l.url}`} href={l.url} target="_blank" rel="noopener noreferrer"
                         title={`From ${l.by}`}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-white text-xs font-semibold text-gray-800 hover:border-gray-400">
+                        className="gh-btn second">
                         <span className="text-gray-400 font-normal">{l.by} ·</span> {l.label} ↗
                       </a>
                     ))}
@@ -4335,9 +4295,9 @@ Command: ${dashCommand}`;
                 )}
               </div>
               <div className="flex gap-2">
-                <button onClick={() => loadRecordForEditing(selectedRecord)} className="w-10 h-10 bg-gray-50 border border-gray-200 rounded-lg flex items-center justify-center hover:bg-gray-100 text-gray-600 active:scale-95 transition-transform" title="Edit"><Pen className="w-4 h-4" /></button>
-                <button onClick={() => handleDelete(selectedRecord.id)} className="w-10 h-10 bg-red-50 border border-red-100 text-red-500 rounded-lg flex items-center justify-center hover:bg-red-100 active:scale-95 transition-transform" title="Delete"><Trash className="w-4 h-4" /></button>
-                <button onClick={() => setSelectedRecord(null)} className="w-10 h-10 bg-gray-50 border border-gray-200 rounded-lg flex items-center justify-center text-gray-500 hover:bg-gray-200 active:scale-95 transition-transform" title="Close" aria-label="Close quote"><X className="w-4 h-4" /></button>
+                <button onClick={() => loadRecordForEditing(selectedRecord)} className="gh-btn quiet icon" title="Edit"><Pen className="w-4 h-4" /></button>
+                <button onClick={() => handleDelete(selectedRecord.id)} className="gh-btn quiet icon" title="Delete"><Trash className="w-4 h-4" /></button>
+                <button onClick={() => setSelectedRecord(null)} className="gh-btn quiet icon" title="Close" aria-label="Close quote"><X className="w-4 h-4" /></button>
               </div>
             </div>
 
@@ -4346,7 +4306,7 @@ Command: ${dashCommand}`;
             {selectedRecord.status === 'Lead' && (
               <button
                 onClick={() => updateStatus(selectedRecord.id, allStatuses.find((s: string) => s !== 'Lead') || 'Inquiry')}
-                className="mb-8 px-6 py-2.5 rounded-xl text-xs font-bold uppercase tracking-widest shadow-md active:scale-95 transition-all bg-gray-900 text-white w-full"
+                className="gh-btn mb-8 w-full"
               >
                 <Zap className="w-4 h-4 inline mr-2" /> Convert to Quote
               </button>
@@ -4375,56 +4335,56 @@ Command: ${dashCommand}`;
 
             <div className="space-y-8">
               {selectedRecord.status === 'Lead' && (
-                <div className="bg-amber-50/50 p-6 rounded-2xl border border-amber-200 shadow-sm mb-8">
-                  <h4 className="text-[10px] font-bold uppercase tracking-widest text-amber-700 mb-4 border-b border-amber-200 pb-2"><Mail className="w-4 h-4 inline mr-2 align-text-bottom" /> Original Lead Email</h4>
+                <div className="bg-amber-50/50 p-6 rounded-lg border border-amber-200 mb-8">
+                  <h4 className="text-xs text-amber-700 mb-4 border-b border-amber-200 pb-2"><Mail className="w-4 h-4 inline mr-2 align-text-bottom" /> Original Lead Email</h4>
                   <div className="mb-4">
-                    <p className="text-[9px] font-bold text-amber-600 uppercase">Subject</p>
-                    <p className="text-sm font-medium text-amber-900">{selectedRecord.custom_metadata?.lead_email_subject || 'No Subject'}</p>
+                    <p className="text-xs text-amber-600">Subject</p>
+                    <p className="text-sm text-amber-900">{selectedRecord.custom_metadata?.lead_email_subject || 'No Subject'}</p>
                   </div>
                   <div className="mb-6">
-                    <p className="text-[9px] font-bold text-amber-600 uppercase">Message Body</p>
-                    <div className="bg-white/80 p-4 rounded-xl text-xs text-gray-800 whitespace-pre-wrap border border-amber-100 mt-1 max-h-60 overflow-y-auto">
+                    <p className="text-xs text-amber-600">Message Body</p>
+                    <div className="bg-white/80 p-4 rounded-lg text-xs text-gray-800 whitespace-pre-wrap border border-amber-100 mt-1 max-h-60 overflow-y-auto">
                       {selectedRecord.custom_metadata?.lead_email_body || 'No Body'}
                     </div>
                   </div>
 
-                  <h4 className="text-[10px] font-bold uppercase tracking-widest text-indigo-500 mb-4 border-b border-indigo-100 pb-2 mt-8"><Bot className="w-4 h-4 inline mr-2 align-text-bottom" /> AI Extracted Items</h4>
+                  <h4 className="text-xs text-indigo-500 mb-4 border-b border-indigo-100 pb-2 mt-8"><Bot className="w-4 h-4 inline mr-2 align-text-bottom" /> AI Extracted Items</h4>
                   {selectedRecord.custom_metadata?.ai_parsed_items?.length > 0 ? (
                     <div className="space-y-3">
                       {selectedRecord.custom_metadata.ai_parsed_items.map((item, idx) => (
                         <div key={idx} className="flex justify-between items-center bg-white p-3 rounded-lg border border-indigo-50">
                           <div>
                             <p className="text-sm font-bold text-gray-900">{item.item_name}</p>
-                            <p className="text-[9px] text-gray-400">Est. Price: ${item.unit_price}</p>
+                            <p className="text-xs text-gray-400">Est. Price: ${item.unit_price}</p>
                           </div>
-                          <span className="bg-indigo-50 text-indigo-700 px-3 py-1 rounded-full text-xs font-bold shadow-sm">x{item.quantity}</span>
+                          <span className="bg-indigo-50 text-indigo-700 px-3 py-1 rounded-full text-xs font-bold">x{item.quantity}</span>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-gray-500 italic">No items extracted.</p>
+                    <p className="text-xs text-gray-500">No items extracted.</p>
                   )}
                 </div>
               )}
 
               {blueprint.filter(s => s.title.toLowerCase() !== "status logs" && !s.is_log).map((section, sIdx) => {
                 return (
-                  <div key={sIdx} className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm">
-                    <h4 className="text-[10px] font-bold uppercase tracking-widest text-gray-500 mb-4 border-b border-gray-100 pb-2">{section.title}</h4>
+                  <div key={sIdx} className="gh-panel__sec">
+                    <h4>{section.title}</h4>
                     {section.allow_multiple ? (
                       <div className="space-y-4">
                         {(() => {
                           const items = extractArray(selectedRecord, section.title);
-                          if (!items || !items.length) return <p className="text-xs text-gray-400 font-medium">No records attached.</p>;
+                          if (!items || !items.length) return <p className="text-xs text-gray-400">No records attached.</p>;
                           return items.map((row, rIdx) => (
-                            <div key={rIdx} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-gray-50 p-4 rounded-xl border border-gray-100">
+                            <div key={rIdx} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3 py-3 border-b border-gray-200">
                               {section.fields.filter(f => f.type !== 'master_status').map((f, fIdx) => {
                                 const v = extractValue(row, f.name);
                                 return (
                                   <div key={fIdx} className="flex flex-col">
-                                    <p className="text-[9px] font-semibold text-gray-400 uppercase tracking-wider mb-0.5">{f.label}</p>
-                                    <p className="text-sm font-medium text-gray-900 break-words">
-                                      {f.type === 'file' || f.type === 'attachment' ? (v ? <span className="text-green-600 text-[10px] font-bold"><Check className="w-3 h-3 inline mr-1" /> File Secured</span> : '—') : (v !== '' && v != null ? String(v) : '—')}
+                                    <p className="text-xs text-gray-400 mb-0.5">{f.label}</p>
+                                    <p className="text-sm text-gray-900 break-words">
+                                      {f.type === 'file' || f.type === 'attachment' ? (v ? <span className="text-green-600 text-xs font-bold"><Check className="w-3 h-3 inline mr-1" /> File Secured</span> : '—') : (v !== '' && v != null ? String(v) : '—')}
                                     </p>
                                   </div>
                                 );
@@ -4434,17 +4394,17 @@ Command: ${dashCommand}`;
                         })()}
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-6 gap-x-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5">
                         {section.fields.filter(f => f.type !== 'master_status').map((f, fIdx) => {
                           const raw = extractValue(selectedRecord, f.name, section.title);
                           // a subtotal nobody typed is the sum of the line items, not a blank
                           const v = (raw === '' || raw == null) && /subtotal|amount|^total$/i.test(String(f.name))
                             ? itemsTotal(selectedRecord) : raw;
                           return (
-                            <div key={fIdx} className="flex flex-col border-b border-gray-50 pb-2">
-                              <p className="text-[9px] font-semibold text-gray-400 uppercase tracking-wider mb-0.5">{f.label}</p>
-                              <p className="text-sm font-medium text-gray-900 break-words">
-                                {f.type === 'file' || f.type === 'attachment' ? (v ? <span className="text-green-600 text-[10px] font-bold"><Check className="w-3 h-3 inline mr-1" /> File Secured</span> : '—')
+                            <div key={fIdx} className="flex flex-col border-b border-gray-200 py-2">
+                              <p className="text-xs text-gray-400 mb-0.5">{f.label}</p>
+                              <p className="text-sm text-gray-900 break-words">
+                                {f.type === 'file' || f.type === 'attachment' ? (v ? <span className="text-green-600 text-xs font-bold"><Check className="w-3 h-3 inline mr-1" /> File Secured</span> : '—')
                                   // a phone number is a call away; an email address opens a new message
                                   : v && /phone|mobile|whatsapp/i.test(f.name) ? <a className="underline decoration-dotted underline-offset-4" href={`tel:${String(v).replace(/[^0-9+]/g, '')}`}>{String(v)}</a>
                                   : v && /email/i.test(f.name) && /@/.test(String(v)) ? <a className="underline decoration-dotted underline-offset-4" href={`mailto:${String(v).trim()}`}>{String(v)}</a>
@@ -4460,9 +4420,9 @@ Command: ${dashCommand}`;
               })}
             </div>
 
-            <div className="mt-12 pt-8 border-t border-gray-100 grid grid-cols-2 sm:grid-cols-4 gap-4 pb-4">
-              <button onClick={() => handleViewDocument(selectedRecord)} className="bg-white border border-gray-200 text-gray-700 py-3.5 rounded-xl font-semibold text-xs hover:bg-gray-50 shadow-sm active:scale-95 transition-transform">Preview PDF</button>
-              <button onClick={() => handleGeneratePDF(selectedRecord)} className="bg-white border border-gray-200 text-gray-700 py-3.5 rounded-xl font-semibold text-xs hover:bg-gray-50 shadow-sm active:scale-95 transition-transform">Download PDF</button>
+            <div className="mt-10 flex flex-wrap gap-2 pb-4">
+              <button onClick={() => handleViewDocument(selectedRecord)} className="gh-btn second">Preview PDF</button>
+              <button onClick={() => handleGeneratePDF(selectedRecord)} className="gh-btn second">Download PDF</button>
               <button
                 onClick={async () => {
                   try {
@@ -4471,9 +4431,9 @@ Command: ${dashCommand}`;
                     navigator.clipboard?.writeText(r.url).catch(() => {});
                   } catch (e: any) { alert(e.message); }
                 }}
-                className="bg-white border border-gray-200 text-gray-700 py-3.5 rounded-xl font-semibold text-xs hover:bg-gray-50 shadow-sm active:scale-95 transition-transform"
+                className="gh-btn second"
               >Client link</button>
-              <button onClick={() => handleOpenEmailComposer(selectedRecord)} className="bg-gray-900 text-white py-3.5 rounded-xl font-semibold text-xs shadow-md hover:bg-gray-800 active:scale-95 transition-transform">Mail</button>
+              <button onClick={() => handleOpenEmailComposer(selectedRecord)} className="gh-btn order-first">Mail</button>
             </div>
             {shareLink?.quoteId === selectedRecord.id && (
               <div className="share-box" data-testid="share-link">
@@ -4491,14 +4451,14 @@ Command: ${dashCommand}`;
       )}
 
       {viewingDoc && (
-        <div className="fixed inset-0 z-[200] bg-gray-900/60 backdrop-blur-sm flex justify-center items-center p-4 lg:p-8 animate-in fade-in zoom-in-95 duration-300">
-          <div className="bg-white w-full max-w-6xl h-[90vh] rounded-2xl shadow-2xl flex flex-col overflow-hidden border border-gray-200">
+        <div className="fixed inset-0 z-[200] bg-black/30 flex justify-center items-center p-4 lg:p-8 animate-in fade-in zoom-in-95 duration-300">
+          <div className="bg-white w-full max-w-6xl h-[90vh] rounded-lg flex flex-col overflow-hidden border border-gray-200">
             <div className="bg-gray-50 border-b border-gray-200 px-6 py-4 flex justify-between items-center">
               <div className="flex items-center gap-4">
-                <div className="w-8 h-8 bg-gray-900 text-white rounded-lg flex items-center justify-center font-bold text-[10px] uppercase shadow-sm">DOC</div>
+                <div className="w-8 h-8 bg-gray-900 text-white rounded-lg flex items-center justify-center text-xs">DOC</div>
                 <div>
                   <h3 className="font-bold text-gray-900 text-sm">{viewingDoc.title}</h3>
-                  <p className="text-[9px] font-semibold text-gray-400 uppercase tracking-widest mt-0.5">Rendered Preview</p>
+                  <p className="text-xs text-gray-400 mt-0.5">Rendered Preview</p>
                 </div>
               </div>
               <div className="flex items-center gap-3">
@@ -4507,13 +4467,13 @@ Command: ${dashCommand}`;
                     setViewingDoc({ ...viewingDoc, html: iframeRef.current.contentDocument.documentElement.outerHTML });
                     alert("Edits saved! You can now export or email the updated document.");
                   }
-                }} className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-[10px] font-bold uppercase tracking-wider shadow-sm active:scale-95 transition-transform">Save Edits</button>
-                <button onClick={() => downloadDirectPDF(viewingDoc.html, viewingDoc.title)} className="bg-white border border-gray-200 hover:border-gray-400 text-gray-700 px-4 py-2 rounded-lg text-[10px] font-semibold uppercase tracking-wider shadow-sm hidden sm:block active:scale-95 transition-transform">Export PDF</button>
-                <button onClick={() => setViewingDoc(null)} className="w-8 h-8 flex items-center justify-center bg-gray-200 hover:bg-red-500 hover:text-white rounded-lg font-bold transition-colors active:scale-95 transition-transform"><X className="w-4 h-4" /></button>
+                }} className="gh-btn">Save Edits</button>
+                <button onClick={() => downloadDirectPDF(viewingDoc.html, viewingDoc.title)} className="gh-btn second hidden sm:block">Export PDF</button>
+                <button onClick={() => setViewingDoc(null)} className="w-8 h-8 flex items-center justify-center bg-gray-200 hover:bg-red-500 hover:text-white rounded-lg font-bold transition-colors"><X className="w-4 h-4" /></button>
               </div>
             </div>
             <div className="flex-1 bg-gray-100 p-2 md:p-6 flex justify-center overflow-hidden">
-              <div className="w-full max-w-4xl h-full bg-white shadow-xl overflow-y-auto border border-gray-300">
+              <div className="w-full max-w-4xl h-full bg-white overflow-y-auto border border-gray-300">
                 <iframe
                   ref={iframeRef}
                   sandbox="allow-same-origin"
@@ -4534,8 +4494,8 @@ Command: ${dashCommand}`;
       )}
 
       {previewTemplate && (
-        <div className="fixed inset-0 z-[300] bg-gray-900/50 backdrop-blur-[2px] flex items-center justify-center p-6" onMouseDown={e => { if (e.target === e.currentTarget) setPreviewTemplate(null); }}>
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden border border-gray-200">
+        <div className="fixed inset-0 z-[300] bg-black/30 flex items-center justify-center p-6" onMouseDown={e => { if (e.target === e.currentTarget) setPreviewTemplate(null); }}>
+          <div className="bg-white rounded-lg w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden border border-gray-200">
             <div className="flex items-center gap-3 px-5 py-3 border-b border-gray-200">
               <h3 className="font-semibold text-gray-900">{previewTemplate.name}</h3>
               <span className="agent-label">preview with placeholder tags</span>
@@ -4547,8 +4507,8 @@ Command: ${dashCommand}`;
       )}
 
       {showEmailModal && (
-        <div className="fixed inset-0 z-[300] bg-gray-900/40 backdrop-blur-[2px] flex justify-center items-end sm:items-center p-0 sm:p-6 animate-in fade-in duration-200" onMouseDown={e => { if (e.target === e.currentTarget) setShowEmailModal(false); }}>
-          <div className="compose w-full sm:max-w-2xl bg-white sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden border border-gray-200 max-h-[100dvh] sm:max-h-[90vh] animate-in slide-in-from-bottom-4 duration-300" role="dialog" aria-label="New message">
+        <div className="fixed inset-0 z-[300] bg-black/30 flex justify-center items-end sm:items-center p-0 sm:p-6 animate-in fade-in duration-200" onMouseDown={e => { if (e.target === e.currentTarget) setShowEmailModal(false); }}>
+          <div className="compose w-full sm:max-w-2xl bg-white sm:rounded-2xl flex flex-col overflow-hidden border border-gray-200 max-h-[100dvh] sm:max-h-[90vh] animate-in slide-in-from-bottom-4 duration-300" role="dialog" aria-label="New message">
             <div className="flex items-center gap-3 px-5 pt-4 pb-3">
               <span className="agent-orb agent-orb--sm" aria-hidden />
               <h3 className="compose__title">New message</h3>
@@ -4630,7 +4590,7 @@ Command: ${dashCommand}`;
                           <option key={r.id} value={r.id}>{r.qn_number} - {getManifestTitle(r)}</option>
                         ))}
                       </select>
-                      <span className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-[10px] text-gray-500">▼</span>
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none text-xs text-gray-500">▼</span>
                     </div>
                   </div>
 
@@ -4659,10 +4619,10 @@ Command: ${dashCommand}`;
                 {emailDraft.attachments && emailDraft.attachments.length > 0 && (
                   <div className="mt-3 space-y-2 max-h-40 overflow-y-auto pr-1">
                     {emailDraft.attachments.map((att, idx) => (
-                      <div key={idx} className="flex items-center justify-between bg-white border border-gray-200 px-3 py-2 rounded-xl">
+                      <div key={idx} className="flex items-center justify-between bg-white border border-gray-200 px-3 py-2 rounded-lg">
                         <div className="flex items-center gap-3 overflow-hidden">
-                          <div className="w-7 h-7 bg-white rounded flex items-center justify-center text-xs shadow-sm border border-gray-100 shrink-0"><Paperclip className="w-4 h-4" /></div>
-                          <p className="text-[11px] font-semibold text-gray-800 truncate">{att.filename}</p>
+                          <div className="w-7 h-7 bg-white rounded flex items-center justify-center text-xs border border-gray-100 shrink-0"><Paperclip className="w-4 h-4" /></div>
+                          <p className="text-xs font-semibold text-gray-800 truncate">{att.filename}</p>
                         </div>
                         <button
                           onClick={(e) => {
@@ -4684,7 +4644,7 @@ Command: ${dashCommand}`;
             </div>
             <div className="px-5 py-3 border-t border-gray-200 flex items-center gap-3">
               <button onClick={() => setShowEmailModal(false)} className="agent-btn">Discard</button>
-              <span className="text-[11px] text-gray-500 hidden sm:inline">{emailDraft.attachments?.length ? `${emailDraft.attachments.length} attachment${emailDraft.attachments.length === 1 ? "" : "s"}` : "Replies come back to your Inbox"}</span>
+              <span className="text-xs text-gray-500 hidden sm:inline">{emailDraft.attachments?.length ? `${emailDraft.attachments.length} attachment${emailDraft.attachments.length === 1 ? "" : "s"}` : "Replies come back to your Inbox"}</span>
               <button onClick={sendDraftedEmail} disabled={isSending} className="agent-create !py-2.5 !px-6 ml-auto disabled:opacity-60">{isSending ? 'Sending…' : 'Send'}</button>
             </div>
           </div>

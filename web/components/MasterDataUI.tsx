@@ -377,7 +377,7 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
     const rows = buildRows(grid.columns);
     const last = grid.columns[grid.columns.length - 1];
     return (
-      <div key={gi} className="mb-8 border border-gray-200 rounded-xl overflow-hidden shadow-sm bg-white inline-block min-w-full">
+      <div key={gi} className="mb-8 border border-gray-200 rounded-lg overflow-hidden bg-white inline-block min-w-full">
         <div className="overflow-x-auto">
           <table className="border-collapse text-sm w-full">
             <thead>
@@ -388,21 +388,21 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
                       {editing === `k-${col.id}` ? (
                         <input
                           autoFocus defaultValue={col.key_name}
-                          className="border border-[#436bf9] rounded px-1.5 py-0.5 text-xs font-semibold w-36 outline-none"
+                          className="gh-input w-36"
                           onBlur={(e) => renameKey(col.id, e.target.value)}
                           onKeyDown={(e) => { if (e.key === "Enter") renameKey(col.id, (e.target as HTMLInputElement).value); if (e.key === "Escape") setEditing(null); }}
                         />
                       ) : (
-                        <span className="cursor-pointer hover:text-[#436bf9]" onClick={() => !readOnly && setEditing(`k-${col.id}`)}>
+                        <span className="cursor-pointer hover:text-gray-900" onClick={() => !readOnly && setEditing(`k-${col.id}`)}>
                           {col.key_name}
                         </span>
                       )}
                       <span className="ml-auto flex items-center gap-1 opacity-0 group-hover/col:opacity-100 transition-opacity">
-                        <button title="AI knowledge" onClick={() => { setAiFor(col); setAiText(col.ai_description || ""); }} className="text-[#f042d7] hover:scale-110 transition-transform">
+                        <button title="AI knowledge" onClick={() => { setAiFor(col); setAiText(col.ai_description || ""); }} className="text-gray-900">
                           <Sparkles size={13} />
                         </button>
                         {!readOnly && col.id !== last.id && (
-                          <button title="Insert a column after this one" aria-label={`Insert a column after ${col.key_name}`} onClick={() => { setAddColFor(col.id); setInsertCol(true); setNewKey(schemaFields[0] || ""); }} className="text-gray-300 hover:text-[#436bf9]">
+                          <button title="Insert a column after this one" aria-label={`Insert a column after ${col.key_name}`} onClick={() => { setAddColFor(col.id); setInsertCol(true); setNewKey(schemaFields[0] || ""); }} className="text-gray-300 hover:text-gray-900">
                             <Columns3 size={13} />
                           </button>
                         )}
@@ -417,7 +417,7 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
                 ))}
                 {!readOnly && (
                   <th className="px-2 py-2 w-10">
-                    <button title="Add child column" onClick={() => { setAddColFor(last.id); setNewKey(schemaFields[0] || ""); }} className="w-6 h-6 rounded-md bg-[#436bf9] text-white flex items-center justify-center hover:scale-110 transition-transform">
+                    <button title="Add child column" onClick={() => { setAddColFor(last.id); setNewKey(schemaFields[0] || ""); }} className="w-6 h-6 rounded-md bg-gray-900 text-white flex items-center justify-center">
                       <Plus size={13} />
                     </button>
                   </th>
@@ -442,7 +442,7 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
                               onChange={(e) => setEditText(e.target.value)}
                               onBlur={() => saveEdit(cell.id)}
                               onKeyDown={(e) => { if (e.key === "Enter") saveEdit(cell.id); if (e.key === "Escape") setEditing(null); }}
-                              className="w-full px-3 py-2 text-sm outline-none border-2 border-[#436bf9] bg-white"
+                              className="w-full px-3 py-2 text-sm outline-none border-2 border-gray-900 bg-white"
                             />
                           ) : (
                             <div className="px-3 py-2 flex items-center">
@@ -474,7 +474,7 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
                                 setDraft({ ...draft, [ck]: "" });
                               }
                             }}
-                            className="w-full px-3 py-2 text-sm outline-none bg-transparent placeholder-gray-300 focus:bg-white focus:border-2 focus:border-[#436bf9] disabled:cursor-not-allowed"
+                            className="w-full px-3 py-2 text-sm outline-none bg-transparent placeholder-gray-300 focus:bg-white focus:border-2 focus:border-gray-900 disabled:cursor-not-allowed"
                           />
                         )}
                       </td>
@@ -482,7 +482,7 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
                   })}
                   {!readOnly && (
                     <td className="px-2 text-center whitespace-nowrap">
-                      <button title="Insert a row below" aria-label={`Insert a row below row ${ri + 1}`} onClick={() => setInsertAt({ gi, ri })} className="opacity-0 group-hover/row:opacity-100 text-gray-300 hover:text-[#436bf9] transition-opacity mr-1.5">
+                      <button title="Insert a row below" aria-label={`Insert a row below row ${ri + 1}`} onClick={() => setInsertAt({ gi, ri })} className="opacity-0 group-hover/row:opacity-100 text-gray-300 hover:text-gray-900 transition-opacity mr-1.5">
                         <CornerDownRight size={12} />
                       </button>
                       <button title="Delete row" aria-label={`Delete row ${ri + 1}`} onClick={() => deleteRow(row)} className="opacity-0 group-hover/row:opacity-100 text-gray-300 hover:text-red-500 transition-opacity">
@@ -511,7 +511,7 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
                                 if (e.key === "Escape") setInsertAt(null);
                                 if (e.key === "Enter" && draft[ck]?.trim()) { addValue(col.id, draft[ck], parent ? parent.id : null); setDraft({ ...draft, [ck]: "" }); setInsertAt(null); }
                               }}
-                              className="w-full px-3 py-2 text-sm outline-none bg-white border-2 border-[#436bf9]"
+                              className="w-full px-3 py-2 text-sm outline-none bg-white border-2 border-gray-900"
                             />
                           )}
                         </td>
@@ -560,14 +560,14 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
   };
 
   return (
-    <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden flex flex-col h-[800px]">
+    <div className="bg-white border border-gray-200 rounded-lg overflow-hidden flex flex-col h-[800px]">
       {/* Tabs + toolbar */}
       <div className="flex items-center border-b border-gray-200 bg-gray-50 px-4 pt-3 gap-2">
         {!tabType && (["manual", "auto"] as const).map((t) => (
           <button
             key={t}
             onClick={() => setActiveTab(t)}
-            className={`px-5 py-2.5 text-sm font-semibold border-b-2 rounded-t-lg transition-colors flex items-center gap-2 ${activeTab === t ? "border-[#436bf9] text-[#436bf9] bg-white" : "border-transparent text-gray-500 hover:text-gray-700"}`}
+            className={`px-5 py-2.5 text-sm font-semibold border-b-2 rounded-t-lg transition-colors flex items-center gap-2 ${activeTab === t ? "border-gray-900 text-gray-900 bg-white" : "border-transparent text-gray-500 hover:text-gray-700"}`}
           >
             {t === "auto" && <Wand2 size={14} />}
             {t === "manual" ? "Manual Data" : "Auto-Captured"}
@@ -578,10 +578,10 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
           {savedNote && !dirty && <span className="text-xs text-green-700" role="status">{savedNote}</span>}
           {!readOnly && dirty && <span className="text-xs font-semibold text-[var(--sindoor)]">Unsaved changes</span>}
           {!readOnly && dirty && (
-            <button onClick={discard} disabled={busy} className="text-xs font-semibold text-gray-600 border border-gray-200 rounded-lg px-3 py-1.5 hover:bg-gray-100">Discard changes</button>
+            <button onClick={discard} disabled={busy} className="gh-btn second">Discard changes</button>
           )}
           {!readOnly && (
-            <button onClick={save} disabled={!dirty || busy} data-testid="catalogue-save" className="text-xs font-semibold text-white bg-gray-900 rounded-lg px-4 py-1.5 disabled:opacity-40 flex items-center gap-1.5">
+            <button onClick={save} disabled={!dirty || busy} data-testid="catalogue-save" className="gh-btn disabled:opacity-40">
               {busy ? <Loader2 size={13} className="animate-spin" /> : <Save size={13} />}{busy ? "Saving…" : "Save"}
             </button>
           )}
@@ -589,13 +589,13 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
             <>
               <button
                 onClick={() => { setAddColFor(""); setNewKey(schemaFields[0] || ""); }}
-                className="text-xs font-semibold text-gray-600 border border-gray-200 rounded-lg px-3 py-1.5 hover:bg-gray-100 flex items-center gap-1.5"
+                className="gh-btn second"
               >
                 <Plus size={13} /> New Key
               </button>
               <button
                 onClick={() => fileRef.current?.click()}
-                className="text-xs font-semibold text-white bg-[#436bf9] rounded-lg px-3 py-1.5 hover:bg-blue-700 flex items-center gap-1.5"
+                className="gh-btn"
               >
                 <Upload size={13} /> Import Excel
               </button>
@@ -608,14 +608,14 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
         </div>
       </div>
 
-      <div className="p-6 flex-1 overflow-auto bg-[#fafafa]">
+      <div className="p-6 flex-1 overflow-auto bg-white">
         {isLoading ? (
-          <div className="text-gray-400 text-center mt-20 font-medium">Loading…</div>
+          <div className="text-gray-400 text-center mt-20">Loading…</div>
         ) : grids.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-gray-400 gap-3">
-            <p className="font-medium">No columns yet.</p>
+            <p className="">No columns yet.</p>
             {!readOnly && (
-              <button onClick={() => { setAddColFor(""); setNewKey(schemaFields[0] || ""); }} className="text-sm font-semibold text-[#436bf9] flex items-center gap-1.5">
+              <button onClick={() => { setAddColFor(""); setNewKey(schemaFields[0] || ""); }} className="text-sm font-semibold text-gray-900 flex items-center gap-1.5">
                 <Plus size={16} /> Add your first key
               </button>
             )}
@@ -633,30 +633,30 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
 
       {/* New key modal */}
       {addColFor !== null && (
-        <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
+        <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-lg max-w-md w-full overflow-hidden">
             <div className="p-5 border-b border-gray-100 flex justify-between items-center">
               <h3 className="font-bold text-lg text-gray-900">{insertCol ? "Insert a column here" : addColFor ? "Add Child Column" : "Add New Key"}</h3>
               <button onClick={() => { setAddColFor(null); setInsertCol(false); }} className="text-gray-400 hover:text-gray-900 p-1"><X size={18} /></button>
             </div>
             <div className="p-5 bg-gray-50">
               {schemaFields.length === 0 ? (
-                <div className="p-4 bg-orange-50 text-orange-700 text-sm rounded-xl border border-orange-200">
+                <div className="p-4 bg-orange-50 text-orange-700 text-sm rounded-lg border border-orange-200">
                   No schema fields found. Configure your Quote blueprint first.
                 </div>
               ) : (
                 <select
                   value={newKey}
                   onChange={(e) => setNewKey(e.target.value)}
-                  className="w-full bg-white border border-gray-200 px-4 py-3 rounded-xl text-sm font-medium outline-none focus:border-[#436bf9] mb-5"
+                  className="gh-input w-full mb-5"
                 >
                   <option value="" disabled>Select a field…</option>
                   {schemaFields.map((f) => <option key={f} value={f}>{f}</option>)}
                 </select>
               )}
               <div className="flex justify-end gap-3">
-                <button onClick={() => setAddColFor(null)} className="px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-200 rounded-xl">Cancel</button>
-                <button onClick={createKey} disabled={!newKey} className="bg-[#436bf9] text-white px-5 py-2 rounded-xl text-sm font-bold hover:bg-blue-700 disabled:opacity-50">Create</button>
+                <button onClick={() => setAddColFor(null)} className="gh-btn second">Cancel</button>
+                <button onClick={createKey} disabled={!newKey} className="gh-btn disabled:opacity-50">Create</button>
               </div>
             </div>
           </div>
@@ -665,8 +665,8 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
 
       {/* Import mapping modal */}
       {importState && (
-        <div className="fixed inset-0 bg-gray-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+        <div className="fixed inset-0 bg-black/30 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden flex flex-col max-h-[85vh]">
             <div className="p-5 border-b border-gray-100 flex justify-between items-center">
               <div>
                 <h3 className="font-bold text-lg text-gray-900">Map Columns</h3>
@@ -684,7 +684,7 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
                 const unsure = !!m.ai?.question && !m.resolved;
                 const isNew = !!m.keyName && !allTargets.includes(m.keyName);
                 return (
-                  <div key={m.col} className={`rounded-xl px-3 py-2 ${unsure ? "bg-amber-50 border border-amber-200" : "bg-gray-50"}`} data-col={m.header}>
+                  <div key={m.col} className={`rounded-lg px-3 py-2 ${unsure ? "bg-amber-50 border border-amber-200" : "bg-gray-50"}`} data-col={m.header}>
                     <div className="flex items-center gap-3">
                       <div className="flex flex-col">
                         <button type="button" onClick={() => move(i, -1)} className="text-gray-400 hover:text-gray-900" aria-label="Move up"><ArrowUp size={12} /></button>
@@ -693,13 +693,13 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
                       <span className="text-sm font-mono text-gray-700 w-36 truncate" title={m.header}>{m.header || <em className="text-gray-400">col {m.col + 1}</em>}</span>
                       <span className="text-gray-300">→</span>
                       <select value={m.keyName || ""} onChange={(e) => setMap(i, e.target.value || null)} aria-label={`Field for ${m.header}`}
-                        className="flex-1 min-w-0 bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-[#436bf9]">
+                        className="gh-input flex-1 min-w-0">
                         <option value="">— ignore —</option>
                         {allTargets.map((f) => <option key={f} value={f}>{f}</option>)}
                         {isNew && <option value={m.keyName!}>New field: {m.keyName}</option>}
                       </select>
                       {m.ai && !unsure && <span className={`md-conf ${m.ai.confidence >= 0.85 ? "md-conf--hi" : ""}`} title={m.ai.reason}>AI {Math.round(m.ai.confidence * 100)}%</span>}
-                      <span className="text-[10px] text-gray-400 w-24 truncate" title={importState.rows[0]?.[m.col]}>e.g. {importState.rows[0]?.[m.col] || "—"}</span>
+                      <span className="text-xs text-gray-400 w-24 truncate" title={importState.rows[0]?.[m.col]}>e.g. {importState.rows[0]?.[m.col] || "—"}</span>
                     </div>
                     {unsure && (
                       <div className="mt-2 ml-8 text-xs text-amber-900">
@@ -716,11 +716,11 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
                   </div>
                 );
               })}
-              <p className="text-[11px] text-gray-500 pt-1">Order matters: the first imported column is the parent, the next its child, and so on (e.g. code → name → unit → rate).</p>
+              <p className="text-xs text-gray-500 pt-1">Order matters: the first imported column is the parent, the next its child, and so on (e.g. code → name → unit → rate).</p>
             </div>
             <div className="p-5 border-t border-gray-100 flex justify-end gap-3 bg-white">
-              <button onClick={() => setImportState(null)} className="px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-xl">Cancel</button>
-              <button onClick={confirmImport} disabled={doubts > 0 || importState.ai === "loading"} title={doubts > 0 ? "Answer the questions above first" : ""} className="bg-[#436bf9] text-white px-5 py-2 rounded-xl text-sm font-bold hover:bg-blue-700 flex items-center gap-2 disabled:opacity-50">
+              <button onClick={() => setImportState(null)} className="gh-btn second">Cancel</button>
+              <button onClick={confirmImport} disabled={doubts > 0 || importState.ai === "loading"} title={doubts > 0 ? "Answer the questions above first" : ""} className="gh-btn disabled:opacity-50">
                 <Upload size={14} /> {doubts > 0 ? `Answer ${doubts} question${doubts === 1 ? "" : "s"} to import` : "Import"}
               </button>
             </div>
@@ -731,25 +731,25 @@ export default function MasterDataUI({ tenantId, schemaFields, tabType, readOnly
       {/* AI drawer */}
       {aiFor && (
         <>
-          <div className="absolute inset-0 bg-gray-900/20 z-10" onClick={() => setAiFor(null)} />
-          <div className="absolute inset-y-0 right-0 w-[400px] bg-white border-l border-gray-200 shadow-2xl z-20 flex flex-col">
+          <div className="absolute inset-0 bg-black/30 z-10" onClick={() => setAiFor(null)} />
+          <div className="absolute inset-y-0 right-0 w-[400px] bg-white border-l border-gray-200 z-20 flex flex-col">
             <div className="flex items-center justify-between p-5 border-b border-gray-100">
-              <h3 className="font-bold text-gray-900 flex items-center gap-2"><Wand2 size={16} className="text-[#f042d7]" /> AI Knowledge</h3>
+              <h3 className="font-bold text-gray-900 flex items-center gap-2"><Wand2 size={16} className="text-gray-900" /> AI Knowledge</h3>
               <button onClick={() => setAiFor(null)} className="text-gray-400 hover:text-gray-700 p-1"><X size={18} /></button>
             </div>
             <div className="p-5 flex-1 flex flex-col bg-gray-50">
               <p className="text-sm text-gray-600 mb-3">How should the AI understand <strong>"{aiFor.key_name}"</strong>?</p>
               <textarea
                 readOnly={readOnly}
-                className="w-full flex-1 border border-gray-200 rounded-xl p-3 text-sm outline-none focus:border-[#f042d7] resize-none bg-white"
+                className="gh-textarea w-full flex-1 resize-none"
                 placeholder="e.g. 'Use this key to classify…'"
                 value={aiText}
                 onChange={(e) => setAiText(e.target.value)}
               />
             </div>
             <div className="p-4 border-t border-gray-100 flex justify-end gap-3">
-              <button onClick={() => setAiFor(null)} className="px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-100 rounded-xl">Cancel</button>
-              {!readOnly && <button onClick={saveAi} className="px-5 py-2 text-sm font-bold text-white bg-[#f042d7] hover:bg-pink-600 rounded-xl flex items-center gap-2"><Save size={14} /> Done</button>}
+              <button onClick={() => setAiFor(null)} className="gh-btn second">Cancel</button>
+              {!readOnly && <button onClick={saveAi} className="gh-btn"><Save size={14} /> Done</button>}
             </div>
           </div>
         </>

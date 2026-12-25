@@ -236,9 +236,9 @@ export default function TasksView({ isManager, userId, userEmail, onOpenQuote, o
         </form>
       )}
 
-      <div className={s.tabs} role="tablist" aria-label="Tasks">
+      <div className="qv-tabs" role="tablist" aria-label="Tasks">
         {([["approvals", "Needs your OK", counts.approvals], ["todos", "To-dos", counts.todos], ["done", "Done", closed.length]] as const).map(([k, label, n]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={`${s.tab} ${tab === k ? s.tabOn : ""}`} onClick={() => setTab(k)}>
+          <button key={k} role="tab" aria-selected={tab === k} className={`qv-tab ${tab === k ? "qv-tab--on" : ""}`} onClick={() => setTab(k)}>
             {label} <b>{n}</b>
           </button>
         ))}

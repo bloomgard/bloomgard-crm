@@ -5,6 +5,7 @@ import { Sparkles, Wand2, RotateCcw, Trash2 } from "lucide-react";
 import { api } from "@/lib/platform/client";
 import { HealthBlock } from "./BuilderBlocks";
 import AutomationsView from "./AutomationsView";
+import PageHead from "@/components/PageHead";
 import s from "./StudioView.module.css";
 
 type Changeset = {
@@ -102,12 +103,7 @@ export default function StudioView({ isManager, userEmail, onAskAI, onChanged, t
 
   return (
     <div className={s.page}>
-      <header className={s.header}>
-        <h2 className="text-3xl font-bold text-gray-900">Studio</h2>
-        <p className={s.lede}>Where your workspace gets built. Ask Bloomgard AI for automations, quote views, skills, form changes or data fixes: it drafts them here, nothing goes live until it is applied, and anything applied can be rolled back. The automations it builds, and the ones you make by hand, all live under Automations.</p>
-      </header>
-
-      <nav className={s.tabs} role="tablist" aria-label="Studio">
+      <PageHead title="Studio" rest="Ask for a change, check the draft, then apply it" left={<nav className="qv-tabs" role="tablist" aria-label="Studio">
         {([
           ["build", "Build", drafts.length],
           ["automations", "Automations", null],
@@ -115,11 +111,12 @@ export default function StudioView({ isManager, userEmail, onAskAI, onChanged, t
           ["health", "Health check", health ? health.findings.length : null],
           ["history", "History", history.length],
         ] as Array<[StudioTab, string, number | null]>).map(([k, label, n]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={`${s.tab} ${tab === k ? s.tabOn : ""}`} onClick={() => setTab(k)}>
-            {label}{n != null && n > 0 ? <b>{n}</b> : null}
+          <button key={k} role="tab" aria-selected={tab === k} className={`qv-tab ${tab === k ? "qv-tab--on" : ""}`} onClick={() => setTab(k)}>
+            {label}{n != null && n > 0 ? <span className="text-gray-500"> {n}</span> : null}
           </button>
         ))}
-      </nav>
+      </nav>} />
+
 
       {tab === "build" && <>
       <section className={s.ask} aria-label="Ask Bloomgard AI to build something">

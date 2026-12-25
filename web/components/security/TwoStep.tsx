@@ -99,7 +99,7 @@ export function EnrolStep({ onDone, compact }: { onDone: () => void; compact?: b
   return (
     <form onSubmit={submit} className={compact ? "grid gap-3" : "auth__fields"} data-testid="mfa-enrol-step">
       {error && <div className="auth__error" role="alert">{error}</div>}
-      <p className={compact ? "text-sm text-gray-600" : "auth__lede"}>Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password), then enter the six-digit code it shows.</p>
+      <p className={compact ? "text-sm text-gray-600" : "auth__lede auth__lede--small"}>Scan this with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password), then enter the six-digit code it shows.</p>
       {factor ? (
         <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
           <img src={factor.qr} alt="QR code for your authenticator app" width={168} height={168} style={{ background: "#fff", borderRadius: 8 }} />
@@ -112,7 +112,7 @@ export function EnrolStep({ onDone, compact }: { onDone: () => void; compact?: b
       <label className={compact ? "grid gap-1 text-sm" : "auth__field"}><span>Six-digit code</span>
         <CodeInput value={code} onChange={setCode} />
       </label>
-      <button type="submit" disabled={busy || !factor || code.length !== 6} className={compact ? "bg-gray-900 text-white px-4 py-2 rounded-xl text-xs font-semibold w-fit" : "auth__submit"}>{busy ? "Checking…" : "Turn on two-step sign-in"}</button>
+      <button type="submit" disabled={busy || !factor || code.length !== 6} className={compact ? "gh-btn w-fit" : "auth__submit"}>{busy ? "Checking…" : "Turn on two-step sign-in"}</button>
     </form>
   );
 }

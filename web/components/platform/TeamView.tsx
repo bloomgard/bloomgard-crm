@@ -43,12 +43,12 @@ export default function Team({ isManager, tab: tabProp, onTabChange, focus, onFo
 
   return (
     <div className={s.shell}>
-      <nav className={s.tabs} role="tablist" aria-label="Team">
+      <nav className="qv-tabs justify-self-start" role="tablist" aria-label="Team">
         {allowed.map((k) => {
-          const [label, Icon] = LABELS[k];
+          const [label] = LABELS[k];
           return (
-            <button key={k} role="tab" aria-selected={tab === k} className={`${s.tab} ${tab === k ? s.tabOn : ""}`} onClick={() => setTab(k)}>
-              <Icon aria-hidden />{label}
+            <button key={k} role="tab" aria-selected={tab === k} className={`qv-tab ${tab === k ? "qv-tab--on" : ""}`} onClick={() => setTab(k)}>
+              {label}
             </button>
           );
         })}

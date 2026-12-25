@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FAQS } from "@/lib/site";
-import { Instrument_Serif, Geist, Geist_Mono } from "next/font/google";
 import {
   ArrowRight, ArrowUpRight, Bell, Bot, Check, ChevronDown, Copy, Database, FileText,
   Inbox, Magnet, Mail, Moon, Sun, X,
@@ -10,117 +9,10 @@ import {
 import styles from "./landing.module.css";
 import BrandLockup from '@/components/BrandLockup';
 
-const display = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--font-display" });
-const sans = Geist({ subsets: ["latin"], variable: "--font-sans" });
-const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
 const CONTACT_EMAIL = "support@bloomgard.co";
 const PREWRITTEN_BODY =
   "Hello%20Bloomgard%20Team%2C%0A%0AI%20am%20interested%20in%20upgrading%20my%20operational%20infrastructure.%20Please%20reach%20out%20to%20discuss%20implementation%20and%20details.%0A%0AThank%20you%2C%0A%5BYour%20Name%5D";
-
-/* ───────────────────────── Motif belt ─────────────────────────
-   Line-drawn Indian motifs (buta, rangoli star, chakra, lotus) joined by small
-   jaali diamonds, drawn procedurally so the geometry stays exact. */
-const polar = (r: number, deg: number): [number, number] => {
-  const a = (deg - 90) * (Math.PI / 180);
-  return [+(r * Math.cos(a)).toFixed(2), +(r * Math.sin(a)).toFixed(2)];
-};
-
-function Chakra() {
-  const spokes = Array.from({ length: 12 }, (_, i) => {
-    const [x1, y1] = polar(4, i * 30);
-    const [x2, y2] = polar(16, i * 30);
-    return <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} />;
-  });
-  const dots = Array.from({ length: 12 }, (_, i) => {
-    const [x, y] = polar(20.5, i * 30 + 15);
-    return <circle key={i} cx={x} cy={y} r="1.3" />;
-  });
-  return (
-    <g>
-      <circle r="26" /><circle r="16" /><circle r="4" />
-      {spokes}{dots}
-    </g>
-  );
-}
-
-function RangoliStar() {
-  const pts = Array.from({ length: 16 }, (_, i) => polar(i % 2 === 0 ? 26 : 11, i * 22.5).join(",")).join(" ");
-  const dots = Array.from({ length: 8 }, (_, i) => {
-    const [x, y] = polar(15.5, i * 45 + 22.5);
-    return <circle key={i} cx={x} cy={y} r="1.3" />;
-  });
-  return (
-    <g>
-      <polygon points={pts} /><circle r="5" />{dots}
-    </g>
-  );
-}
-
-function Lotus() {
-  const petals = Array.from({ length: 8 }, (_, i) => (
-    <ellipse key={i} cx="0" cy="-15" rx="6.5" ry="12" transform={`rotate(${i * 45})`} />
-  ));
-  const inner = Array.from({ length: 8 }, (_, i) => (
-    <ellipse key={i} cx="0" cy="-7" rx="3" ry="6" transform={`rotate(${i * 45 + 22.5})`} />
-  ));
-  return <g>{petals}{inner}<circle r="3" /></g>;
-}
-
-function Buta() {
-  return (
-    <g>
-      <path d="M0 -27 C15 -27 24 -12 19 4 C14 21 -5 29 -15 19 C-23 11 -17 -2 -6 0 C0 2 2 9 -3 12" />
-      <path d="M1 -17 C9 -17 14 -9 12 0" />
-      <circle cx="-2" cy="-5" r="1.4" /><circle cx="6" cy="-8" r="1.2" />
-    </g>
-  );
-}
-
-function Diamond() {
-  return (
-    <g>
-      <path d="M0 -10 10 0 0 10 -10 0Z" /><circle r="2.6" />
-    </g>
-  );
-}
-
-function BeltTile() {
-  // 4 motifs + 4 diamonds, 96px per cell; tile = 768px wide.
-  const cells: Array<[React.ReactNode, string]> = [
-    [<Buta key="b" />, "#ffffff"], [<Diamond key="d1" />, "#e5a03a"],
-    [<RangoliStar key="r" />, "#e5a03a"], [<Diamond key="d2" />, "#7f9bff"],
-    [<Chakra key="c" />, "#7f9bff"], [<Diamond key="d3" />, "#ffffff"],
-    [<Lotus key="l" />, "#ffffff"], [<Diamond key="d4" />, "#e5a03a"],
-  ];
-  return (
-    <svg viewBox="0 0 768 64" width="768" height="64" aria-hidden="true" fill="none" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-      {cells.map(([node, colour], i) => (
-        <g key={i} transform={`translate(${48 + i * 96} 32)`} stroke={colour}>{node}</g>
-      ))}
-    </svg>
-  );
-}
-
-function MotifBelt() {
-  return (
-    <div className={styles.belt} aria-hidden="true">
-      <div className={styles.beltClip}>
-        <div className={styles.beltTrack}>
-          {[0, 1, 2, 3].map((n) => <BeltTile key={n} />)}
-        </div>
-      </div>
-      <div className={styles.medallion}>
-        <svg viewBox="0 0 120 120" fill="none" stroke="#e5a03a" strokeWidth="1.25" strokeLinecap="round">
-          <rect x="30" y="30" width="60" height="60" />
-          <rect x="30" y="30" width="60" height="60" transform="rotate(45 60 60)" />
-          <circle cx="60" cy="60" r="12" />
-          <circle cx="60" cy="60" r="42.5" strokeDasharray="2 4" />
-        </svg>
-      </div>
-    </div>
-  );
-}
 
 /* ───────────────────────── Content ───────────────────────── */
 const PILLARS = [
@@ -361,7 +253,7 @@ export default function BloomgardLanding() {
     <script dangerouslySetInnerHTML={{ __html: SIGNED_IN_REDIRECT }} suppressHydrationWarning />
     <div
       ref={rootRef}
-      className={`${styles.root} ${display.variable} ${sans.variable} ${mono.variable}`}
+      className={`${styles.root}`}
       data-theme={theme === "system" ? undefined : theme}
     >
       <a href="#main" className={styles.skip}>Skip to content</a>
@@ -370,7 +262,7 @@ export default function BloomgardLanding() {
       <header className={`${styles.nav} ${scrolled ? styles.navScrolled : ""}`}>
         <div className={styles.navInner}>
           <a href="#top" className={styles.brand} aria-label="Bloomgard, home">
-            <BrandLockup height={30} tone={isDark ? "onDark" : "onLight"} style={{ color: "var(--ink)" }} />
+            <BrandLockup height={17} style={{ color: "var(--ink)" }} />
           </a>
           <nav className={styles.navLinks} aria-label="Sections">
             <a href="#agent">AI agent</a>
@@ -397,15 +289,12 @@ export default function BloomgardLanding() {
 
       <main id="main">
         {/* Hero */}
-        <section id="top" className={`${styles.hero} ${styles.grain}`}>
-          <div className={styles.glowBlue} aria-hidden="true" />
-          <div className={styles.glowOrange} aria-hidden="true" />
-          <div className={styles.mandala} aria-hidden="true" />
+        <section id="top" className={`${styles.hero}`}>
           <div className={styles.wrap}>
             <div className={styles.heroGrid}>
               <div className={styles.heroCopy}>
                 <div className={`${styles.heroEyebrow} ${styles.heroIn}`}>
-                  <span className={styles.eyebrow}>(01) Bloomgard CMA · the agentic CRM</span>
+                  <span className={styles.eyebrow}>Bloomgard CMA · the agentic CRM</span>
                 </div>
                 <h1 className={`${styles.display} ${styles.h1} ${styles.heroIn} ${styles.d1}`}>
                   Your sales desk, <em>run by AI.</em>
@@ -465,13 +354,11 @@ export default function BloomgardLanding() {
           </div>
         </section>
 
-        <MotifBelt />
-
         {/* Platform */}
         <section id="agent" className={styles.section}>
           <div className={styles.wrap}>
             <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>(02) The AI agent</span></div>
+              <div className={styles.labelCol}><span className={styles.eyebrow}>The AI agent</span></div>
               <div className={styles.bodyCol}>
                 <div data-reveal>
                   <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "20ch" }}>Tell it what you need. <em>It does the work.</em></h2>
@@ -512,7 +399,7 @@ export default function BloomgardLanding() {
         <section id="platform" className={styles.section}>
           <div className={styles.wrap}>
             <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>(03) Platform</span></div>
+              <div className={styles.labelCol}><span className={styles.eyebrow}>Platform</span></div>
               <div className={styles.bodyCol}>
                 <div data-reveal>
                   <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "20ch" }}>One workspace for the whole quote.</h2>
@@ -539,7 +426,7 @@ export default function BloomgardLanding() {
         <section id="email" className={styles.section} style={{ paddingTop: 0 }}>
           <div className={styles.wrap}>
             <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>(04) Email and AI</span></div>
+              <div className={styles.labelCol}><span className={styles.eyebrow}>Email and AI</span></div>
               <div className={styles.bodyCol}>
                 <div data-reveal>
                   <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "20ch" }}>Every email, read and answered.</h2>
@@ -596,10 +483,9 @@ export default function BloomgardLanding() {
 
         {/* Blue band */}
         <section className={styles.band} aria-labelledby="band-title">
-          <div className={styles.bandMandala} aria-hidden="true" />
           <div className={styles.wrap} style={{ position: "relative" }}>
             <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>(05) How the AI behaves</span></div>
+              <div className={styles.labelCol}><span className={styles.eyebrow}>How the AI behaves</span></div>
               <div className={styles.bodyCol} data-reveal>
                 <h2 id="band-title" className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "16ch" }}>
                   The AI drafts. <em>You decide.</em>
@@ -621,7 +507,7 @@ export default function BloomgardLanding() {
         <section id="features" className={styles.section}>
           <div className={styles.wrap}>
             <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>(06) Features</span></div>
+              <div className={styles.labelCol}><span className={styles.eyebrow}>Features</span></div>
               <div className={styles.bodyCol}>
                 <div data-reveal>
                   <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "20ch" }}>Everything in the workspace.</h2>
@@ -647,7 +533,7 @@ export default function BloomgardLanding() {
         <section id="pricing" className={styles.section} style={{ paddingTop: 0 }}>
           <div className={styles.wrap}>
             <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>(07) Plans</span></div>
+              <div className={styles.labelCol}><span className={styles.eyebrow}>Plans</span></div>
               <div className={styles.bodyCol}>
                 <div data-reveal>
                   <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "18ch" }}>Two plans, priced to your team.</h2>
@@ -686,7 +572,7 @@ export default function BloomgardLanding() {
         <section id="faq" className={styles.section} style={{ paddingTop: 0 }}>
           <div className={styles.wrap}>
             <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>(08) Questions</span></div>
+              <div className={styles.labelCol}><span className={styles.eyebrow}>Questions</span></div>
               <div className={styles.bodyCol}>
                 <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "18ch", marginBottom: 48 }} data-reveal>Before you ask.</h2>
                 <div className={styles.faq} data-reveal>
@@ -721,7 +607,7 @@ export default function BloomgardLanding() {
         <div className={styles.wrap}>
           <div className={styles.footGrid}>
             <div>
-              <BrandLockup height={34} tone="onDark" style={{ color: "var(--ink-inverse)" }} />
+              <BrandLockup height={20} style={{ color: "var(--ink-inverse)" }} />
               <p className={styles.footTag}>Quotes, email and follow-ups for teams that quote for a living. Made in Mumbai.</p>
             </div>
             <div>
