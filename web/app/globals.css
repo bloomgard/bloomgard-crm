@@ -127,9 +127,11 @@ select.gh-input { background: var(--snow); color: var(--iron); }
 .gh-side { background: var(--dew); border-right: 1px solid var(--bar); }
 .gh-side__top { display: flex; align-items: center; height: 54px; padding: 8px 20px 0; }
 .gh-nav { display: grid; align-content: start; gap: 3px; padding: 14px 10px 0; }
-.gh-nav button { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 30px; padding: 0 10px; border-radius: var(--radius-control); text-align: left; }
+.gh-nav button { display: flex; align-items: center; gap: 9px; width: 100%; height: 30px; padding: 0 10px; border-radius: var(--radius-control); text-align: left; }
 .gh-nav button:hover, .gh-nav [aria-current] { background: var(--mist); }
-.gh-nav__n { display: inline-flex; align-items: center; gap: 6px; color: var(--moss); font-variant-numeric: tabular-nums; }
+.gh-nav__icon { width: 15px; height: 15px; flex: none; stroke-width: 1.6; color: var(--moss); }
+.gh-nav [aria-current] .gh-nav__icon { color: var(--iron); }
+.gh-nav__n { display: inline-flex; margin-left: auto; align-items: center; gap: 6px; color: var(--moss); font-variant-numeric: tabular-nums; }
 .gh-side__foot { padding: 14px 20px; color: var(--moss); }
 @media (pointer: coarse) { .gh-nav button { height: 44px; } }
 
@@ -145,6 +147,9 @@ select.gh-input { background: var(--snow); color: var(--iron); }
 .gh-table tbody tr[data-row]:hover td, .gh-table tr[aria-selected="true"] td { background: var(--mist); }
 .gh-status { display: inline-flex; align-items: center; gap: 8px; color: var(--moss); }
 .gh-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
+/* in a table one long status must not stretch the column: it is cut with …, the whole text is in the tooltip */
+.gh-table .gh-status { display: block; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.gh-table .gh-status::before { display: inline-block; margin-right: 8px; vertical-align: middle; }
 .gh-status--you { color: var(--iron); }
 .gh-status--you::before { background: var(--palm); }
 

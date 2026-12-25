@@ -43,7 +43,7 @@ import WhatsNew from '@/components/WhatsNew';
 
 // every /api call from the workspace carries the user's session (see lib/authFetch.ts)
 installAuthFetch();
-import { CheckSquare, UsersRound, Wand2, Workflow, Plug, ArrowDownUp, Download, Upload, LayoutGrid, Rows3, ChevronDown, ShieldCheck } from 'lucide-react';
+import { CheckSquare, UsersRound, Wand2, Workflow, Plug, ArrowDownUp, Download, Upload, LayoutGrid, Rows3, ChevronDown, ShieldCheck, House, Clock, Folder, type LucideIcon } from 'lucide-react';
 import { QUOTE_TEMPLATES } from '@/lib/quoteTemplates';
 import { CURRENCIES, currencyCode, money } from '@/lib/currency';
 
@@ -2307,19 +2307,20 @@ Command: ${dashCommand}`;
         </h1>
         <nav className="gh-nav flex-1 overflow-y-auto scrollbar-hide" aria-label="Main">
           {([
-            ['home', 'Home'],
-            ['pipeline', 'Quotes', records.length],
-            ['inbox', 'Inbox'],
-            ['alerts', 'Follow ups', pendingAlerts.length],
-            ['tasks', 'Permissions', taskCounts.approvals + taskCounts.todos],
-            ['leadgen', 'Lead Gen'],
-            ['docs', 'Docs'],
+            ['home', 'Home', House],
+            ['pipeline', 'Quotes', FileText, records.length],
+            ['inbox', 'Inbox', Inbox],
+            ['alerts', 'Follow ups', Clock, pendingAlerts.length],
+            ['tasks', 'Permissions', ShieldCheck, taskCounts.approvals + taskCounts.todos],
+            ['leadgen', 'Lead Gen', Magnet],
+            ['docs', 'Docs', Folder],
             // everyone plans and chats; People & activity inside it is for managers and admins
-            ['team', 'Team'],
-            ['studio', 'Studio'],
-            ['settings', 'Settings'],
-          ] as Array<[string, string, number?]>).map(([v, label, n]) => (
+            ['team', 'Team', UsersRound],
+            ['studio', 'Studio', Wand2],
+            ['settings', 'Settings', Settings],
+          ] as Array<[string, string, LucideIcon, number?]>).map(([v, label, Icon, n]) => (
             <button type="button" key={v} aria-current={currentView === v ? 'page' : undefined} onClick={() => { setCurrentView(v); setIsMobileMenuOpen(false); }}>
+              <Icon className="gh-nav__icon" aria-hidden />
               <span>{label}</span>
               {!!n && (
                 <span className="gh-nav__n" aria-label={v === 'tasks' ? `${taskCounts.approvals} approvals and ${taskCounts.todos} to-dos open` : undefined}>
@@ -3835,7 +3836,7 @@ Command: ${dashCommand}`;
                             case 'status': return (
                               <td key={id}>
                                 {/* the one colour: an enquiry nobody has priced yet needs a person */}
-                                <span className={`gh-status ${!r.status || r.status === 'Inquiry' ? 'gh-status--you' : ''}`}>{r.status || "Inquiry"}</span>
+                                <span className={`gh-status ${!r.status || r.status === 'Inquiry' ? 'gh-status--you' : ''}`} title={r.status || undefined}>{r.status || "Inquiry"}</span>
                               </td>
                             );
                             case 'tag': return <td key={id} className={cell}><span className="inline-flex items-center gap-1.5"><TagDot tag={tagOf(r)} />{TAG_STYLE[tagOf(r)].label}</span></td>;
