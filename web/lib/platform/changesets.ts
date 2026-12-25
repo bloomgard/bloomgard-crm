@@ -196,7 +196,7 @@ type Undo =
   | { t: 'rec.replace'; kind: Kind; id: string; title: string; data: any }
   | { t: 'rec.restore'; kind: Kind; id: string; title: string; data: any }
   | { t: 'ai_settings'; entry: any | null }
-  | { t: 'quote'; id: string; status: string; metadata: any };
+  | { t: 'quote'; id: string; status: string; metadata: any; touched?: Record<string, string[]>; moved?: boolean };
 
 async function writeForm(tenantId: string, modules: any[]) {
   const s = await loadSchema(tenantId);
@@ -270,7 +270,8 @@ async function applyOne(ctx: AgentCtx, op: ChangeOp): Promise<Undo> {
       const { error } = await db.from('quotations').update(patch).eq('tenant_id', t).eq('id', q.id);
       if (error) throw new Error(error.message);
       if (patch.status) await db.from('status_logs').insert([{ quotation_id: q.id, old_status: q.status, new_status: patch.status, changed_by: ctx.email, comments: `Fixed in the Studio: ${op.label}` }]);
-      return { t: 'quote', id: q.id, status: q.status, metadata: q.custom_metadata };
+      const touched = Object.fromEntries(Object.entries(op.set.meta || {}).map(([s, fields]: any) => [s, Object.keys(fields || {})]));
+      return { t: 'quote', id: q.id, status: q.status, metadata: q.custom_metadata, touched, moved: !!patch.status };
     }
   }
 }
@@ -284,8 +285,20 @@ async function undoOne(ctx: AgentCtx, u: Undo) {
     case 'rec.restore': return restoreRec(t, u.kind, u.id, u.title, u.data);
     case 'ai_settings': return writeAiSettings(t, u.entry);
     case 'quote': {
-      const { data: q } = await db.from('quotations').select('status').eq('tenant_id', t).eq('id', u.id).single();
-      await db.from('quotations').update({ status: u.status, custom_metadata: u.metadata }).eq('tenant_id', t).eq('id', u.id);
+      const { data: q } = await db.from('quotations').select('status, custom_metadata').eq('tenant_id', t).eq('id', u.id).single();
+      if (q && u.touched) {
+        // put back only what the fix changed: the quote may have been edited since
+        let meta = { ...(q.custom_metadata || {}) };
+        for (const [section, fields] of Object.entries(u.touched)) {
+          if (Array.isArray(meta[section])) continue;
+          const copy = { ...(meta[section] || {}) };
+          for (const k of fields) { const was = u.metadata?.[section]?.[k]; if (was === undefined) delete copy[k]; else copy[k] = was; }
+          meta[section] = copy;
+        }
+        if (!u.moved) { await db.from('quotations').update({ custom_metadata: meta }).eq('tenant_id', t).eq('id', u.id); return; }
+        meta = mirrorStatusIntoMetadata(meta, (await loadSchema(t)).modules, u.status);
+        await db.from('quotations').update({ status: u.status, custom_metadata: meta }).eq('tenant_id', t).eq('id', u.id);
+      } else await db.from('quotations').update({ status: u.status, custom_metadata: u.metadata }).eq('tenant_id', t).eq('id', u.id);
       if (q && q.status !== u.status) await db.from('status_logs').insert([{ quotation_id: u.id, old_status: q.status, new_status: u.status, changed_by: ctx.email, comments: 'Rolled back in the Studio' }]);
       return;
     }

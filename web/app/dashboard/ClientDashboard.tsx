@@ -284,6 +284,9 @@ export default function ClientDashboard() {
   const [date, setDate] = useState(todayLocal());
   const savingRef = useRef(false);     // a double click must not save the quote twice
   const loadedDataRef = useRef<any>(null);
+  const loadedQuoteRef = useRef<any>(null);   // the quote's number and status when the form opened it
+  const fetchTurn = useRef(0);
+  const lastFetchAt = useRef(0);
   /**
    * The parent value (e.g. Item Code) each linked field last saw, per form row. A linked field (Rate
    * under Item Code) is reset to the catalogue only when its parent CHANGES. It used to be reset
@@ -797,23 +800,39 @@ export default function ClientDashboard() {
     });
   }, [dynamicData, blueprint, user]);
 
+  const QUOTE_SELECT = `*, clients (*), quotation_items (*), quotation_attachments (*), status_logs (*)`;
+  const parseQuote = (r) => {
+    let m = r.custom_metadata;
+    if (typeof m === 'string') { try { m = JSON.parse(m); } catch (e) { m = {}; } }
+    return { ...r, custom_metadata: m };
+  };
+  /**
+   * The quote as the database has it now. The list on screen is a copy from when it was last loaded, so
+   * anything that prints a quote, opens it for editing or writes it back starts here. Writing the
+   * on-screen copy back (exporting a PDF did) undid every edit made since.
+   */
+  const freshQuote = async (id) => {
+    const { data, error } = await supabase.from("quotations").select(QUOTE_SELECT).eq("id", id)
+      .order("display_order", { referencedTable: "quotation_items", ascending: true }).single();
+    if (error || !data) throw new Error(`Could not load the latest version of this quote${error?.message ? `: ${error.message}` : '.'}`);
+    const rec = parseQuote(data);
+    setRecords((rs) => rs.map((x) => (x.id === id ? rec : x)));
+    setSelectedRecord((p) => (p && p.id === id ? rec : p));
+    return rec;
+  };
+
   async function fetchRecords(tId) {
+    const turn = ++fetchTurn.current;   // a slower, earlier load must not put old values back
+    lastFetchAt.current = Date.now();
     try {
       const { data, error } = await supabase
         .from("quotations")
-        .select(`*, clients (*), quotation_items (*), quotation_attachments (*), status_logs (*)`)
+        .select(QUOTE_SELECT)
         .eq("tenant_id", tId)
         .order("qn_number", { ascending: false })
         .order("display_order", { referencedTable: "quotation_items", ascending: true });
 
-      if (!error && data) {
-        const parsed = data.map(r => {
-          let m = r.custom_metadata;
-          if (typeof m === 'string') { try { m = JSON.parse(m); } catch (e) { m = {}; } }
-          return { ...r, custom_metadata: m };
-        });
-        setRecords(parsed);
-      }
+      if (!error && data && turn === fetchTurn.current) setRecords(data.map(parseQuote));
 
       const { data: threadsData, error: threadsError } = await supabase
         .from("email_threads")
@@ -1132,6 +1151,14 @@ export default function ClientDashboard() {
     const t = setInterval(loadTaskCounts, 60_000);
     return () => clearInterval(t);
   }, [tenantId]);
+  // coming back to this tab after a while: colleagues may have edited quotes meanwhile
+  useEffect(() => {
+    if (!tenantId) return;
+    const back = () => { if (document.visibilityState === 'visible' && Date.now() - lastFetchAt.current > 30_000) fetchRecords(tenantId); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenantId]);
   /** Hand a request to Bloomgard AI on Home, as if it had been typed there. */
   const askAI = (prompt: string) => { setPendingAsk(prompt); setCurrentView('home'); };
 
@@ -1226,10 +1253,17 @@ export default function ClientDashboard() {
       autoQnRef.current = autoGenQn;
       setQn(autoGenQn);
     }
-    const generatedQn = autoGenQn || qn;
+    let generatedQn = autoGenQn || qn;
     let finalQn = generatedQn;
+    let cur = null;   // the quote being revised, as it is in the database now
     if (editingId) {
-      const cur = records.find(r => r.id === editingId);
+      try { cur = await freshQuote(editingId); }
+      catch (e) { savingRef.current = false; setIsSavingRecord(false); return alert("Save Failed: " + e.message); }
+      const opened = loadedQuoteRef.current;
+      if (opened && cur.qn_number !== opened.qn_number) {
+        if (!confirm(`This quote was saved as ${cur.qn_number} while you had it open. Save your version over it?`)) { savingRef.current = false; setIsSavingRecord(false); return; }
+        if (generatedQn === opened.qn_number) finalQn = generatedQn = cur.qn_number;
+      }
       if (cur && cur.qn_number === generatedQn) { const m = generatedQn.match(/-Rev-(\d+)$/i); finalQn = m ? generatedQn.replace(/-Rev-\d+$/i, `-Rev-${parseInt(m[1]) + 1}`) : `${generatedQn}-Rev-1`; }
     }
 
@@ -1239,7 +1273,7 @@ export default function ClientDashboard() {
       computedFollowUpDate = todayLocal(3);
     }
 
-    const creator = editingId ? records.find(r => r.id === editingId)?.created_by_email : (user?.email || "system@bloomgard.com");
+    const creator = editingId ? cur?.created_by_email : (user?.email || "system@bloomgard.com");
     const clientName = extractValue({ custom_metadata: dynamicData }, 'client_name', 'Client Information') || "Unknown Client";
     let clientId = null;
     try {
@@ -1258,10 +1292,7 @@ export default function ClientDashboard() {
     } catch (e) { }
 
     let masterStatusValue = allStatuses[0] || "Inquiry";
-    if (editingId) {
-      const existingQuote = records.find(r => r.id === editingId);
-      if (existingQuote && existingQuote.status) masterStatusValue = existingQuote.status;
-    }
+    if (cur?.status) masterStatusValue = cur.status;
     blueprint.forEach(sec => {
       sec.fields.forEach(f => {
         if (f.type === 'master_status') {
@@ -1272,11 +1303,21 @@ export default function ClientDashboard() {
       });
     });
 
+    // the status moved while the form was open and nobody touched it in the form: keep the move
+    const statusMoved = cur && cur.status && cur.status !== masterStatusValue && masterStatusValue === loadedQuoteRef.current?.status;
+    if (statusMoved) masterStatusValue = cur.status;
+
     const quoteId = editingId || safeUUID();
 
     // Tables start with one blank row so there is something to type into. An untouched one is not
     // a record: saving it would show an empty line in the quote, the PDF and the exports.
-    const savedData = { ...dynamicData };
+    let savedData = { ...dynamicData };
+    if (cur) {
+      // only what the form shows comes from the form: the conversation, logs and plugin links are as they are now
+      savedData = { ...(cur.custom_metadata || {}) };
+      blueprint.filter(b => !b.is_log).forEach(sec => { if (dynamicData[sec.title] !== undefined) savedData[sec.title] = dynamicData[sec.title]; });
+      if (statusMoved) savedData = statusIntoMetadata({ custom_metadata: savedData }, masterStatusValue);
+    }
     blueprint.filter(b => b.allow_multiple && !b.is_log).forEach(sec => {
       const rows = savedData[sec.title];
       if (!Array.isArray(rows)) return;
@@ -1319,17 +1360,54 @@ export default function ClientDashboard() {
       status: masterStatusValue,
       custom_metadata: savedData,
       created_by_email: creator,
-      custom_fields: { ...((editingId && records.find((r) => r.id === editingId)?.custom_fields) || {}), color_tag: formTag },
+      custom_fields: { ...(cur?.custom_fields || {}), color_tag: formTag },
     };
+    // imported quotes also carry these as columns: a value cleared in the form must not come back from there
+    if (cur) ['subtotal', 'payment_terms', 'delivery_terms'].forEach((k) => {
+      const inForm = blueprint.find(b => !b.allow_multiple && !b.is_log && (b.fields || []).some(f => f.name === k));
+      const v = inForm ? savedData[inForm.title]?.[k] : undefined;
+      if (inForm && cur[k] != null && (v == null || v === '' || v === 0)) upsertPayload[k] = null;
+    });
 
     // Attach follow-up date only if it's new
     if (computedFollowUpDate) {
       upsertPayload.follow_up_due_date = computedFollowUpDate;
     }
 
+    const items = [], atts = [];
+    blueprint.filter(b => b.allow_multiple).forEach(sec => {
+      const rows = savedData[sec.title] || [], lt = sec.title.toLowerCase();
+      rows.forEach((row, i) => {
+        if (lt.includes('product') || lt.includes('item')) items.push({ quotation_id: quoteId, display_order: i, item_name: row.item_name || `Item ${i + 1}`, item_code: row.item_code || "", quantity: num(row.quantity), uom: row.uom || "", item_rate: num(row.item_rate), item_br: num(row.item_br), custom_metadata: cleanRow(row) });
+        else if (lt.includes('attachment') || lt.includes('file') || lt.includes('document')) atts.push({ quotation_id: quoteId, file_name: row.file_name || row.att_name || `File ${i + 1}`, file_path: row.file_path || row.att || "" });
+      });
+    });
+    const added = { quotation_items: [], quotation_attachments: [] };
+    const addRows = async (table, rows) => {
+      if (!rows.length) return;
+      const { data, error } = await supabase.from(table).insert(rows).select('id');
+      if (error) throw error;
+      added[table] = (data || []).map((x) => x.id);
+    };
+    const removeRows = async (table, ids) => {
+      if (!ids.length) return;
+      const { error } = await supabase.from(table).delete().in('id', ids);
+      if (error) throw error;
+    };
+
+    let quoteSaved = false;
     try {
+      // Revising: the new lines go in first and the old ones leave last, so a failure on the way
+      // leaves the quote as it was, never the new total over the old lines.
+      if (cur) { await addRows('quotation_items', items); await addRows('quotation_attachments', atts); }
       const { error } = await supabase.from("quotations").upsert([upsertPayload], { onConflict: 'id' });
       if (error) throw error;
+      quoteSaved = true;
+      if (cur) {
+        await removeRows('quotation_items', (cur.quotation_items || []).map((x) => x.id));
+        await removeRows('quotation_attachments', (cur.quotation_attachments || []).map((x) => x.id));
+      } else { await addRows('quotation_items', items); await addRows('quotation_attachments', atts); }
+
       // someone may have saved a quote with the same number a moment ago: the earlier one keeps it
       let renumberedFrom = '';
       if (finalQn) {
@@ -1337,35 +1415,24 @@ export default function ClientDashboard() {
         if (settled?.qn && settled.qn !== finalQn) { renumberedFrom = finalQn; finalQn = settled.qn; }
       }
 
-      const items = [], atts = [];
-      blueprint.filter(b => b.allow_multiple).forEach(sec => {
-        const rows = savedData[sec.title] || [], lt = sec.title.toLowerCase();
-        rows.forEach((row, i) => {
-          if (lt.includes('product') || lt.includes('item')) items.push({ quotation_id: quoteId, display_order: i, item_name: row.item_name || `Item ${i + 1}`, item_code: row.item_code || "", quantity: num(row.quantity), uom: row.uom || "", item_rate: num(row.item_rate), item_br: num(row.item_br), custom_metadata: cleanRow(row) });
-          else if (lt.includes('attachment') || lt.includes('file') || lt.includes('document')) atts.push({ quotation_id: quoteId, file_name: row.file_name || row.att_name || `File ${i + 1}`, file_path: row.file_path || row.att || "" });
-        });
-      });
-      if (editingId) {
-        await supabase.from('quotation_items').delete().eq('quotation_id', editingId);
-        await supabase.from('quotation_attachments').delete().eq('quotation_id', editingId);
-      }
-      if (items.length) await supabase.from('quotation_items').insert(items);
-      if (atts.length) await supabase.from('quotation_attachments').insert(atts);
-
       // automations and plugins: a new quote, an edited one, and a status the form moved
-      const before = editingId ? records.find(r => r.id === editingId) : null;
+      const before = cur;
       emitClientEvent(editingId ? 'quote.updated' : 'quote.created', quoteId, { qn: finalQn });
       if (before && before.status !== masterStatusValue) {
         await supabase.from('status_logs').insert([{ quotation_id: quoteId, old_status: before.status, new_status: masterStatusValue, changed_by: user?.email || null, comments: 'Changed in the quote form' }]);
         emitClientEvent('quote.status_changed', quoteId, { from: before.status, to: masterStatusValue });
       }
 
+      // the list first, so the quote never shows (or prints) its old values after this message
+      await fetchRecords(tenantId);
       setEditingId(null);
       autoQnRef.current = '';
       alert(renumberedFrom ? `Saved as ${finalQn} (${renumberedFrom} had just been used by someone else).` : `Successfully saved ${finalQn}!`);
       setCurrentView("pipeline");
-      await fetchRecords(tenantId);
-    } catch (err) { alert("Save Failed: " + err.message); }
+    } catch (err) {
+      if (cur && !quoteSaved) for (const table of Object.keys(added)) await removeRows(table, added[table]).catch(() => {});
+      alert("Save Failed: " + err.message);
+    }
     finally { savingRef.current = false; setIsSavingRecord(false); }
   };
 
@@ -1442,14 +1509,9 @@ export default function ClientDashboard() {
 
       if (agentData.assigned_quote_ids) {
         for (const quoteId of agentData.assigned_quote_ids) {
-          const q = records.find(r => r.id === quoteId);
-          if (q) {
-            let meta = q.custom_metadata;
-            if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch (e) { meta = {}; } }
-            if (!meta) meta = {};
-            meta.agent_id = agentData.id;
-            await supabase.from('quotations').update({ custom_metadata: meta }).eq('id', quoteId);
-          }
+          if (!records.some(r => r.id === quoteId)) continue;
+          const q = await freshQuote(quoteId);
+          await supabase.from('quotations').update({ custom_metadata: { ...(q.custom_metadata || {}), agent_id: agentData.id } }).eq('id', quoteId);
         }
         await fetchRecords(tenantId);
       }
@@ -1526,7 +1588,8 @@ export default function ClientDashboard() {
   };
 
   const updateStatus = async (id, newStatus) => {
-    const targetRec = records.find(r => r.id === id) || selectedRecord;
+    let targetRec;
+    try { targetRec = await freshQuote(id); } catch (e) { return alert("Status Error: " + e.message); }
     const oldStatus = targetRec?.status || "Inquiry";
     const { error } = await supabase.from("quotations").update({ status: newStatus }).eq("id", id);
     if (error) return alert("Status Error: " + error.message);
@@ -2055,15 +2118,21 @@ Command: ${dashCommand}`;
   };
 
   const handleGeneratePDF = async (r) => {
-    const newMetadata = { ...r.custom_metadata, has_pdf_generated: true };
-    await supabase.from("quotations").update({ custom_metadata: newMetadata }).eq('id', r.id);
-    fetchRecords(tenantId);
+    try { r = await freshQuote(r.id); } catch (e) { return alert(e.message); }
+    if (!r.custom_metadata?.has_pdf_generated) {
+      await supabase.from("quotations").update({ custom_metadata: { ...r.custom_metadata, has_pdf_generated: true } }).eq('id', r.id);
+      fetchRecords(tenantId);
+    }
     downloadDirectPDF(await getRenderedHTML(r), `${r.qn_number} - ${getManifestTitle(r)}`);
   };
 
-  const handleViewDocument = async (r) => { setViewingDoc({ html: await getRenderedHTML(r), title: `${r.qn_number} - ${getManifestTitle(r)}` }); };
+  const handleViewDocument = async (r) => {
+    try { r = await freshQuote(r.id); } catch (e) { return alert(e.message); }
+    setViewingDoc({ html: await getRenderedHTML(r), title: `${r.qn_number} - ${getManifestTitle(r)}` });
+  };
 
   const handleOpenEmailComposer = async (r: any) => {
+    try { r = await freshQuote(r.id); } catch (e: any) { return alert(e.message); }
     const name = `${r.qn_number} - ${getManifestTitle(r)}`;
 
     // Auto-attach the document as a real PDF
@@ -2210,8 +2279,8 @@ Command: ${dashCommand}`;
         await fetchRecords(tenantId);
         if (confirm(`Created ${json.qn_number} with ${json.itemCount} item(s). Open it now?`)) {
           const rec = (records || []).find(r => r.qn_number === json.qn_number);
-          if (rec) loadRecordForEditing(rec);
-          setCurrentView('pipeline');
+          if (rec) await loadRecordForEditing(rec);
+          else setCurrentView('pipeline');
         }
       } else {
         alert('Failed: ' + (json.error || 'unknown error'));
@@ -2223,7 +2292,9 @@ Command: ${dashCommand}`;
     }
   };
 
-  const loadRecordForEditing = (rec) => {
+  const loadRecordForEditing = async (rec) => {
+    try { rec = await freshQuote(rec.id); } catch (e) { return alert(e.message); }
+    loadedQuoteRef.current = { qn_number: rec.qn_number, status: rec.status };
     setEditingId(rec.id);
     setQn(rec.qn_number);
     setDate(rec.date || todayLocal());
@@ -4550,7 +4621,8 @@ Command: ${dashCommand}`;
                         onChange={async (e) => {
                           const id = e.target.value;
                           if (!id) return;
-                          const quote = docsRecords.find(r => String(r.id) === String(id));
+                          const listed = docsRecords.find(r => String(r.id) === String(id));
+                          const quote = listed && await freshQuote(listed.id).catch((err) => { alert(err.message); return null; });
                           if (quote) {
                             const html = await getRenderedHTML(quote);
 

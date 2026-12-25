@@ -703,6 +703,10 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
   useEffect(() => {
     try { const cached = localStorage.getItem(ovKey); if (cached) setOv(JSON.parse(cached)); } catch { /* ignore */ }
     loadOverview();
+    // back on this tab: quotes may have been edited meanwhile
+    const back = () => { if (document.visibilityState === "visible") loadOverview(); };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
   }, [loadOverview, ovKey]);
 
   // skills the team (or this person) saved: one-click instructions above the suggestion chips

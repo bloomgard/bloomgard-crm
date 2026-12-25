@@ -212,7 +212,9 @@ export async function POST(request: Request) {
             await logEmailSent(tenantId, clientEmail, mailOptions.subject);
             
             const now = new Date().toISOString();
-            let meta = quote.custom_metadata;
+            // read again: the quote may have been edited while the email was written and sent
+            const { data: latest } = await supabase.from('quotations').select('custom_metadata').eq('id', quote.id).single();
+            let meta: any = latest ? latest.custom_metadata : quote.custom_metadata;
             if (typeof meta === 'string') { try { meta = JSON.parse(meta); } catch(e) { meta = {}; } }
             if (!meta) meta = {};
             if (!meta.agent_conversations) meta.agent_conversations = [];
