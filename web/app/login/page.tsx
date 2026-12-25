@@ -98,7 +98,7 @@ export default function Login() {
   return (
     <div className="auth">
       <main className="auth__main">
-        <BrandLockup height={17} />
+        <BrandLockup height={22} />
         <div className="auth__form">
           <h1 className="auth__title">{step !== "password" ? "Two-step sign-in" : isSignUp ? "Start your company's workspace" : "Welcome back"}</h1>
           {step === "password" && <p className="auth__lede">{isSignUp ? "Use your company email" : "Log in to continue"}</p>}

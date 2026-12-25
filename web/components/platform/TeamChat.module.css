@@ -1,4 +1,4 @@
-.wrap { display: grid; grid-template-columns: 240px minmax(0, 1fr); height: calc(100dvh - 250px); min-height: 440px; border: 1px solid var(--color-gray-200); border-radius: var(--radius-control); overflow: hidden; background: var(--color-white); }
+.wrap { display: grid; grid-template-columns: 240px minmax(0, 1fr); height: calc(var(--pane-h) - 232px); min-height: 440px; border: 1px solid var(--color-gray-200); border-radius: var(--radius-control); overflow: hidden; background: var(--color-white); }
 @media (max-width: 767px) {
   .wrap { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - 230px); }
   .side { display: flex !important; flex-direction: row; overflow-x: auto; border-right: 0 !important; border-bottom: 1px solid var(--color-gray-200); padding: 8px !important; gap: 4px; }
@@ -75,3 +75,4 @@
 :global(.jaali.dark) .convOn { background: rgba(255,255,255,.06); }
 :global(.jaali.dark) .avatar { background: var(--color-gray-200); color: var(--color-gray-900); }
 :global(.jaali.dark) .mention, :global(.jaali.dark) .qn, :global(.jaali.dark) .link { color: var(--iron); }
+.wrap { border-radius: var(--radius-group); }

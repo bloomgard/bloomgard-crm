@@ -116,8 +116,8 @@
 :global(.jaali.dark) .link, :global(.jaali.dark) .inlineBtn { color: var(--iron); }
 
 /* Glasshouse: two panes, edge to edge under the toolbar */
-.wrap { gap: 0; height: calc(100dvh - var(--toolbar)); margin: 0 -20px -40px; }
-@media (min-width: 768px) { .wrap { height: calc(100dvh - var(--toolbar)); } }
+.wrap { gap: 0; height: calc(var(--pane-h) - var(--toolbar)); margin: 0 -20px -40px; }
+@media (min-width: 768px) { .wrap { height: calc(var(--pane-h) - var(--toolbar)); } }
 @media (min-width: 901px) { .listPane { width: 320px; } }
 .row { position: relative; gap: 0; padding: 11px 20px 12px 26px; border-left: 0; }
 .row:hover { background: var(--dew); }
@@ -141,8 +141,11 @@
 .body, .collapsed { padding: 0 0 20px; }
 .files, .media { padding-left: 0; padding-right: 0; }
 .pdf { width: 100%; margin-left: 0; }
-.text { max-width: 66ch; font-size: 13px; line-height: 20px; }
+.text { max-width: none; font-size: 13px; line-height: 20px; }
 .composer { border: 1px solid var(--bar-strong); margin-top: 28px; }
 .composerBar { background: none; }
-.placeholder { align-items: flex-start; justify-content: flex-start; padding: 30px 40px; font-size: 13px; }
+.placeholder { align-items: center; justify-content: center; text-align: center; padding: 30px 40px; font-size: 13px; }
 @media (max-width: 640px) { .reader { padding: 20px; } }
+.row { width: calc(100% - 16px); margin: 0 8px; padding: 11px 12px 12px 18px; border-radius: var(--radius-control); }
+.dot { left: 5px; }
+.composer { border-radius: var(--radius-group); }

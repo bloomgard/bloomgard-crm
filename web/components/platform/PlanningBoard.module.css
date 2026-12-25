@@ -111,3 +111,4 @@
 :global(.jaali.dark) .t_plum { background: rgba(109,47,134,.25); color: #d6a8ea; }
 :global(.jaali.dark) .t_neelam, :global(.jaali.dark) .link { color: var(--iron); }
 :global(.jaali.dark) .avatar { background: var(--color-gray-200); color: var(--color-gray-900); }
+.column { border-radius: var(--radius-group); }

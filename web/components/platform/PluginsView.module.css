@@ -83,7 +83,7 @@
 .appGroup .check input { margin-top: 3px; flex: none; }
 .waiting { color: var(--color-gray-500); font-style: normal; }
 
-.wrap { max-width: 860px; }
+.wrap, .intro { max-width: none; }
 .groupTitle { font-size: 13px; font-weight: 700; color: var(--iron); }
 .card { padding: 20px 0; }
 .pill, .pillOn, .pillWait { padding: 0; border: 0; background: none; color: var(--moss); font-size: 13px; }
@@ -95,3 +95,4 @@
 .list .btn:disabled, .btn:disabled { background: var(--mist); color: var(--moss); }
 .curl { border: 0; }
 .tokenBox, .needs { border: 0; background: var(--dew); }
+.curl, .tokenBox, .needs { border-radius: var(--radius-group); }

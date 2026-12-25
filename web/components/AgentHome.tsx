@@ -1026,7 +1026,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
       </section>
 
       {/* ---- the conversation: the page itself ---- */}
-      <section className="relative flex flex-col mt-2" aria-label="Bloomgard AI">
+      <section className="agent-talk" aria-label="Bloomgard AI">
         {!hasChat ? (
           <div className="w-full mt-6"><AiQuestions compact /></div>
         ) : (
@@ -1077,7 +1077,7 @@ export default function AgentHome({ userEmail, onOpenQuote, onNewQuote, onNaviga
                 </div>
               </div>
             ))}
-            <div ref={endRef} />
+            <div ref={endRef} className="agent-end" />
           </div>
         )}
 

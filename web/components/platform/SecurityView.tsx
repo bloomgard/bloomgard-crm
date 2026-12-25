@@ -66,7 +66,7 @@ export default function SecurityView({ isManager, isAdmin, myId }: { isManager: 
   const verified = (state?.factors || []).filter((f) => f.status === "verified");
 
   return (
-    <div className="grid gap-5 max-w-4xl" data-testid="security-view">
+    <div className="grid gap-5" data-testid="security-view">
       {err && <div className="border border-red-200 bg-red-50 text-red-800 rounded-lg px-4 py-3 text-sm" role="alert">{err}</div>}
       {msg && <div className="border border-emerald-200 bg-emerald-50 text-emerald-800 rounded-lg px-4 py-3 text-sm" role="status">{msg}</div>}
 

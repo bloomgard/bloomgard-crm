@@ -262,7 +262,7 @@ export default function BloomgardLanding() {
       <header className={`${styles.nav} ${scrolled ? styles.navScrolled : ""}`}>
         <div className={styles.navInner}>
           <a href="#top" className={styles.brand} aria-label="Bloomgard, home">
-            <BrandLockup height={17} style={{ color: "var(--ink)" }} />
+            <BrandLockup height={20} style={{ color: "var(--ink)" }} />
           </a>
           <nav className={styles.navLinks} aria-label="Sections">
             <a href="#agent">AI agent</a>

@@ -29,7 +29,8 @@
 .error { font-size: 13px; color: var(--sindoor); }
 :global(.jaali.dark) .link { color: var(--iron); }
 
-.box { max-width: 760px; margin-top: 20px; padding: 20px 0; border: 0; border-top: 1px solid var(--bar); border-radius: 0; }
+.box { max-width: none; margin-top: 20px; padding: 20px 0; border: 0; border-top: 1px solid var(--bar); border-radius: 0; }
 .switch, .link, .forget { font-size: 13px; font-weight: 400; }
 .summary { border: 0; border-radius: 0; padding: 14px 20px; }
 .kind { width: 150px; padding: 0; background: none !important; color: var(--moss) !important; font-size: 13px; }
+.summary { border-radius: var(--radius-group); }

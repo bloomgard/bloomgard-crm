@@ -60,6 +60,7 @@
 .page { gap: 0; }
 .page > * + * { margin-top: 26px; }
 .page > header { margin-top: 0; }
-.ask { padding: 0; border: 0; max-width: 860px; }
+.ask { padding: 0; border: 0; max-width: none; }
 .askLabel svg, .idea svg { display: none; }
 .askRow textarea { padding: 6px 8px; background: var(--snow); }
+.lede { max-width: none; }

@@ -154,3 +154,4 @@
 .templates { gap: 0; border: 1px solid var(--bar); border-width: 1px 0 0 1px; }
 .template, .template:hover { align-content: start; padding: 14px; border: 0; border-right: 1px solid var(--bar); border-bottom: 1px solid var(--bar); border-radius: 0; }
 .template:hover { background: var(--dew); }
+.wrap, .intro { max-width: none; }

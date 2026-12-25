@@ -43,7 +43,7 @@ import WhatsNew from '@/components/WhatsNew';
 
 // every /api call from the workspace carries the user's session (see lib/authFetch.ts)
 installAuthFetch();
-import { CheckSquare, UsersRound, Wand2, Workflow, Plug, ArrowDownUp, Download, Upload, LayoutGrid, Rows3, RefreshCw, ChevronDown, ShieldCheck } from 'lucide-react';
+import { CheckSquare, UsersRound, Wand2, Workflow, Plug, ArrowDownUp, Download, Upload, LayoutGrid, Rows3, ChevronDown, ShieldCheck } from 'lucide-react';
 import { QUOTE_TEMPLATES } from '@/lib/quoteTemplates';
 import { CURRENCIES, currencyCode, money } from '@/lib/currency';
 
@@ -944,24 +944,12 @@ export default function ClientDashboard() {
     })
     .sort((a, b) => TEMP_META[quoteTemperature(a)].rank - TEMP_META[quoteTemperature(b)].rank);
 
-  // Drafts for the quotes on screen, written in the signed-in person's own style. Kept drafts come
-  // back without asking the AI again, so reopening the page is free.
-  const fuWanted = triageTab === 'due' && currentView === 'alerts' ? sortedPendingAlerts.slice(0, 12).map((r) => r.id).filter((id) => !fuDrafts[id] && fuBusy[id] === undefined) : [];
-  const fuWantedKey = fuWanted.join(',');
-  useEffect(() => {
-    if (!fuWanted.length) return;
-    setFuBusy((b) => ({ ...b, ...Object.fromEntries(fuWanted.map((id) => [id, true])) }));
-    fetch(getApiUrl('/api/followups/drafts'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quote_ids: fuWanted }) })
-      .then((r) => r.json()).then((d) => { if (d?.drafts) setFuDrafts((x) => ({ ...x, ...d.drafts })); })
-      .catch(() => {})
-      .finally(() => setFuBusy((b) => ({ ...b, ...Object.fromEntries(fuWanted.map((id) => [id, false])) })));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fuWantedKey]);
-
+  // Follow-up drafts are written only when someone presses Draft: opening the page never calls the AI.
+  // The first press reuses a kept draft when nothing has changed; "New drafts" writes a fresh set.
   const redraftFollowUp = async (id: string) => {
     setFuBusy((b) => ({ ...b, [id]: true }));
     try {
-      const d = await (await fetch(getApiUrl('/api/followups/drafts'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ quote_ids: [id], refresh: id }) })).json();
+      const d = await (await fetch(getApiUrl('/api/followups/drafts'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fuDrafts[id] ? { quote_ids: [id], refresh: id } : { quote_ids: [id] }) })).json();
       if (d?.error) throw new Error(d.error);
       if (d?.drafts?.[id]) {
         setFuDrafts((x) => ({ ...x, [id]: d.drafts[id] }));
@@ -2314,7 +2302,7 @@ Command: ${dashCommand}`;
         <h1 className="gh-side__top">
           <button type="button" className="nav-brand" onClick={() => { if (isMobileMenuOpen) return; setCollapsed(!navCollapsed); }}
             aria-label={navCollapsed ? 'Keep the sidebar open' : 'Collapse the sidebar'} title={navCollapsed ? 'Keep the sidebar open' : 'Collapse the sidebar'}>
-            <BrandLockup />
+            <BrandLockup height={20} />
           </button>
         </h1>
         <nav className="gh-nav flex-1 overflow-y-auto scrollbar-hide" aria-label="Main">
@@ -2558,8 +2546,8 @@ Command: ${dashCommand}`;
                               />
                               <p>
                                 <span>{fuBusy[r.id] ? 'Writing a reply for this quote in your style…' : fu ? (fu.reason || 'Written for this quote, in your style') : 'Suggested message — edit it before you send'}</span>
-                                <button type="button" className="fu-redraft" onClick={() => redraftFollowUp(r.id)} disabled={!!fuBusy[r.id]} aria-label={`Write new drafts for ${r.qn_number || r.qn}`}>
-                                  <RefreshCw className={`w-3 h-3 ${fuBusy[r.id] ? 'animate-spin' : ''}`} aria-hidden /> New drafts
+                                <button type="button" className="fu-redraft gh-btn second" onClick={() => redraftFollowUp(r.id)} disabled={!!fuBusy[r.id]} aria-label={`${fu ? 'Write new drafts' : 'Draft a follow-up with AI'} for ${r.qn_number || r.qn}`}>
+                                  {fuBusy[r.id] ? 'Drafting…' : fu ? 'New drafts' : 'Draft with AI'}
                                 </button>
                               </p>
                               {fu?.options?.length > 1 && (

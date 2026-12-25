@@ -35,7 +35,7 @@
 .q { gap: 8px; padding: 14px 0; border: 0; border-bottom: 1px solid var(--bar); border-radius: 0; background: none; }
 .choices button { min-height: var(--control); padding: 0 11px; border: 0; background: var(--mist); color: var(--iron); font-size: 13px; }
 .choices button:hover:not(:disabled) { color: var(--iron); }
-.typed { max-width: 480px; }
+.typed { max-width: none; }
 .typed input { padding: 0 8px; border-radius: var(--radius-control); background: var(--snow); }
 .typed button[type=submit] { width: var(--control); height: var(--control); align-items: center; justify-content: center; padding: 0; border-radius: var(--radius-control); }
 .typed button[type=submit]:disabled { opacity: 1; background: var(--mist); color: var(--moss); }

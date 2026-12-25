@@ -51,5 +51,7 @@
 
 :global(.jaali.dark) .link { color: var(--iron); }
 
-.wrap { max-width: 860px; margin: 0; }
+.wrap { max-width: none; margin: 0; }
 .head { margin-bottom: 14px; justify-content: flex-start !important; }
+.lede { max-width: none; }
+.empty { display: grid; align-content: center; justify-items: center; min-height: 50vh; }

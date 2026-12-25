@@ -22,7 +22,7 @@ const TOPICS = [
     title: "AI capabilities",
     points: [
       "Bloomgard AI writes the way you do, learning from the replies you send.",
-      "Follow ups come with three drafts written for each quote, with the best fit picked for you.",
+      "Press Draft with AI on a follow-up and it writes three drafts for that quote, with the best fit picked for you.",
       "Replies use your company datasheets, you can attach a spreadsheet in chat, and you see every step it takes. Changes still wait for your OK.",
     ],
   },

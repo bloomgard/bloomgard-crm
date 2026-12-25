@@ -14,7 +14,7 @@
   --bar: #e0e0e0; --bar-strong: #858585; --palm: #127a50; --berry: #b3261e; --glass: #ffffffdb; --focus: #127a50;
   --shadow-menu: 0 0 0 1px #0000001a, 0 6px 20px #0000001f;
   --control: 26px; --row: 36px; --toolbar: 46px;
-  --radius-check: 4px; --radius-small: 6px; --radius-control: 8px; --radius-menu: 11px; --glass-blur: 20px;
+  --radius-check: 4px; --radius-small: 6px; --radius-control: 8px; --radius-menu: 13px; --radius-pane: 16px; --radius-group: 10px; --pane-h: 100dvh; --glass-blur: 20px;
   --font-sans: "Helvetica Neue", Helvetica, "TeX Gyre Heros", Arial, sans-serif;
   --font-display: var(--font-sans); --font-mono: var(--font-sans);
 }
@@ -25,7 +25,7 @@
   color-scheme: dark;
 }
 @media (pointer: coarse) {
-  :root { --control: 34px; --row: 44px; --radius-control: 11px; --radius-small: 9px; }
+  :root { --control: 34px; --row: 44px; --radius-control: 11px; --radius-small: 9px; --radius-group: 16px; }
 }
 
 body { background: var(--snow); color: var(--iron); font: 400 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased; }
@@ -65,7 +65,7 @@ input:-webkit-autofill, input:-webkit-autofill:hover, input:-webkit-autofill:foc
   --text-base: 13px; --text-base--line-height: 20px; --text-lg: 13px; --text-lg--line-height: 20px;
   --text-xl: 13px; --text-xl--line-height: 20px; --text-2xl: 24px; --text-2xl--line-height: 30px; --text-3xl: 24px; --text-3xl--line-height: 30px;
   --font-weight-medium: 400; --font-weight-semibold: 700; --font-weight-bold: 700; --font-weight-extrabold: 700;
-  --radius-sm: 4px; --radius-md: 6px; --radius-lg: var(--radius-control); --radius-xl: var(--radius-control); --radius-2xl: var(--radius-control); --radius-3xl: var(--radius-control);
+  --radius-sm: 4px; --radius-md: 6px; --radius-lg: var(--radius-control); --radius-xl: var(--radius-group); --radius-2xl: var(--radius-pane); --radius-3xl: var(--radius-pane);
 
   isolation: isolate; position: relative; background: var(--snow); color: var(--iron);
 }
@@ -125,23 +125,23 @@ select.gh-input { background: var(--snow); color: var(--iron); }
 @media (max-width: 767px) { .gh-bar { padding-left: 78px; padding-top: calc(env(safe-area-inset-top) + 6px); } }
 
 .gh-side { background: var(--dew); border-right: 1px solid var(--bar); }
-.gh-side__top { display: flex; align-items: center; height: var(--toolbar); padding: 2px 20px 0; }
-.gh-nav { display: grid; align-content: start; gap: 1px; padding: 10px 10px 0; }
-.gh-nav button { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 28px; padding: 0 10px; border-radius: var(--radius-small); text-align: left; }
+.gh-side__top { display: flex; align-items: center; height: 54px; padding: 8px 20px 0; }
+.gh-nav { display: grid; align-content: start; gap: 3px; padding: 14px 10px 0; }
+.gh-nav button { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 30px; padding: 0 10px; border-radius: var(--radius-control); text-align: left; }
 .gh-nav button:hover, .gh-nav [aria-current] { background: var(--mist); }
 .gh-nav__n { display: inline-flex; align-items: center; gap: 6px; color: var(--moss); font-variant-numeric: tabular-nums; }
 .gh-side__foot { padding: 14px 20px; color: var(--moss); }
 @media (pointer: coarse) { .gh-nav button { height: 44px; } }
 
 /* ---- tables: ruled rows, edge to edge ---- */
-.gh-bleed { margin: 0 -20px; overflow-x: auto; }
-.gh-table { width: 100%; border-collapse: collapse; }
+.gh-bleed { margin: 0 -10px; overflow-x: auto; }
+.gh-table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .gh-table th { height: 28px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--moss); text-align: left; }
 .gh-table td { height: var(--row); }
 .gh-table :is(th, td) { padding: 0 16px 0 0; border-bottom: 1px solid var(--bar); white-space: nowrap; }
 .gh-table .n { text-align: right; font-variant-numeric: tabular-nums; }
-.gh-table :is(th, td):first-child { padding-left: 20px; }
-.gh-table :is(th, td):last-child { padding-right: 20px; }
+.gh-table :is(th, td):first-child { padding-left: 10px; }
+.gh-table :is(th, td):last-child { padding-right: 10px; }
 .gh-table tbody tr[data-row]:hover td, .gh-table tr[aria-selected="true"] td { background: var(--mist); }
 .gh-status { display: inline-flex; align-items: center; gap: 8px; color: var(--moss); }
 .gh-status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; }
@@ -793,7 +793,7 @@ select.gh-input { background: var(--snow); color: var(--iron); }
 .agent-num { font-size: 24px; line-height: 30px; letter-spacing: -0.032em; font-variant-numeric: tabular-nums; }
 
 /* Home: one reading column */
-.agent-home { max-width: 860px; margin-left: clamp(0px, calc((100vw - 1100px) / 3.4), 100px); min-height: calc(100dvh - var(--toolbar) - 41px); overflow: visible; }
+.agent-home { min-height: calc(var(--pane-h) - var(--toolbar) - 1px); overflow: visible; }
 .agent-hello { font-size: 24px !important; line-height: 30px !important; letter-spacing: -0.032em; font-weight: 400 !important; }
 .gh-needs { border-top: 1px solid var(--bar); }
 .gh-needs button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; border-bottom: 1px solid var(--bar); text-align: left; }
@@ -856,11 +856,10 @@ select.gh-input { background: var(--snow); color: var(--iron); }
 .fu-go > svg { display: none; }
 .fu-row:first-child .fu-go:not(:disabled) { background: var(--iron); color: var(--on-iron); }
 .fu-draft { border-color: var(--bar-strong); }
-.fu-empty { padding: 40px 0; text-align: left; }
+.fu-empty { display: grid; align-content: center; min-height: 50vh; padding: 40px 20px; text-align: center; }
 .fu-empty svg { display: none; }
 
 /* Settings: one question per ruled row */
-.set-list, .settings-body { max-width: 760px; }
 .set-row { gap: 20px; padding: 13px 0; }
 .set-row__icon { display: none; }
 .set-row__text { grid-template-columns: 180px minmax(0, 1fr); gap: 2px 20px; }
@@ -943,11 +942,8 @@ select.gh-input { background: var(--snow); color: var(--iron); }
 .settings-page > .gh-title { padding-bottom: 14px; }
 .settings-page .set-head { margin-bottom: 20px !important; }
 .settings-page .bg-white.border.p-6 { padding: 0; }
-.ed-card { max-width: 860px; }
-[data-testid="user-access"] .ed-card { max-width: none; }
 .ed-card > .flex > svg.w-5 { display: none; }
 .ed-card h3 { font-size: 13px; line-height: 20px; }
-.ed-card > :is(h3 + p, .flex p) { max-width: 72ch; }
 .ed-table td { padding: 8px 16px 8px 0; font-size: 13px; vertical-align: middle; } .ed-table th { padding: 6px 16px 6px 0; }
 .ed-type, .ed-badge { padding: 0; border: 0; background: none; color: var(--moss); font-size: 13px; }
 .ua-field { gap: 4px; } .ua-field > span { font-weight: 400; color: var(--moss); }
@@ -959,3 +955,43 @@ select.gh-input { background: var(--snow); color: var(--iron); }
 .qt-code { padding: 14px 12px; background: var(--snow); color: var(--iron); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px !important; line-height: 18px; }
 .settings-page .border-dashed { border: 0; background: none; padding: 14px 0; text-align: left; color: var(--moss); }
 .gh-log td { white-space: normal; padding-block: 7px; vertical-align: top; }
+
+/* ------------------------------------------------------------------
+   Containers. The work sits in one rounded pane with 8px of dew around it, and only the pane scrolls.
+   Inside it, groups have a 10px corner. On a phone the page is full bleed.
+   ------------------------------------------------------------------ */
+@media screen and (min-width: 768px) {
+  :root { --pane-h: calc(100dvh - 18px); }
+  .jaali:has(.gh-main) { background: var(--dew); }
+  .gh-main { width: auto; height: calc(100dvh - 16px); min-height: 0; margin: 8px 8px 8px 200px; overflow: hidden auto; overscroll-behavior: contain;
+    border: 1px solid var(--bar); border-radius: var(--radius-pane); background: var(--snow); }
+  .gh-main--open { margin-left: 8px; }
+  .gh-main:not(.gh-side ~ .gh-main) { margin-left: 8px; }
+  .gh-side { border-right: 0; }
+  .nav-mark { top: 19px; left: 23px; }
+}
+.gh-main .animate-in { max-width: none; }
+.settings-page :is(.max-w-md, .max-w-2xl, .max-w-3xl, .max-w-4xl):not(.fixed *) { max-width: none; }
+
+/* Home: the page scrolls, the input stays put at the foot of the pane */
+.gh-main:has(> .agent-home) { padding-bottom: 0; }
+.agent-talk { display: contents; }
+.agent-talk > :first-child { margin-top: 24px; margin-bottom: 24px; }
+.agent-dock { margin: auto -20px 0; padding: 12px 20px calc(env(safe-area-inset-bottom) + 10px); border-top: 1px solid var(--bar); }
+.agent-end { scroll-margin-bottom: 170px; }
+
+/* short sets of rows sit in a group */
+.gh-needs, .set-list { padding: 2px 16px; border: 0; border-radius: var(--radius-group); background: var(--dew); }
+.gh-needs button:last-child, .set-list > :last-child { border-bottom: 0; }
+.gh-needs button:hover, .set-list > :hover { background: none; }
+.set-row__text { grid-template-columns: 220px minmax(0, 1fr); }
+@media (max-width: 640px) { .set-row__text { grid-template-columns: 1fr; } }
+.fu-draft, .fu-summary, .fu-convo, .fu-reply, .agent-block, .agent-plan, .agent-ask, .agent-action { border-radius: var(--radius-group); }
+.tpl-grid { border-radius: var(--radius-group); overflow: hidden; }
+.fu-draft p { align-items: center; }
+.fu-redraft { color: var(--iron); font-size: 13px; }
+
+/* a selected table row has a button's corner and stops short of the pane edge */
+.gh-table tbody tr[data-row]:hover td:first-child, .gh-table tr[aria-selected="true"] td:first-child { border-radius: var(--radius-control) 0 0 var(--radius-control); }
+.gh-table tbody tr[data-row]:hover td:last-child, .gh-table tr[aria-selected="true"] td:last-child { border-radius: 0 var(--radius-control) var(--radius-control) 0; }
+.settings-page small { font-size: 12px; line-height: 16px; }
