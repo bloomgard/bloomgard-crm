@@ -1,10 +1,10 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FAQS } from "@/lib/site";
 import {
-  ArrowRight, ArrowUpRight, Bell, Bot, Check, ChevronDown, Copy, Database, FileText,
-  Inbox, Magnet, Mail, Moon, Sun, X,
+  Bell, Bot, Check, ChevronDown, Clock, Copy, Database, FileText, Folder, House,
+  Inbox, Magnet, Mail, Moon, ShieldCheck, Sun, X,
 } from "lucide-react";
 import styles from "./landing.module.css";
 import BrandLockup from '@/components/BrandLockup';
@@ -96,7 +96,7 @@ const FEATURES = [
       "Invite teammates from Settings",
       "Workspace data isolated by row-level security",
       "Dashboard with charts across the pipeline",
-      "Light and dark Jaali themes",
+      "Day and Night themes",
     ],
   },
 ];
@@ -113,7 +113,7 @@ const STANDARD = [
   "Master Data grid and Excel import",
   "Inbox with inbound capture",
   "Dashboards for managers and agents",
-  "Light and dark Jaali themes",
+  "Day and Night themes",
 ];
 
 const WITH_AI = [
@@ -126,6 +126,28 @@ const WITH_AI = [
 ];
 
 
+
+const PLANS = [
+  { name: "Standard", sub: "The workspace", text: "Quotations, Master Data, inbox and dashboards for the whole team.", items: STANDARD, ai: false },
+  { name: "Bloomgard AI", sub: "With the AI core", text: "Everything in Standard, plus an assistant that reads the inbox and drafts for you.", items: WITH_AI, ai: true },
+];
+
+/* The sample screens */
+const SIDEBAR = [
+  { icon: House, label: "Home" }, { icon: FileText, label: "Quotes", n: "21" }, { icon: Inbox, label: "Inbox", n: "2" },
+  { icon: Clock, label: "Follow ups", n: "3" }, { icon: ShieldCheck, label: "Permissions" }, { icon: Magnet, label: "Lead Gen" }, { icon: Folder, label: "Docs" },
+];
+const MAILS = [
+  { who: "Ramesh Iyer", when: "4:20 pm", text: "Rate for BX-CORR-A4", waiting: true },
+  { who: "Priya Nair", when: "2:05 pm", text: "PO for QN-2026-011", waiting: true },
+  { who: "Delta Buildmart", when: "Yesterday", text: "Thank you, received", waiting: false },
+  { who: "Apex Packaging", when: "Tuesday", text: "Revised drawing attached", waiting: false },
+];
+const QUIET = [
+  { who: "Apex Packaging", qn: "QN-2026-021", days: 2, temp: "Hot", amount: "₹6,98,250" },
+  { who: "Delta Buildmart", qn: "QN-2026-017", days: 8, temp: "Warm", amount: "₹2,74,050" },
+  { who: "Northgate Logistics", qn: "QN-2026-009", days: 19, temp: "Cold", amount: "₹1,12,400" },
+];
 
 type Theme = "system" | "light" | "dark";
 
@@ -159,11 +181,8 @@ const AGENT_POWERS = [
 
 export default function BloomgardLanding() {
   const router = useRouter();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [showPortal, setShowPortal] = useState(false);
   const [showContact, setShowContact] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
   const [theme, setTheme] = useState<Theme>("system");
   const [isDark, setIsDark] = useState(false);
 
@@ -201,13 +220,6 @@ export default function BloomgardLanding() {
     try { localStorage.setItem("bg-landing-theme", next); } catch { /* ignore */ }
   };
 
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-
   // Smooth anchors, unless the visitor prefers reduced motion.
   useEffect(() => {
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -218,448 +230,267 @@ export default function BloomgardLanding() {
     return () => { el.style.scrollBehavior = prev; };
   }, []);
 
-  // Sections rise once as they enter. Everything is visible before this runs.
-  useEffect(() => {
-    const els = rootRef.current?.querySelectorAll<HTMLElement>("[data-reveal]");
-    if (!els || !("IntersectionObserver" in window)) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const io = new IntersectionObserver(
-      (entries) => entries.forEach((e) => {
-        if (e.isIntersecting) { (e.target as HTMLElement).dataset.in = "1"; io.unobserve(e.target); }
-      }),
-      { rootMargin: "0px 0px -8% 0px", threshold: 0.05 }
-    );
-    els.forEach((el) => { if (el.getBoundingClientRect().top > window.innerHeight) io.observe(el); });
-    return () => io.disconnect();
-  }, []);
-
   // Escape closes dialogs.
   useEffect(() => {
-    if (!showPortal && !showContact) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setShowPortal(false); setShowContact(false); } };
+    if (!showContact) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setShowContact(false); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showPortal, showContact]);
+  }, [showContact]);
 
   const copyEmail = async () => {
     try { await navigator.clipboard.writeText(CONTACT_EMAIL); } catch { /* ignore */ }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
-  const openContact = () => { setShowPortal(false); setShowContact(true); };
+  const openContact = () => setShowContact(true);
 
   return (
     <>
     <script dangerouslySetInnerHTML={{ __html: SIGNED_IN_REDIRECT }} suppressHydrationWarning />
-    <div
-      ref={rootRef}
-      className={`${styles.root}`}
-      data-theme={theme === "system" ? undefined : theme}
-    >
+    <div className={styles.root} data-theme={theme === "system" ? undefined : theme}>
       <a href="#main" className={styles.skip}>Skip to content</a>
 
-      {/* Nav */}
-      <header className={`${styles.nav} ${scrolled ? styles.navScrolled : ""}`}>
-        <div className={styles.navInner}>
-          <a href="#top" className={styles.brand} aria-label="Bloomgard, home">
-            <BrandLockup height={20} style={{ color: "var(--ink)" }} />
-          </a>
-          <nav className={styles.navLinks} aria-label="Sections">
-            <a href="#agent">AI agent</a>
-            <a href="#platform">Platform</a>
-            <a href="#email">Email and AI</a>
-            <a href="#features">Features</a>
-            <a href="#pricing">Pricing</a>
-            <a href="#faq">Questions</a>
-          </nav>
-          <div className={styles.navActions}>
-            <button
-              type="button"
-              className={`${styles.btn} ${styles.btnGhost} ${styles.iconBtn}`}
-              onClick={toggleTheme}
-              aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-            >
-              {isDark ? <Sun /> : <Moon />}
-            </button>
-            <button type="button" className={`${styles.btn} ${styles.btnSecondary}`} onClick={() => router.push("/login")}>Log in</button>
-            <button type="button" className={`${styles.btn} ${styles.btnPrimary} ${styles.navHide}`} onClick={openContact}>Book a demo</button>
-          </div>
+      <header className={styles.nav}>
+        <a href="#top" className={styles.brand} aria-label="Bloomgard, home"><BrandLockup height={20} /></a>
+        <nav className={styles.navLinks} aria-label="Sections">
+          <a href="#agent">AI agent</a>
+          <a href="#platform">Platform</a>
+          <a href="#email">Email and AI</a>
+          <a href="#features">Features</a>
+          <a href="#pricing">Pricing</a>
+          <a href="#faq">Questions</a>
+        </nav>
+        <div className={styles.navActions}>
+          <button type="button" className={`${styles.btn} ${styles.quiet} ${styles.icon}`} onClick={toggleTheme}
+            aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}>
+            {isDark ? <Sun /> : <Moon />}
+          </button>
+          <button type="button" className={`${styles.btn} ${styles.quiet}`} onClick={() => router.push("/login")}>Log in</button>
+          <button type="button" className={`${styles.btn} ${styles.navDemo}`} onClick={openContact}>Book a demo</button>
         </div>
       </header>
 
-      <main id="main">
-        {/* Hero */}
-        <section id="top" className={`${styles.hero}`}>
-          <div className={styles.wrap}>
-            <div className={styles.heroGrid}>
-              <div className={styles.heroCopy}>
-                <div className={`${styles.heroEyebrow} ${styles.heroIn}`}>
-                  <span className={styles.eyebrow}>Bloomgard CMA · the agentic CRM</span>
-                </div>
-                <h1 className={`${styles.display} ${styles.h1} ${styles.heroIn} ${styles.d1}`}>
-                  Your sales desk, <em>run by AI.</em>
-                </h1>
-                <p className={`${styles.lede} ${styles.heroIn} ${styles.d2}`}>
-                  Bloomgard runs your quotations, inbox and follow-ups in one workspace, with an AI agent at its centre.
-                  Ask in plain words: it reads every quote, email and price, drafts the reply, builds the quote, and
-                  waits for your OK before anything changes.
-                </p>
-                <div className={`${styles.ctaRow} ${styles.heroIn} ${styles.d3}`}>
-                  <button type="button" className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`} onClick={() => router.push("/signup")}>
-                    Create your workspace <ArrowRight />
-                  </button>
-                  <button type="button" className={`${styles.btn} ${styles.btnLg} ${styles.btnSecondary}`} onClick={openContact}>
-                    Book a demo
-                  </button>
-                </div>
-                <p className={`${styles.heroNote} ${styles.heroIn} ${styles.d4}`}>Built for teams that quote for a living</p>
-              </div>
-
-              <figure className={`${styles.heroIn} ${styles.d3}`} aria-label="Example of an AI-drafted reply">
-                <div className={styles.thread}>
-                  <div className={styles.threadHead}>
-                    <span className={`${styles.eyebrow} ${styles.mono}`}>Inbox · QN-2026-014</span>
-                    <span className={`${styles.badge} ${styles.badgeInfo}`}>Incoming</span>
-                  </div>
-                  <div className={styles.threadBody}>
-                    <div className={styles.msg}>
-                      <div className={styles.msgMeta}><strong>Ramesh Iyer</strong><span>Northgate Logistics</span></div>
-                      <p className={styles.msgText}>
-                        Please confirm the rate for BX-CORR-A4 and your lead time for 4,000 pieces to Pune.
-                      </p>
-                    </div>
-                    <div className={styles.draft}>
-                      <div className={styles.draftHead}>
-                        <span className={styles.eyebrow}>AI suggested reply</span>
-                        <span className={`${styles.badge} ${styles.badgeWarn}`}>Draft, not sent</span>
-                      </div>
-                      <p className={styles.draftText}>
-                        Hi Ramesh, BX-CORR-A4 (Corrugated Box A4, 305 × 215 × 250 mm) is ₹24.00 per piece. I will
-                        confirm the lead time for 4,000 pieces to Pune and come back to you today.
-                        <span className={styles.sig}>Asha Menon · Sales manager</span>
-                      </p>
-                    </div>
-                  </div>
-                  <div className={styles.threadFoot}>
-                    <span className={`${styles.badge} ${styles.badgeSuccess}`}>Rate from Master Data</span>
-                    <span style={{ display: "inline-flex", gap: 8 }} aria-hidden="true">
-                      <span className={`${styles.mockBtn} ${styles.mockBtnGhost}`}>Edit</span>
-                      <span className={`${styles.mockBtn} ${styles.mockBtnPrimary}`}>Send reply</span>
-                    </span>
-                  </div>
-                </div>
-                <figcaption className={styles.caption}>Sample data. In your workspace the rates, codes and sign-off are your own.</figcaption>
-              </figure>
+      <main id="main" className={styles.main}>
+        {/* Hero: the words on the ground, then the app as it looks */}
+        <section id="top" className={styles.hero}>
+          <h1 className={styles.h1}>Your sales desk, <em>run by AI.</em></h1>
+          <div className={styles.heroSide}>
+            <p className={styles.lede}>
+              Bloomgard runs your quotations, inbox and follow-ups in one workspace, with an AI agent at its centre.
+              Ask in plain words: it reads every quote, email and price, drafts the reply, builds the quote, and
+              waits for your OK before anything changes.
+            </p>
+            <div className={styles.actions}>
+              <button type="button" className={`${styles.btn} ${styles.large} ${styles.main1}`} onClick={() => router.push("/signup")}>Create your workspace</button>
+              <button type="button" className={`${styles.btn} ${styles.large}`} onClick={openContact}>Book a demo</button>
             </div>
           </div>
         </section>
 
-        {/* Platform */}
-        <section id="agent" className={styles.section}>
-          <div className={styles.wrap}>
-            <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>The AI agent</span></div>
-              <div className={styles.bodyCol}>
-                <div data-reveal>
-                  <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "20ch" }}>Tell it what you need. <em>It does the work.</em></h2>
-                  <p className={styles.sectionIntro}>
-                    Bloomgard opens on a conversation, not a dashboard. The agent reads your whole workspace with tools you can
-                    see, and anything that changes data waits on a card for your OK.
-                  </p>
-                </div>
-                <div className={styles.agentLayout} data-reveal>
-                  <div className={styles.agentChat} role="img" aria-label="Example: the agent preparing a status change and an email for approval">
-                    <div className={styles.agentUser}>Mark QN-2026-014 approved and email Priya the PO confirmation.</div>
-                    <div className={styles.agentSteps}>
-                      <span>✓ Opening quote <em>180ms</em></span><span>✓ Preparing status change ✎</span><span>✓ Drafting email ✎</span>
-                    </div>
-                    <div className={styles.agentCard}>
-                      <div className={styles.agentCardHead}><b>Change quote status</b><span className={styles.mono}>needs your OK</span></div>
-                      <div className={styles.agentCardRow}><span>Quote</span><span>QN-2026-014 · Apex Packaging</span></div>
-                      <div className={styles.agentCardRow}><span>Status</span><span>Quotation Given → Approved</span></div>
-                      <div className={styles.agentCardBtns}><span className={styles.agentOk}>Confirm</span><span className={styles.agentNo}>Dismiss</span></div>
-                    </div>
-                    <p className={styles.agentReply}>Both are ready. Nothing changes until you confirm.</p>
-                  </div>
-                  <ul className={styles.agentGrid}>
-                    {AGENT_POWERS.map((p) => (
-                      <li key={p.t} className={styles.agentPower}>
-                        <h3>{p.t}</h3>
-                        <p>{p.d}</p>
-                        <span className={styles.mono}>“{p.q}”</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
+        <figure className={styles.app}>
+          <div className={styles.appFrame} role="img" aria-label="Example of the Bloomgard inbox: a client asks for a rate and the AI has drafted a reply, not sent">
+            <div className={styles.side}>
+              {SIDEBAR.map(({ icon: Icon, label, n }) => (
+                <span key={label} className={label === "Inbox" ? styles.on : undefined}><Icon />{label}{n && <i>{n}</i>}</span>
+              ))}
             </div>
-          </div>
-        </section>
-
-        <section id="platform" className={styles.section}>
-          <div className={styles.wrap}>
-            <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>Platform</span></div>
-              <div className={styles.bodyCol}>
-                <div data-reveal>
-                  <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "20ch" }}>One workspace for the whole quote.</h2>
-                  <p className={styles.sectionIntro}>
-                    Most quotes live across a mailbox, a spreadsheet and a PDF folder. Bloomgard keeps the catalogue,
-                    the conversation and the follow-up in the same place, so nobody has to ask where it stands.
-                  </p>
-                </div>
-                <div className={`${styles.panels} ${styles.panels3}`} style={{ marginTop: 56 }} data-reveal>
-                  {PILLARS.map(({ icon: Icon, title, text }) => (
-                    <div key={title} className={styles.pillar}>
-                      <Icon className={styles.pillarIcon} aria-hidden="true" />
-                      <h3 className={styles.pillarTitle}>{title}</h3>
-                      <p className={styles.pillarText}>{text}</p>
+            <div className={`${styles.pane} ${styles.screen}`}>
+              <div className={styles.bar}><p className={styles.screenTitle}><b>Inbox.</b> Two waiting on you</p><span className={styles.fakeBtn}>New message</span></div>
+              <div className={styles.mail}>
+                <div className={styles.mailList}>
+                  {MAILS.map((m, i) => (
+                    <div key={m.who} className={i === 0 ? styles.on : undefined}>
+                      <p><b>{m.who}</b><span>{m.when}</span></p>
+                      <p>{m.waiting && <i className={styles.dot} />}{m.text}</p>
                     </div>
                   ))}
                 </div>
+                <div className={styles.thread}>
+                  <p className={styles.pair}><b>Ramesh Iyer</b><span>Northgate Logistics · QN-2026-014</span></p>
+                  <p>Please confirm the rate for BX-CORR-A4 and your lead time for 4,000 pieces to Pune.</p>
+                  <div className={styles.group}>
+                    <p className={styles.pair}><b>AI suggested reply</b><span><i className={styles.dot} />Draft, not sent</span></p>
+                    <p>
+                      Hi Ramesh, BX-CORR-A4 (Corrugated Box A4, 305 × 215 × 250 mm) is ₹24.00 per piece. I will confirm the
+                      lead time for 4,000 pieces to Pune and come back to you today.
+                    </p>
+                    <p className={styles.soft}>Asha Menon · Sales manager</p>
+                    <div className={styles.fakeRow}><span className={styles.soft}>Rate from Master Data</span><span className={styles.fakeBtn}>Edit</span><span className={`${styles.fakeBtn} ${styles.fakeMain}`}>Send reply</span></div>
+                  </div>
+                </div>
               </div>
             </div>
+          </div>
+          <figcaption>Sample data. In your workspace the rates, codes and sign-off are your own.</figcaption>
+        </figure>
+
+        {/* The AI agent */}
+        <section id="agent" className={`${styles.pane} ${styles.section}`}>
+          <div className={styles.head}>
+            <h2 className={styles.h2}>Tell it what you need. <em>It does the work.</em></h2>
+            <p>
+              The AI agent is where Bloomgard opens: on a conversation, not a dashboard. It reads your whole workspace with
+              tools you can see, and anything that changes data waits on a card for your OK.
+            </p>
+          </div>
+          <div className={styles.agent}>
+            <div className={`${styles.group} ${styles.chat}`} role="img" aria-label="Example: the agent preparing a status change and an email for approval">
+              <p className={styles.said}>Mark QN-2026-014 approved and email Priya the PO confirmation.</p>
+              <ul className={styles.did}><li><Check />Opened the quote</li><li><Check />Prepared the status change</li><li><Check />Drafted the email</li></ul>
+              <div className={styles.card}>
+                <p className={styles.pair}><b>Change quote status</b><span><i className={styles.dot} />Needs your OK</span></p>
+                <p className={styles.kv}><span>Quote</span>QN-2026-014 · Apex Packaging</p>
+                <p className={styles.kv}><span>Status</span>Quotation Given → Approved</p>
+                <div className={styles.fakeRow}><span className={`${styles.fakeBtn} ${styles.fakeMain}`}>Confirm</span><span className={styles.fakeBtn}>Dismiss</span></div>
+              </div>
+              <p>Both are ready. Nothing changes until you confirm.</p>
+            </div>
+            <ul className={`${styles.rows} ${styles.two}`}>
+              {AGENT_POWERS.map((p) => (
+                <li key={p.t}><h3>{p.t}</h3><p>{p.d}</p><p className={styles.quote}>“{p.q}”</p></li>
+              ))}
+            </ul>
+          </div>
+        </section>
+
+        {/* Platform: one pane per part */}
+        <section id="platform" className={styles.open}>
+          <div className={styles.head}>
+            <h2 className={styles.h2}>One workspace. <em>The whole quote.</em></h2>
+            <p>
+              Most quotes live across a mailbox, a spreadsheet and a PDF folder. Bloomgard keeps the catalogue, the
+              conversation and the follow-up in the same place, so nobody has to ask where it stands.
+            </p>
+          </div>
+          <div className={styles.tiles}>
+            {PILLARS.map(({ icon: Icon, title, text }) => (
+              <div key={title} className={`${styles.pane} ${styles.tile}`}><Icon aria-hidden="true" /><h3>{title}</h3><p>{text}</p></div>
+            ))}
           </div>
         </section>
 
         {/* Email and AI */}
-        <section id="email" className={styles.section} style={{ paddingTop: 0 }}>
-          <div className={styles.wrap}>
-            <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>Email and AI</span></div>
-              <div className={styles.bodyCol}>
-                <div data-reveal>
-                  <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "20ch" }}>Every email, read and answered.</h2>
-                  <p className={styles.sectionIntro}>
-                    Five steps, in this order, for every client message. Two of them are yours.
-                  </p>
-                </div>
-                <div className={styles.flow} style={{ marginTop: 56 }}>
-                  <ol className={styles.steps} data-reveal>
-                    {STEPS.map((s, i) => (
-                      <li key={s.t} className={styles.step}>
-                        <span className={styles.stepNum}>{String(i + 1).padStart(2, "0")}</span>
-                        <h3 className={styles.stepTitle}>{s.t}</h3>
-                        <p className={styles.stepText}>{s.d}</p>
-                      </li>
-                    ))}
-                  </ol>
-
-                  <div className={styles.sticky} data-reveal>
-                    <div className={styles.fu} role="img" aria-label="Example of the Follow-ups screen with hot, warm and cold quotes">
-                      <div className={styles.fuBar}>
-                        <div className={styles.tabs}>
-                          <span className={`${styles.tab} ${styles.tabOn}`}>Pending <span className={styles.tabCount}>3</span></span>
-                          <span className={styles.tab}>Incoming <span className={styles.tabCount}>2</span></span>
-                          <span className={styles.tab}>Outgoing <span className={styles.tabCount}>5</span></span>
-                        </div>
-                        <span className={styles.fuSearch}>Search quote #, client…</span>
-                      </div>
-                      <div>
-                        <div className={styles.fuRow}>
-                          <span className={styles.fuName}>Apex Packaging</span>
-                          <span className={`${styles.fuMeta} ${styles.mono}`}>QN-2026-021 · 2 days quiet</span>
-                          <span className={styles.fuAside}><span className={`${styles.badge} ${styles.badgeDanger}`}>Hot</span><span className={styles.fuAmt}>₹6,98,250</span></span>
-                        </div>
-                        <div className={styles.fuRow}>
-                          <span className={styles.fuName}>Delta Buildmart</span>
-                          <span className={`${styles.fuMeta} ${styles.mono}`}>QN-2026-017 · 8 days quiet</span>
-                          <span className={styles.fuAside}><span className={`${styles.badge} ${styles.badgeWarn}`}>Warm</span><span className={styles.fuAmt}>₹2,74,050</span></span>
-                        </div>
-                        <div className={styles.fuRow}>
-                          <span className={styles.fuName}>Northgate Logistics</span>
-                          <span className={`${styles.fuMeta} ${styles.mono}`}>QN-2026-009 · 19 days quiet</span>
-                          <span className={styles.fuAside}><span className={`${styles.badge} ${styles.badgeInfo}`}>Cold</span><span className={styles.fuAmt}>₹1,12,400</span></span>
-                        </div>
-                      </div>
-                    </div>
-                    <p className={styles.caption}>Sample data. Temperature is days since the last contact; an unanswered client reply is always hot.</p>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <section id="email" className={`${styles.pane} ${styles.section}`}>
+          <div className={styles.head}>
+            <h2 className={styles.h2}>Every email, <em>read and answered.</em></h2>
+            <p>Five steps, in this order, for every client message. Two of them are yours.</p>
           </div>
-        </section>
-
-        {/* Blue band */}
-        <section className={styles.band} aria-labelledby="band-title">
-          <div className={styles.wrap} style={{ position: "relative" }}>
-            <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>How the AI behaves</span></div>
-              <div className={styles.bodyCol} data-reveal>
-                <h2 id="band-title" className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "16ch" }}>
-                  The AI drafts. <em>You decide.</em>
-                </h2>
-                <div className={styles.bandCols}>
-                  {AI_GUARDS.map((g) => (
-                    <div key={g.t} className={styles.bandCol}>
-                      <h3 className={styles.bandColTitle}>{g.t}</h3>
-                      <p className={styles.bandColText}>{g.d}</p>
+          <div className={styles.halves}>
+            <ol className={`${styles.rows} ${styles.steps}`}>
+              {STEPS.map((s, i) => <li key={s.t}><span>{i + 1}</span><div><h3>{s.t}</h3><p>{s.d}</p></div></li>)}
+            </ol>
+            <div>
+              <div className={styles.group} role="img" aria-label="Example of the Follow-ups screen with hot, warm and cold quotes">
+                <div className={styles.seg}><span className={styles.on}>Pending 3</span><span>Incoming 2</span><span>Outgoing 5</span></div>
+                <div className={styles.quiet3}>
+                  {QUIET.map((f) => (
+                    <div key={f.qn}>
+                      <p className={styles.pair}><b>{f.who}</b><span className={styles.amount}>{f.amount}</span></p>
+                      <p className={styles.pair}><span>{f.qn} · {f.days} days quiet</span><span>{f.temp === "Hot" && <i className={styles.dot} />}{f.temp}</span></p>
                     </div>
                   ))}
                 </div>
               </div>
+              <p className={styles.caption}>Sample data. Temperature is days since the last contact; an unanswered client reply is always hot.</p>
             </div>
+          </div>
+        </section>
+
+        {/* How the AI behaves */}
+        <section className={`${styles.pane} ${styles.section}`} aria-labelledby="band-title">
+          <div className={styles.head}>
+            <h2 id="band-title" className={styles.h2}>The AI drafts. <em>You decide.</em></h2>
+            <p>Three rules it keeps in every workspace.</p>
+          </div>
+          <div className={styles.three}>
+            {AI_GUARDS.map((g) => <div key={g.t} className={styles.group}><h3>{g.t}</h3><p>{g.d}</p></div>)}
           </div>
         </section>
 
         {/* Features */}
-        <section id="features" className={styles.section}>
-          <div className={styles.wrap}>
-            <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>Features</span></div>
-              <div className={styles.bodyCol}>
-                <div data-reveal>
-                  <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "20ch" }}>Everything in the workspace.</h2>
-                  <p className={styles.sectionIntro}>What you can use today, grouped by the job it does.</p>
-                </div>
-                <div className={`${styles.panels} ${styles.panels3}`} style={{ marginTop: 56 }} data-reveal>
-                  {FEATURES.map((g) => (
-                    <div key={g.title}>
-                      <h3 className={styles.featHead}>{g.title}</h3>
-                      <p className={styles.featSub}>{g.sub}</p>
-                      <ul className={styles.featList}>
-                        {g.items.map((it) => <li key={it}>{it}</li>)}
-                      </ul>
-                    </div>
-                  ))}
-                </div>
+        <section id="features" className={`${styles.pane} ${styles.section}`}>
+          <div className={styles.head}>
+            <h2 className={styles.h2}>Features. <em>Everything in the workspace.</em></h2>
+            <p>What you can use today, grouped by the job it does.</p>
+          </div>
+          <div className={styles.features}>
+            {FEATURES.map((g) => (
+              <div key={g.title}>
+                <h3>{g.title}. <span>{g.sub}</span></h3>
+                <ul className={styles.rows}>{g.items.map((it) => <li key={it}>{it}</li>)}</ul>
               </div>
-            </div>
+            ))}
           </div>
         </section>
 
-        {/* Pricing */}
-        <section id="pricing" className={styles.section} style={{ paddingTop: 0 }}>
-          <div className={styles.wrap}>
-            <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>Plans</span></div>
-              <div className={styles.bodyCol}>
-                <div data-reveal>
-                  <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "18ch" }}>Two plans, priced to your team.</h2>
-                  <p className={styles.sectionIntro}>Tell us how many people quote and how many emails you handle. We will send a price, not a pricing page.</p>
-                </div>
-                <div className={styles.plans} style={{ marginTop: 56 }} data-reveal>
-                  <div className={styles.plan}>
-                    <span className={styles.eyebrow}>The workspace</span>
-                    <h3 className={styles.planName}>Standard</h3>
-                    <p className={styles.planBlurb}>Quotations, Master Data, inbox and dashboards for the whole team.</p>
-                    <ul className={styles.planList}>
-                      {STANDARD.map((f) => <li key={f}><Check aria-hidden="true" />{f}</li>)}
-                    </ul>
-                    <div className={styles.planFoot}>
-                      <button type="button" className={`${styles.btn} ${styles.btnLg} ${styles.btnSecondary}`} onClick={openContact}>Contact sales</button>
-                    </div>
-                  </div>
-                  <div className={`${styles.plan} ${styles.planInk}`}>
-                    <span className={styles.eyebrow}>With the AI core</span>
-                    <h3 className={styles.planName}>Bloomgard AI</h3>
-                    <p className={styles.planBlurb}>Everything in Standard, plus an assistant that reads the inbox and drafts for you.</p>
-                    <ul className={styles.planList}>
-                      {WITH_AI.map((f) => <li key={f}><Check aria-hidden="true" />{f}</li>)}
-                    </ul>
-                    <div className={styles.planFoot}>
-                      <button type="button" className={`${styles.btn} ${styles.btnLg} ${styles.btnOnDark}`} onClick={openContact}>Contact sales <ArrowUpRight /></button>
-                    </div>
-                  </div>
-                </div>
+        {/* Plans */}
+        <section id="pricing" className={styles.open}>
+          <div className={styles.head}>
+            <h2 className={styles.h2}>Two plans. <em>Priced to your team.</em></h2>
+            <p>Tell us how many people quote and how many emails you handle. We will send a price, not a pricing page.</p>
+          </div>
+          <div className={styles.plans}>
+            {PLANS.map((p) => (
+              <div key={p.name} className={`${styles.pane} ${styles.plan}`}>
+                <h3>{p.name}. <span>{p.sub}</span></h3>
+                <p>{p.text}</p>
+                <ul className={styles.rows}>{p.items.map((f) => <li key={f}><Check aria-hidden="true" />{f}</li>)}</ul>
+                <button type="button" className={`${styles.btn} ${styles.large} ${p.ai ? styles.main1 : ""}`} onClick={openContact}>Contact sales</button>
               </div>
-            </div>
+            ))}
           </div>
         </section>
 
-        {/* FAQ */}
-        <section id="faq" className={styles.section} style={{ paddingTop: 0 }}>
-          <div className={styles.wrap}>
-            <div className={styles.split}>
-              <div className={styles.labelCol}><span className={styles.eyebrow}>Questions</span></div>
-              <div className={styles.bodyCol}>
-                <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "18ch", marginBottom: 48 }} data-reveal>Before you ask.</h2>
-                <div className={styles.faq} data-reveal>
-                  {FAQS.map((f) => (
-                    <details key={f.q}>
-                      <summary>{f.q}<ChevronDown aria-hidden="true" /></summary>
-                      <p className={styles.faqBody}>{f.a}</p>
-                    </details>
-                  ))}
-                </div>
-              </div>
-            </div>
+        {/* Questions */}
+        <section id="faq" className={`${styles.pane} ${styles.section} ${styles.faq}`}>
+          <h2 className={styles.h2}>Questions. <em>Before you ask.</em></h2>
+          <div className={styles.rows}>
+            {FAQS.map((f) => (
+              <details key={f.q}><summary>{f.q}<ChevronDown aria-hidden="true" /></summary><p>{f.a}</p></details>
+            ))}
           </div>
         </section>
 
-        {/* CTA */}
-        <section className={styles.cta} style={{ paddingTop: 0 }}>
-          <div className={styles.wrap}>
-            <div className={styles.ctaGrid} data-reveal>
-              <h2 className={`${styles.display} ${styles.h2}`} style={{ maxWidth: "16ch" }}>See it on your own emails.</h2>
-              <div className={`${styles.ctaRow}`} style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
-                <button type="button" className={`${styles.btn} ${styles.btnLg} ${styles.btnPrimary}`} onClick={openContact}>Book a demo <ArrowRight /></button>
-                <button type="button" className={`${styles.btn} ${styles.btnLg} ${styles.btnSecondary}`} onClick={() => router.push("/login")}>Log in</button>
-              </div>
-            </div>
+        <section className={`${styles.pane} ${styles.section} ${styles.last}`}>
+          <h2 className={styles.h2}>See it <em>on your own emails.</em></h2>
+          <div className={styles.actions}>
+            <button type="button" className={`${styles.btn} ${styles.large} ${styles.main1}`} onClick={openContact}>Book a demo</button>
+            <button type="button" className={`${styles.btn} ${styles.large}`} onClick={() => router.push("/login")}>Log in</button>
           </div>
         </section>
       </main>
 
-      {/* Footer */}
       <footer className={styles.footer}>
-        <div className={styles.wrap}>
-          <div className={styles.footGrid}>
-            <div>
-              <BrandLockup height={20} style={{ color: "var(--ink-inverse)" }} />
-              <p className={styles.footTag}>Quotes, email and follow-ups for teams that quote for a living. Made in Mumbai.</p>
-            </div>
-            <div>
-              <p className={styles.footColTitle}>Product</p>
-              <div className={styles.footLinks}>
-                <a href="#agent">AI agent</a>
-                <a href="#platform">Platform</a>
-                <a href="#email">Email and AI</a>
-                <a href="#features">Features</a>
-                <a href="#pricing">Plans</a>
-              </div>
-            </div>
-            <div>
-              <p className={styles.footColTitle}>Sign in</p>
-              <div className={styles.footLinks}>
-                <button type="button" onClick={() => router.push("/login")}>Log in</button>
-                <button type="button" onClick={() => router.push("/signup")}>Create account</button>
-              </div>
-            </div>
-            <div>
-              <p className={styles.footColTitle}>Contact</p>
-              <div className={styles.footLinks}>
-                <button type="button" onClick={openContact}>Book a demo</button>
-                <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
-              </div>
-            </div>
-          </div>
-          <div className={styles.footBase}>
-            <span>© Bloomgard 2026</span>
-            <span>Mumbai, India</span>
-          </div>
+        <div>
+          <BrandLockup height={20} />
+          <p>Quotes, email and follow-ups for teams that quote for a living. Made in Mumbai.</p>
+          <p>© Bloomgard 2026</p>
         </div>
+        <div><h2>Product</h2><a href="#agent">AI agent</a><a href="#platform">Platform</a><a href="#email">Email and AI</a><a href="#features">Features</a><a href="#pricing">Plans</a></div>
+        <div>
+          <h2>Sign in</h2>
+          <button type="button" onClick={() => router.push("/login")}>Log in</button>
+          <button type="button" onClick={() => router.push("/signup")}>Create account</button>
+        </div>
+        <div><h2>Contact</h2><button type="button" onClick={openContact}>Book a demo</button><a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></div>
       </footer>
 
-      {/* Contact dialog */}
       {showContact && (
         <div className={styles.overlay} onMouseDown={(e) => { if (e.target === e.currentTarget) setShowContact(false); }}>
           <div className={styles.dialog} role="dialog" aria-modal="true" aria-labelledby="contact-title">
             <div className={styles.dialogHead}>
-              <div>
-                <h2 id="contact-title" className={styles.dialogTitle}>Contact sales</h2>
-                <p className={styles.dialogText}>Copy our address, or open a message in Gmail.</p>
-              </div>
-              <button type="button" className={`${styles.btn} ${styles.btnGhost} ${styles.iconBtn}`} onClick={() => setShowContact(false)} aria-label="Close"><X /></button>
+              <h2 id="contact-title">Contact sales</h2>
+              <button type="button" className={`${styles.btn} ${styles.quiet} ${styles.icon}`} onClick={() => setShowContact(false)} aria-label="Close"><X /></button>
             </div>
-            <div className={styles.emailBox}><span className={styles.mono} style={{ fontSize: 14 }}>{CONTACT_EMAIL}</span></div>
-            <div className={styles.dialogActions}>
-              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={copyEmail} autoFocus>
+            <p>Copy our address, or open a message in Gmail.</p>
+            <p className={styles.group}>{CONTACT_EMAIL}</p>
+            <div className={styles.actions}>
+              <button type="button" className={`${styles.btn} ${styles.main1}`} onClick={copyEmail} autoFocus>
                 {copied ? <><Check /> Copied</> : <><Copy /> Copy email address</>}
               </button>
               <a
-                className={`${styles.btn} ${styles.btnSecondary}`}
+                className={styles.btn}
                 href={`https://mail.google.com/mail/?view=cm&fs=1&to=${CONTACT_EMAIL}&cc=anshag239@gmail.com&su=Bloomgard%20Enterprise%20Inquiry&body=${PREWRITTEN_BODY}`}
                 target="_blank"
                 rel="noopener noreferrer"

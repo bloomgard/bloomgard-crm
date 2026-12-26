@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test.describe('Landing page', () => {
-  test('renders the Jaali hero, sections and CTAs without console errors', async ({ page }) => {
+  test('renders the hero, sections and CTAs without console errors', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -50,7 +50,7 @@ test.describe('Landing page', () => {
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto('/');
     const bg = await page.evaluate(() => getComputedStyle(document.querySelector('[class*="root"]')!).backgroundColor);
-    expect(bg).toBe('rgb(26, 26, 26)');
+    expect(bg).toBe('rgb(18, 18, 18)');   // dew: the ground the panes sit on
   });
 
   test('Log in goes straight to the login page, which offers sign-up; the hero offers Create your workspace', async ({ page }) => {
