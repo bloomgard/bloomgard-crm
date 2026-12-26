@@ -1,12 +1,12 @@
 /* Landing page, in Bloomgard Glasshouse: work sits in rounded panes on a grey ground, as it does in the app.
    Pane 16px, group 10px, control 8px (11px when large). Colours are scoped here because the page has its own theme switch. */
 .root {
-  --snow:#ffffff; --dew:#f6f6f6; --mist:#e9e9e9; --iron:#111111; --on-iron:#ffffff; --moss:#5e5e5e; --bar:#e0e0e0; --palm:#127a50; --glass:#f6f6f6db; --shadow:0 0 0 1px #0000001a,0 6px 20px #0000001f;
+  --snow:#ffffff; --dew:#f6f6f6; --mist:#e9e9e9; --iron:#111111; --on-iron:#ffffff; --moss:#5e5e5e; --bar:#e0e0e0; --palm:#127a50; --glass:#ffffffdb; --shadow:0 0 0 1px #0000001a,0 6px 20px #0000001f;
   --pad: clamp(20px, 4vw, 60px);
   background: var(--dew); color: var(--iron); font: 400 15px/22px var(--font-sans); -webkit-font-smoothing: antialiased; min-height: 100vh; overflow-x: clip;
 }
-@media (prefers-color-scheme: dark) { .root:not([data-theme="light"]) { --snow:#1a1a1a; --dew:#121212; --mist:#303030; --iron:#f2f2f2; --on-iron:#111111; --moss:#a6a6a6; --bar:#303030; --palm:#4dbb88; --glass:#121212db; --shadow:0 0 0 1px #ffffff24,0 6px 20px #00000099; color-scheme: dark; } }
-.root[data-theme="dark"] { --snow:#1a1a1a; --dew:#121212; --mist:#303030; --iron:#f2f2f2; --on-iron:#111111; --moss:#a6a6a6; --bar:#303030; --palm:#4dbb88; --glass:#121212db; --shadow:0 0 0 1px #ffffff24,0 6px 20px #00000099; color-scheme: dark; }
+@media (prefers-color-scheme: dark) { .root:not([data-theme="light"]) { --snow:#1a1a1a; --dew:#121212; --mist:#303030; --iron:#f2f2f2; --on-iron:#111111; --moss:#a6a6a6; --bar:#303030; --palm:#4dbb88; --glass:#1a1a1adb; --shadow:0 0 0 1px #ffffff24,0 6px 20px #00000099; color-scheme: dark; } }
+.root[data-theme="dark"] { --snow:#1a1a1a; --dew:#121212; --mist:#303030; --iron:#f2f2f2; --on-iron:#111111; --moss:#a6a6a6; --bar:#303030; --palm:#4dbb88; --glass:#1a1a1adb; --shadow:0 0 0 1px #ffffff24,0 6px 20px #00000099; color-scheme: dark; }
 .root :where(h1, h2, h3, p, ul, ol, figure) { margin: 0; padding: 0; }
 .root ul, .root ol { list-style: none; }
 .root h3 { font-size: 15px; line-height: 22px; font-weight: 700; }
@@ -29,7 +29,7 @@
 .pane { background: var(--snow); border: 1px solid var(--bar); border-radius: 16px; }
 .group { background: var(--dew); border-radius: 10px; padding: 18px 20px; }
 .main { display: grid; gap: 8px; max-width: 1600px; margin: 0 auto; padding: 0 8px; }
-.main > * { min-width: 0; scroll-margin-top: 62px; }
+.main > * { min-width: 0; scroll-margin-top: 68px; }
 .section { padding: clamp(40px, 5vw, 72px) var(--pad); }
 .open { padding: clamp(56px, 7vw, 96px) 0 clamp(32px, 4vw, 56px); }
 .open > .head { padding: 0 var(--pad); }
@@ -47,9 +47,11 @@
 .pair span, .soft, .caption { color: var(--moss); }
 .caption { padding: 10px 4px 0; font-size: 13px; line-height: 20px; }
 
-/* navigation, on the ground */
-.nav { position: sticky; top: 0; z-index: 40; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 54px; padding: 0 20px; background: var(--glass); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
-.brand { justify-self: start; color: var(--iron); }
+/* navigation: the frosted bar from bloomgard.co */
+.nav { position: sticky; top: 0; z-index: 40; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 60px; padding: 0 20px; background: var(--glass); border-bottom: 1px solid var(--bar);
+  /* The prefixed line goes first: the build drops the standard one when it comes second. */
+  -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4); }
+.brand { justify-self: start; color: var(--iron); } .brand svg { width: auto; height: 27px; }
 .navLinks { display: flex; gap: 2px; }
 .navLinks a { padding: 5px 11px; border-radius: 8px; color: var(--iron); font-size: 13px; line-height: 20px; text-decoration: none; }
 .navLinks a:hover { background: var(--mist); }
@@ -126,7 +128,7 @@
   .tiles, .three, .features { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 760px) {
-  .nav { padding: 0 12px 0 16px; } .navDemo { display: none; }
+  .nav { padding: 0 12px 0 16px; } .brand svg { height: 24px; } .navDemo { display: none; }
   .btn { height: 34px; border-radius: 11px; } .icon { width: 34px; } .large { height: 44px; }
   .appFrame, .mail, .tiles, .three, .features, .plans, .two { grid-template-columns: 1fr; }
   .side, .mailList, .bar .fakeBtn { display: none; }
@@ -134,4 +136,4 @@
   .thread > .pair { flex-direction: column; gap: 0; }
   .footer { grid-template-columns: 1fr 1fr; padding-inline: 28px; } .footer > :first-child { grid-column: 1 / -1; }
 }
-@media (prefers-reduced-transparency: reduce) { .nav { background: var(--dew); backdrop-filter: none; -webkit-backdrop-filter: none; } }
+@media (prefers-reduced-transparency: reduce) { .nav { background: var(--snow); -webkit-backdrop-filter: none; backdrop-filter: none; } }

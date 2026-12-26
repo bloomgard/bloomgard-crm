@@ -252,7 +252,7 @@ export default function BloomgardLanding() {
       <a href="#main" className={styles.skip}>Skip to content</a>
 
       <header className={styles.nav}>
-        <a href="#top" className={styles.brand} aria-label="Bloomgard, home"><BrandLockup height={20} /></a>
+        <a href="#top" className={styles.brand} aria-label="Bloomgard, home"><BrandLockup height={27} /></a>
         <nav className={styles.navLinks} aria-label="Sections">
           <a href="#agent">AI agent</a>
           <a href="#platform">Platform</a>

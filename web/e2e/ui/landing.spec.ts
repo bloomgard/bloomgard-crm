@@ -34,6 +34,12 @@ test.describe('Landing page', () => {
     await expect(page.locator('#pricing')).toBeInViewport({ timeout: 5000 });
   });
 
+  test('the header is frosted, so the page blurs behind it', async ({ page }) => {
+    await page.goto('/');
+    const blur = await page.locator('header').first().evaluate((e) => getComputedStyle(e).backdropFilter);
+    expect(blur).toContain('blur(20px)');
+  });
+
   test('theme toggle switches and is remembered', async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'light' });
     await page.goto('/');
