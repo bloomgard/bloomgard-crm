@@ -716,6 +716,7 @@ export async function runTool(name: string, a: any, ctx: AgentCtx): Promise<Tool
           domain: full.name, status: full.status, error: full.error, sender: tenant?.custom_email_sender,
           dns_host: host?.name, host_tip: host?.tip,
           records: (full.records || []).map((r) => ({ purpose: r.purpose, type: r.type, host: r.name, full_name: r.fqdn, value: r.value, priority: r.priority, provider_status: r.status, found_at_host: r.seen })),
+          bloomgard_is_the_mailbox: full.mailbox ? { every_address_on: full.name, status: full.mailbox.status, mx_record: (full.mailbox.records || []).map((r) => ({ type: r.type, host: r.name, value: r.value, priority: r.priority, found_at_host: r.seen })), other_mail_servers_to_remove: full.mailbox.other_mx } : null,
           branded_replies: full.reply ? { domain: full.reply.name, status: full.reply.status } : null,
           routing_address: tenant?.inbound_routing_id ? `${tenant.inbound_routing_id}@inbound.bloomgard.co` : null,
         },

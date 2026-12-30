@@ -12,6 +12,8 @@ import { db } from './agent/core';
  *             Outgoing mail sets Reply-To to it, so client replies land in the Inbox with no DNS work at all.
  *             Optionally a workspace can receive on its own subdomain (reply.acme.com): a second Resend domain with
  *             receiving enabled and one MX record on that subdomain.
+ *   Mailbox:  a company with no mailbox can make Bloomgard its inbox: receiving is turned on for the domain itself, so
+ *             every address on it (sales@acme.com, info@acme.com) arrives here. This one does need the root MX.
  *   Webhook:  Resend webhooks are account-level, so one email.received webhook serves every workspace; the inbound
  *             handler routes by the address the mail was sent to.
  *
@@ -39,6 +41,8 @@ export type DnsRecord = {
 export type DomainState = {
   name: string; resend_id?: string; status?: string; region?: string; records?: DnsRecord[];
   reply?: { name: string; resend_id?: string; status?: string; records?: DnsRecord[] } | null;
+  /** Bloomgard is this domain's mailbox: the root MX points at Resend and every address on it lands in the Inbox. */
+  mailbox?: { on: true; status?: string; records?: DnsRecord[]; other_mx?: string[] | null };
   sender_local?: string; error?: string; created_at?: string; checked_at?: string; test?: boolean;
 };
 
@@ -62,6 +66,31 @@ const toRecords = (records: any[], apex: string): DnsRecord[] => (records || [])
   purpose: r.record === 'Receiving' ? 'Receiving' : r.record, type: r.type, name: r.name, fqdn: fqdnOf(r.name, apex),
   value: String(r.value), priority: r.priority ?? undefined, ttl: r.ttl, status: r.status,
 }));
+/**
+ * What Resend says about the main domain. With the mailbox on, its MX record is kept apart from the sending
+ * records: a missing root MX must not make a domain that can send look unverified.
+ */
+export function readDomain(d: any, apex: string, mailboxOn: boolean): Pick<DomainState, 'status' | 'records' | 'mailbox'> {
+  const all = toRecords(d.records, apex);
+  if (!mailboxOn) return { status: d.status, records: all, mailbox: undefined };
+  const receiving = all.filter((r) => r.purpose === 'Receiving');
+  const records = all.filter((r) => r.purpose !== 'Receiving');
+  const canSend = records.length > 0 && records.every((r) => r.status === 'verified');
+  return {
+    status: canSend ? 'verified' : d.status === 'verified' ? 'pending' : d.status, records,
+    mailbox: { on: true, status: receiving[0]?.status || 'not_started', records: receiving },
+  };
+}
+const host = (h: string) => h.toLowerCase().replace(/\.$/, '');
+/** Mail servers the domain already uses, leaving out `except` (ours). Null when DNS could not be read. */
+export async function mailServersOf(name: string, except: string[] = []): Promise<string[] | null> {
+  try {
+    const skip = new Set(except.map(host));
+    return (await dns.resolveMx(name)).map((m) => host(m.exchange)).filter((h) => h && !skip.has(h));
+  } catch (e: any) {
+    return e?.code === 'ENODATA' || e?.code === 'ENOTFOUND' ? [] : null;
+  }
+}
 /** DMARC is not required by Resend but makes mail far less likely to land in spam. */
 const dmarcFor = (apex: string): DnsRecord => ({ purpose: 'DMARC (recommended)', type: 'TXT', name: '_dmarc', fqdn: `_dmarc.${apex}`, value: 'v=DMARC1; p=none;', status: 'optional' });
 
@@ -231,16 +260,15 @@ export async function startDomainSetup(tenantId: string, domainName: string) {
 export async function refreshDomain(tenantId: string, triggerVerify = true) {
   const { state } = await loadState(tenantId);
   if (!state?.resend_id) return state;
-  const sync = async (id: string, apex: string) => {
+  const fetchDomain = async (id: string) => {
     if (triggerVerify) await resend(`/domains/${id}/verify`, { method: 'POST' }).catch(() => {});
-    const d = await resend(`/domains/${id}`);
-    return { status: d.status, records: toRecords(d.records, apex) };
+    return resend(`/domains/${id}`);
   };
-  const main = await sync(state.resend_id, state.name);
+  const main = readDomain(await fetchDomain(state.resend_id), state.name, !!state.mailbox);
   const next: DomainState = { ...state, ...main, checked_at: new Date().toISOString(), error: undefined };
   if (state.reply?.resend_id) {
-    const r = await sync(state.reply.resend_id, state.name);
-    next.reply = { ...state.reply, ...r };
+    const r = await fetchDomain(state.reply.resend_id);
+    next.reply = { ...state.reply, status: r.status, records: toRecords(r.records, state.name) };
   }
   await saveState(tenantId, next);
   return next;
@@ -251,7 +279,48 @@ export async function withDnsChecks(state: DomainState) {
   const attach = async (rs: DnsRecord[] = []) => Promise.all(rs.map(async (r) => ({ ...r, seen: await seenInDns(r) })));
   const records = await attach([...(state.records || []), ...(state.records?.length ? [dmarcFor(state.name)] : [])]);
   const reply = state.reply ? { ...state.reply, records: await attach(state.reply.records) } : null;
-  return { ...state, records, reply };
+  const mailbox = state.mailbox ? {
+    ...state.mailbox, records: await attach(state.mailbox.records),
+    other_mx: await mailServersOf(state.name, (state.mailbox.records || []).map((r) => r.value)),
+  } : undefined;
+  return { ...state, records, reply, mailbox };
+}
+
+/**
+ * Optional: Bloomgard as the company's mailbox, for a domain that has none. Every address on the domain arrives in
+ * the Inbox. The root MX decides where ALL of a domain's mail goes, so a domain that already has mail servers is
+ * refused unless the person says they want to replace them.
+ */
+export async function enableMailbox(tenantId: string, replace = false) {
+  const { state } = await loadState(tenantId);
+  if (!state?.name || !state.resend_id || state.test) throw new Error('Set up your company domain first.');
+  if (state.name === 'bloomgard.co' || state.name.endsWith('.bloomgard.co')) throw new Error('This domain is managed by Bloomgard.');
+  if (state.mailbox) return state;
+  const { data: claimed } = await db.from('tenants').select('id').eq('features_jsonb->email_domain->>name', state.name).neq('id', tenantId).limit(1);
+  if (claimed?.length) throw new Error(`${state.name} is also connected to another Bloomgard workspace. Contact support.`);
+  const current = await mailServersOf(state.name);
+  if (!current) throw new Error(`We could not read the mail records of ${state.name} just now. Try again in a minute.`);
+  if (current.length && !replace) throw new Error(`${state.name} already receives mail at ${current.join(', ')}. Making Bloomgard its inbox would stop mail reaching that mailbox. Use forwarding instead, or confirm that you want to replace it.`);
+  const setReceiving = (receiving: 'enabled' | 'disabled') => resend(`/domains/${state.resend_id}`, { method: 'PATCH', body: JSON.stringify({ capabilities: { receiving } }) });
+  await setReceiving('enabled');
+  const read = readDomain(await resend(`/domains/${state.resend_id}`), state.name, true);
+  if (!read.mailbox?.records?.length) {
+    await setReceiving('disabled').catch(() => {});
+    throw new Error('Our email provider did not return the MX record for this domain. Try again, or contact support.');
+  }
+  const next: DomainState = { ...state, ...read };
+  await saveState(tenantId, next);
+  return next;
+}
+
+/** Stop being the domain's mailbox. Sending, replies and the workspace address carry on. */
+export async function disableMailbox(tenantId: string) {
+  const { state } = await loadState(tenantId);
+  if (!state?.mailbox) return state;
+  await resend(`/domains/${state.resend_id}`, { method: 'PATCH', body: JSON.stringify({ capabilities: { receiving: 'disabled' } }) });
+  const next: DomainState = { ...state, mailbox: undefined };
+  await saveState(tenantId, next);
+  return next;
 }
 
 /** Optional: receive on reply.<domain> instead of the shared inbound address. Needs one more MX record. */
@@ -278,16 +347,18 @@ export async function addRecordsAtCloudflare(state: DomainState, token: string) 
   const zones = await cf(`/zones?name=${encodeURIComponent(state.name)}`);
   const zone = zones.result?.[0];
   if (!zone) throw new Error(`The token cannot see a Cloudflare zone for ${state.name}. Give it "Zone → DNS → Edit" on that zone.`);
-  const wanted = [...(state.records || []), dmarcFor(state.name), ...(state.reply?.records || [])];
-  const done: string[] = []; const skipped: string[] = [];
+  const wanted = [...(state.records || []), dmarcFor(state.name), ...(state.reply?.records || []), ...(state.mailbox?.records || [])];
+  const done: string[] = []; const skipped: string[] = []; const conflicts: string[] = [];
   for (const r of wanted) {
     const existing = await cf(`/zones/${zone.id}/dns_records?type=${r.type}&name=${encodeURIComponent(r.fqdn)}`);
     const same = (existing.result || []).some((x: any) => String(x.content).replace(/"/g, '') === r.value);
     if (same || (r.purpose.startsWith('DMARC') && (existing.result || []).length)) { skipped.push(`${r.type} ${r.fqdn}`); continue; }
+    // two mail services on one name lose mail: never add ours beside another, the person removes the old one first
+    if (r.purpose === 'Receiving' && (existing.result || []).length) { conflicts.push(`${r.type} ${r.fqdn}`); continue; }
     await cf(`/zones/${zone.id}/dns_records`, { method: 'POST', body: JSON.stringify({ type: r.type, name: r.fqdn, content: r.value, ttl: 1, proxied: false, ...(r.type === 'MX' ? { priority: r.priority ?? 10 } : {}) }) });
     done.push(`${r.type} ${r.fqdn}`);
   }
-  return { added: done, already_there: skipped };
+  return { added: done, already_there: skipped, conflicts };
 }
 
 /** Status shown on Home and to the AI. */

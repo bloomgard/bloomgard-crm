@@ -30,10 +30,20 @@ Open **Settings → Email Settings** to finish:
 5. **Branded replies (optional).** Receive on `reply.acme.com` instead, with one MX record on that subdomain. Your
    main mailbox is not affected.
 
+6. **Use Bloomgard as your inbox (optional).** For a company that has a domain but no mailbox. Under **Receiving**,
+   choose **Use Bloomgard as my inbox** and add the one MX record it shows. Mail to every address on the domain
+   (`sales@acme.com`, `info@acme.com`) then arrives in the Inbox, unassigned, with no forwarding.
+   - If the domain already has a mailbox, the page names it and asks before replacing it: the main MX decides where
+     *all* of a domain's mail goes. Keep the mailbox and use forwarding if anyone still reads it. When you do
+     replace it, delete the old MX records.
+   - Bank alerts, sign-in codes and spam arrive here too, visible to the whole team, and phone mail apps cannot
+     connect.
+   - To move to another provider later, point the MX there first, then choose **Stop using Bloomgard as my inbox**.
+
 If your domain was already verified with Bloomgard before this screen existed, it is picked up automatically and
 shown as verified: you are not asked to set it up again.
 
-The records never change your main MX, so Google Workspace or Microsoft 365 keep working. You can also ask
+Apart from step 6, the records never change your main MX, so Google Workspace or Microsoft 365 keep working. You can also ask
 Bloomgard AI "which DNS records are still missing?" and it checks live.
 
 Sign-up is for organisations: personal addresses (Gmail, Outlook, Yahoo, …) are refused, and a company domain
@@ -66,8 +76,9 @@ person's threads to land on their own plate instead of a shared pile.
 Routing rule when mail arrives (first match wins):
 
 1. a **personal** forwarding address → that user's workspace, assigned to that user;
-2. a **workspace** routing id or slug → that workspace;
-3. a raw workspace id as the local part → that workspace.
+2. an address on a workspace's own reply subdomain, or on its domain when Bloomgard is its inbox → that workspace;
+3. a **workspace** routing id or slug → that workspace;
+4. a raw workspace id as the local part → that workspace.
 
 Unknown addresses are rejected. Addresses are matched case-insensitively and
 display-name formats such as `"Bloomgard Inbound" <id@inbound.bloomgard.co>` are accepted.

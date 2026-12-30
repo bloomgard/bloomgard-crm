@@ -6,9 +6,10 @@ import { supabase } from "@/utils/supabaseClient";
 type Rec = { purpose: string; type: string; name: string; fqdn: string; value: string; priority?: number; status?: string; seen?: boolean | null };
 type View = {
   company?: string; routing_address: string; sender: string; can_manage: boolean; suggested?: string;
-  domain: null | { name: string; status?: string; error?: string; test?: boolean; sender_local?: string; checked_at?: string; records?: Rec[]; reply?: { name: string; status?: string; records?: Rec[] } | null };
+  domain: null | { name: string; status?: string; error?: string; test?: boolean; sender_local?: string; checked_at?: string; records?: Rec[]; reply?: { name: string; status?: string; records?: Rec[] } | null; mailbox?: { status?: string; records?: Rec[]; other_mx?: string[] | null } };
+  current_mx?: string[] | null;
   host: null | { name: string; tip: string; nameservers: string[] };
-  error?: string; cloudflare?: { added: string[]; already_there: string[] };
+  error?: string; cloudflare?: { added: string[]; already_there: string[]; conflicts?: string[] };
 };
 
 async function call(method: "GET" | "POST", body?: any, query = "") {
@@ -77,6 +78,7 @@ export default function EmailDomainSetup() {
   const [cfToken, setCfToken] = useState("");
   const [tab, setTab] = useState<"google" | "microsoft" | "other">("google");
   const [test, setTest] = useState<{ state: "idle" | "sent" | "arrived" | "late"; to?: string }>({ state: "idle" });
+  const [replaceMx, setReplaceMx] = useState(false);
   const timer = useRef<any>(null);
 
   const load = useCallback(async (check = false) => {
@@ -93,7 +95,8 @@ export default function EmailDomainSetup() {
   useEffect(() => {
     clearInterval(timer.current);
     const st = v?.domain?.status;
-    if (v?.domain && !v.domain.test && st && st !== "verified" && st !== "error") timer.current = setInterval(() => load(true), 30000);
+    const mb = v?.domain?.mailbox;
+    if (v?.domain && !v.domain.test && st && st !== "error" && (st !== "verified" || (mb && mb.status !== "verified"))) timer.current = setInterval(() => load(true), 30000);
     return () => clearInterval(timer.current);
   }, [v?.domain?.status, v?.domain, load]);
 
@@ -167,7 +170,7 @@ export default function EmailDomainSetup() {
               We re-check automatically every 30 seconds while this page is open.{d.checked_at ? ` Last checked ${new Date(d.checked_at).toLocaleTimeString()}.` : ""}
             </p>
 
-            {v.host?.name === "Cloudflare" && v.can_manage && !verified && (
+            {v.host?.name === "Cloudflare" && v.can_manage && (!verified || (d.mailbox && d.mailbox.status !== "verified")) && (
               <div className="ed-sub">
                 <p className="text-sm font-semibold text-gray-900 flex items-center gap-2"><Zap className="w-4 h-4 text-[var(--sindoor)]" />Add them for me at Cloudflare</p>
                 <p className="text-xs text-gray-600 mt-1">Create an API token in Cloudflare (My Profile → API Tokens → Create Token → "Edit zone DNS", limited to {d.name}) and paste it here. It is used once to add the records and is never stored.</p>
@@ -175,7 +178,7 @@ export default function EmailDomainSetup() {
                   <input type="password" value={cfToken} onChange={(e) => setCfToken(e.target.value)} placeholder="Cloudflare API token" className="ed-input flex-1 min-w-[14rem]" aria-label="Cloudflare API token" autoComplete="off" />
                   <button type="button" disabled={!cfToken || busy === "cloudflare"} onClick={() => act("cloudflare", { token: cfToken })} className="agent-btn agent-btn--primary">{busy === "cloudflare" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}Add records</button>
                 </div>
-                {v.cloudflare && <p className="text-xs text-gray-900 mt-2">Added {v.cloudflare.added.length} record(s){v.cloudflare.already_there.length ? `, ${v.cloudflare.already_there.length} were already there` : ""}.</p>}
+                {v.cloudflare && <p className="text-xs text-gray-900 mt-2">Added {v.cloudflare.added.length} record(s){v.cloudflare.already_there.length ? `, ${v.cloudflare.already_there.length} were already there` : ""}.{v.cloudflare.conflicts?.length ? ` Not added: ${v.cloudflare.conflicts.join(", ")}, because another mail record is there. Delete the old one, then run this again.` : ""}</p>}
               </div>
             )}
           </>
@@ -218,6 +221,32 @@ export default function EmailDomainSetup() {
           {test.state === "arrived" && <span className="text-xs text-gray-900 font-semibold flex items-center gap-1"><Check className="w-3.5 h-3.5" />Arrived in your Inbox. Receiving works.</span>}
           {test.state === "late" && <span className="text-xs text-[var(--berry)]">Not back after a minute. It can be delayed; check the Inbox shortly.</span>}
         </div>
+        {d && !d.test && !d.error && (
+          <div className="ed-sub" data-testid="mailbox-option">
+            <p className="text-sm font-semibold text-gray-900 flex items-center gap-2">Use Bloomgard as your inbox {d.mailbox && <Badge status={d.mailbox.status} />}</p>
+            {!d.mailbox ? (
+              <>
+                <p className="text-xs text-gray-600 mt-1">For a company with no mailbox yet. Every address on your domain, like <b>sales@{d.name}</b> or <b>info@{d.name}</b>, arrives here. No forwarding, one MX record.</p>
+                {!!v.current_mx?.length && (
+                  <div className="mt-2 text-xs text-[var(--berry)]">
+                    <p className="flex gap-2"><TriangleAlert className="w-4 h-4 shrink-0" /><span>{d.name} already receives mail at <b>{v.current_mx.join(", ")}</b>. If you use that mailbox, keep it and use forwarding below. Switching stops all new mail reaching it.</span></p>
+                    <label className="mt-2 flex items-center gap-2 text-gray-900"><input type="checkbox" checked={replaceMx} onChange={(e) => setReplaceMx(e.target.checked)} disabled={!v.can_manage} />Nobody uses that mailbox. Replace it with Bloomgard.</label>
+                  </div>
+                )}
+                <button type="button" disabled={!v.can_manage || busy === "enable_mailbox" || (!!v.current_mx?.length && !replaceMx)} onClick={() => act("enable_mailbox", { replace: replaceMx })} className="agent-btn mt-2">{busy === "enable_mailbox" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}Use Bloomgard as my inbox</button>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-gray-600 mt-1">{d.mailbox.status === "verified" ? <>Mail to any address <b>@{d.name}</b> arrives in your Inbox.</> : <>Add this record at {v.host?.name || "your DNS host"}. Mail to any address <b>@{d.name}</b> arrives here once it is verified.</>}</p>
+                {!!d.mailbox.other_mx?.length && <p className="mt-2 text-xs text-[var(--berry)] flex gap-2"><TriangleAlert className="w-4 h-4 shrink-0" /><span>Delete the old MX record{d.mailbox.other_mx.length > 1 ? "s" : ""} (<b>{d.mailbox.other_mx.join(", ")}</b>). Until then, some mail will not reach Bloomgard.</span></p>}
+                <div className="mt-2"><RecordTable records={d.mailbox.records || []} /></div>
+                <p className="text-xs text-gray-500 mt-2">All mail to the domain comes here, including bank alerts, sign-in codes and spam, and your whole team can see it. You read it in Bloomgard only: phone mail apps cannot connect.</p>
+                <button type="button" disabled={!v.can_manage || busy === "disable_mailbox"} onClick={() => { if (confirm(`Stop receiving mail for @${d.name} in Bloomgard? Point the MX record at your new mailbox first, or mail to these addresses will bounce.`)) act("disable_mailbox"); }} className="agent-btn mt-2">{busy === "disable_mailbox" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}Stop using Bloomgard as my inbox</button>
+              </>
+            )}
+          </div>
+        )}
+
         <p className="text-sm font-semibold text-gray-900 mt-5">Also bring in mail sent to your existing inbox (optional)</p>
         <div className="flex gap-1 mt-2" role="tablist">
           {([["google", "Google Workspace / Gmail"], ["microsoft", "Microsoft 365 / Outlook"], ["other", "Other"]] as const).map(([k, l]) => (
@@ -263,7 +292,7 @@ export default function EmailDomainSetup() {
       {d && v.can_manage && (
         <div className="flex items-center gap-3">
           <a href="https://docs.bloomgard.co/crm/email/email-setup/" target="_blank" rel="noopener noreferrer" className="text-xs text-gray-500 underline inline-flex items-center gap-1">Email setup guide <ExternalLink className="w-3 h-3" /></a>
-          <button type="button" onClick={() => { if (confirm(`Disconnect ${d.name}? Mail goes back to being sent from support@bloomgard.co.`)) act("remove"); }} className="agent-btn ml-auto"><Trash2 className="w-3.5 h-3.5" />Disconnect domain</button>
+          <button type="button" onClick={() => { if (confirm(`Disconnect ${d.name}? Mail goes back to being sent from support@bloomgard.co.${d.mailbox ? ` Mail to addresses @${d.name} will stop arriving.` : ""}`)) act("remove"); }} className="agent-btn ml-auto"><Trash2 className="w-3.5 h-3.5" />Disconnect domain</button>
         </div>
       )}
     </div>

@@ -13,6 +13,8 @@ const resend = new Resend(process.env.RESEND_API_KEY);
 const AI_API_KEY = process.env.OPENROUTER_API_KEY || '';
 const AI_MODEL = FAST_MODEL;
 
+import { SENT_BY_HEADER, sentByMark } from '@/lib/email';
+
 export const maxDuration = 60;
 
 /**
@@ -72,19 +74,24 @@ export async function POST(request: Request) {
       const { data: profile } = await supabase.from('profiles').select('id, tenant_id, email')
         .ilike('inbound_email', likeExact(addr)).maybeSingle();
       if (profile) return { tenantId: profile.tenant_id as string, agentId: profile.id as string, ownerEmail: profile.email ? String(profile.email).toLowerCase() : null };
+      // a workspace's own domain: its reply subdomain (reply.acme.com), or the domain itself when Bloomgard is its
+      // mailbox. Any address on it belongs to that workspace. Before the slug below, or sales@acme.com would go to
+      // whichever workspace happens to have the slug "sales".
+      const atDomain = addr.split('@')[1] || '';
+      if (atDomain && !ours(addr)) {
+        const { data: byReply } = await supabase.from('tenants').select('id')
+          .eq('features_jsonb->email_domain->reply->>name', atDomain).limit(1);
+        if (byReply?.length) return { tenantId: byReply[0].id as string, agentId: null, ownerEmail: null };
+        const { data: byMailbox } = await supabase.from('tenants').select('id')
+          .eq('features_jsonb->email_domain->>name', atDomain).eq('features_jsonb->email_domain->mailbox->>on', 'true').limit(1);
+        if (byMailbox?.length) return { tenantId: byMailbox[0].id as string, agentId: null, ownerEmail: null };
+      }
       // the workspace's routing id or slug, and a raw workspace id: only on our domain (or the first To, as before)
       const slugOk = ours(addr) || addr === firstTo;
       if (slugOk && local && filterSafe(local)) {
         const { data: routedTenant } = await supabase.from('tenants').select('id')
           .or(`inbound_routing_id.eq.${local},routing_slug.eq.${local}`).maybeSingle();
         if (routedTenant) return { tenantId: routedTenant.id as string, agentId: null, ownerEmail: null };
-      }
-      // a workspace's own reply subdomain (reply.acme.com): any address on it belongs to that workspace
-      const atDomain = addr.split('@')[1] || '';
-      if (atDomain && !ours(addr)) {
-        const { data: byDomain } = await supabase.from('tenants').select('id')
-          .eq('features_jsonb->email_domain->reply->>name', atDomain).limit(1);
-        if (byDomain && byDomain.length) return { tenantId: byDomain[0].id as string, agentId: null, ownerEmail: null };
       }
       if (slugOk && /^[0-9a-f-]{36}$/i.test(local)) {
         const { data: uuidTenant } = await supabase.from('tenants').select('id').eq('id', local).maybeSingle();
@@ -214,6 +221,9 @@ export async function POST(request: Request) {
 
       // a copy of our own sent mail: nothing to match, draft or read for leads
       if (sentCopy) return;
+      // Mail this workspace sent through Bloomgard to an address on its own domain. It is filed, but no AI or
+      // automation runs on it: an automation that emails sales@acme.com would otherwise set itself off for ever.
+      if (hdr(SENT_BY_HEADER.toLowerCase()) === sentByMark(tenant.id)) return;
 
       // Bloomgard AI notes who wrote: our own people on their own, known clients as customers, and
       // asks the person whose mail it is about anyone else (Company data → Auto-captured)

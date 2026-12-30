@@ -1,7 +1,12 @@
 // Centralized outbound email module. All mail goes through Resend.
+import { createHash } from 'crypto';
 import { Resend } from 'resend';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
+
+/** Marks mail a workspace sent, so it is recognised if it comes back to that workspace's own inbox. */
+export const SENT_BY_HEADER = 'X-Bloomgard-Sent-By';
+export const sentByMark = (tenantId: string) => createHash('sha256').update(`sent-by:${tenantId}`).digest('hex').slice(0, 16);
 
 export const getDynamicSender = (
   companyName?: string, 
@@ -37,6 +42,7 @@ export const sendEmail = async (mailOptions: {
   if (Array.isArray(mailOptions.headers)) {
     mailOptions = { ...mailOptions, headers: Object.fromEntries(mailOptions.headers.filter((h: any) => h?.name).map((h: any) => [h.name, h.value])) };
   }
+  if (mailOptions.log?.tenantId) mailOptions = { ...mailOptions, headers: { ...(mailOptions.headers || {}), [SENT_BY_HEADER]: sentByMark(mailOptions.log.tenantId) } };
   // A reply carries the conversation on: In-Reply-To the message it answers, References the chain
   if (mailOptions.log?.inReplyTo) {
     const wrap = (id: string) => `<${String(id).replace(/^<|>$/g, '')}>`;

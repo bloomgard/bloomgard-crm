@@ -1,6 +1,6 @@
 import { authenticate, db } from '@/lib/agent/core';
 import {
-  loadState, saveState, startDomainSetup, refreshDomain, withDnsChecks, dnsHost, enableBrandedReplies,
+  loadState, saveState, startDomainSetup, refreshDomain, withDnsChecks, dnsHost, enableBrandedReplies, enableMailbox, disableMailbox, mailServersOf,
   addRecordsAtCloudflare, ensureRoutingId, domainOfEmail, resend, adoptExistingDomain,
 } from '@/lib/emailDomain';
 import { sendEmail } from '@/lib/email';
@@ -19,6 +19,8 @@ async function view(tenantId: string, check: boolean, askerEmail?: string) {
     sender: tenant?.custom_email_sender || 'support@bloomgard.co',
     domain: state ? await withDnsChecks(state) : null,
     host: state?.name && !state.test ? await dnsHost(state.name) : null,
+    // where the domain's mail goes today: Bloomgard as the mailbox is only offered freely when it goes nowhere
+    current_mx: state?.resend_id && !state.test && !state.mailbox ? await mailServersOf(state.name) : null,
   };
 }
 
@@ -64,6 +66,8 @@ export async function POST(request: Request) {
         break;
       }
       case 'enable_replies': await enableBrandedReplies(ctx.tenantId); break;
+      case 'enable_mailbox': await enableMailbox(ctx.tenantId, body.replace === true); break;
+      case 'disable_mailbox': await disableMailbox(ctx.tenantId); break;
       case 'cloudflare': {
         if (!state?.name) return Response.json({ error: 'Set up your company domain first.' }, { status: 400 });
         if (!body.token) return Response.json({ error: 'Paste a Cloudflare API token.' }, { status: 400 });
@@ -74,7 +78,7 @@ export async function POST(request: Request) {
       case 'test_inbound': {
         // Send a real email to the workspace's own reply address; the Inbox shows it once Resend has delivered it back.
         const routing = tenant?.inbound_routing_id || await ensureRoutingId(ctx.tenantId, tenant?.company_name || 'workspace');
-        const to = state?.reply?.status === 'verified' ? `test@${state.reply.name}` : `${routing}@inbound.bloomgard.co`;
+        const to = state?.mailbox?.status === 'verified' ? `test@${state.name}` : state?.reply?.status === 'verified' ? `test@${state.reply.name}` : `${routing}@inbound.bloomgard.co`;
         const subject = `Bloomgard routing test ${Date.now().toString(36)}`;
         await sendEmail({ from: 'Bloomgard <support@bloomgard.co>', to, subject, text: 'This message checks that email sent to your workspace address reaches the Bloomgard Inbox.' });
         return Response.json({ sent: true, to, subject });
