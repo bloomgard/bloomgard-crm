@@ -8,6 +8,7 @@ type View = {
   company?: string; routing_address: string; sender: string; can_manage: boolean; suggested?: string;
   domain: null | { name: string; status?: string; error?: string; test?: boolean; sender_local?: string; checked_at?: string; records?: Rec[]; reply?: { name: string; status?: string; records?: Rec[] } | null; mailbox?: { status?: string; records?: Rec[]; other_mx?: string[] | null } };
   current_mx?: string[] | null;
+  copy?: { to: string | null; last_at: string | null; last_error: string | null; waiting_for: string | null };
   host: null | { name: string; tip: string; nameservers: string[] };
   error?: string; cloudflare?: { added: string[]; already_there: string[]; conflicts?: string[] };
 };
@@ -79,6 +80,9 @@ export default function EmailDomainSetup() {
   const [tab, setTab] = useState<"google" | "microsoft" | "other">("google");
   const [test, setTest] = useState<{ state: "idle" | "sent" | "arrived" | "late"; to?: string }>({ state: "idle" });
   const [replaceMx, setReplaceMx] = useState(false);
+  const [inboxes, setInboxes] = useState<"one" | "both" | null>(null);
+  const [copyTo, setCopyTo] = useState("");
+  const [copyCode, setCopyCode] = useState("");
   const timer = useRef<any>(null);
 
   const load = useCallback(async (check = false) => {
@@ -116,6 +120,7 @@ export default function EmailDomainSetup() {
       }
       setV(out);
       if (action === "cloudflare") setCfToken("");
+      if (action.startsWith("copy_")) setCopyCode("");
     } catch (e: any) { setErr(e.message); } finally { setBusy(""); }
   };
 
@@ -125,6 +130,9 @@ export default function EmailDomainSetup() {
   const required = (d?.records || []).filter((r) => r.status !== "optional");
   const done = required.filter((r) => r.status === "verified").length;
   const verified = d?.status === "verified";
+  const own = !!d && !d.test && !d.error;
+  // what they have now, until they pick: a mailbox elsewhere means both, Bloomgard as the mailbox without copies means one
+  const mode = inboxes || (!own || v.copy?.to || v.copy?.waiting_for || (!d.mailbox && v.current_mx?.length) ? "both" : "one");
 
   return (
     <div className="space-y-5 mb-8" data-testid="email-domain">
@@ -221,7 +229,14 @@ export default function EmailDomainSetup() {
           {test.state === "arrived" && <span className="text-xs text-gray-900 font-semibold flex items-center gap-1"><Check className="w-3.5 h-3.5" />Arrived in your Inbox. Receiving works.</span>}
           {test.state === "late" && <span className="text-xs text-[var(--berry)]">Not back after a minute. It can be delayed; check the Inbox shortly.</span>}
         </div>
-        {d && !d.test && !d.error && (
+        <p className="text-sm font-semibold text-gray-900 mt-5">Where do you want to read company mail?</p>
+        <div className="flex flex-wrap gap-1 mt-2" role="tablist" aria-label="Where to read company mail">
+          {([["one", "Bloomgard only"], ["both", "Both: Bloomgard and another inbox"]] as const).map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={mode === k} onClick={() => setInboxes(k)} className={`ed-tab ${mode === k ? "ed-tab--on" : ""}`}>{l}</button>
+          ))}
+        </div>
+        {mode === "one" && !own && <p className="text-xs text-gray-600 mt-2">Set up your company domain above first.</p>}
+        {mode === "one" && own && (
           <div className="ed-sub" data-testid="mailbox-option">
             <p className="text-sm font-semibold text-gray-900 flex items-center gap-2">Use Bloomgard as your inbox {d.mailbox && <Badge status={d.mailbox.status} />}</p>
             {!d.mailbox ? (
@@ -229,7 +244,7 @@ export default function EmailDomainSetup() {
                 <p className="text-xs text-gray-600 mt-1">For a company with no mailbox yet. Every address on your domain, like <b>sales@{d.name}</b> or <b>info@{d.name}</b>, arrives here. No forwarding, one MX record.</p>
                 {!!v.current_mx?.length && (
                   <div className="mt-2 text-xs text-[var(--berry)]">
-                    <p className="flex gap-2"><TriangleAlert className="w-4 h-4 shrink-0" /><span>{d.name} already receives mail at <b>{v.current_mx.join(", ")}</b>. If you use that mailbox, keep it and use forwarding below. Switching stops all new mail reaching it.</span></p>
+                    <p className="flex gap-2"><TriangleAlert className="w-4 h-4 shrink-0" /><span>{d.name} already receives mail at <b>{v.current_mx.join(", ")}</b>. If you use that mailbox, keep it and choose <b>Both</b> above. Switching stops all new mail reaching it.</span></p>
                     <label className="mt-2 flex items-center gap-2 text-gray-900"><input type="checkbox" checked={replaceMx} onChange={(e) => setReplaceMx(e.target.checked)} disabled={!v.can_manage} />Nobody uses that mailbox. Replace it with Bloomgard.</label>
                   </div>
                 )}
@@ -240,35 +255,65 @@ export default function EmailDomainSetup() {
                 <p className="text-xs text-gray-600 mt-1">{d.mailbox.status === "verified" ? <>Mail to any address <b>@{d.name}</b> arrives in your Inbox.</> : <>Add this record at {v.host?.name || "your DNS host"}. Mail to any address <b>@{d.name}</b> arrives here once it is verified.</>}</p>
                 {!!d.mailbox.other_mx?.length && <p className="mt-2 text-xs text-[var(--berry)] flex gap-2"><TriangleAlert className="w-4 h-4 shrink-0" /><span>Delete the old MX record{d.mailbox.other_mx.length > 1 ? "s" : ""} (<b>{d.mailbox.other_mx.join(", ")}</b>). Until then, some mail will not reach Bloomgard.</span></p>}
                 <div className="mt-2"><RecordTable records={d.mailbox.records || []} /></div>
-                <p className="text-xs text-gray-500 mt-2">All mail to the domain comes here, including bank alerts, sign-in codes and spam, and your whole team can see it. You read it in Bloomgard only: phone mail apps cannot connect.</p>
+                <p className="text-xs text-gray-500 mt-2">All mail to the domain comes here, including bank alerts, sign-in codes and spam, and your whole team can see it. Phone mail apps cannot connect to Bloomgard. To read it in one too, choose <b>Both</b> above.</p>
                 <button type="button" disabled={!v.can_manage || busy === "disable_mailbox"} onClick={() => { if (confirm(`Stop receiving mail for @${d.name} in Bloomgard? Point the MX record at your new mailbox first, or mail to these addresses will bounce.`)) act("disable_mailbox"); }} className="agent-btn mt-2">{busy === "disable_mailbox" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}Stop using Bloomgard as my inbox</button>
               </>
             )}
           </div>
         )}
 
-        <p className="text-sm font-semibold text-gray-900 mt-5">Also bring in mail sent to your existing inbox (optional)</p>
-        <div className="flex gap-1 mt-2" role="tablist">
+        {mode === "both" && own && d.mailbox && (
+          <div className="ed-sub" data-testid="copy-option">
+            <p className="text-sm font-semibold text-gray-900">Send a copy to your other inbox</p>
+            {v.copy?.to ? (
+              <>
+                <p className="text-xs text-gray-600 mt-1">Shared mail arrives in Bloomgard, and a copy goes to <b>{v.copy.to}</b>.{v.copy.last_at && !v.copy.last_error ? ` Last copy sent ${new Date(v.copy.last_at).toLocaleString()}.` : ""}</p>
+                {v.copy.last_error && <p className="mt-2 text-xs text-[var(--berry)] flex gap-2"><TriangleAlert className="w-4 h-4 shrink-0" /><span>The last copy was not sent: {v.copy.last_error}. The email itself is in Bloomgard.</span></p>}
+                <button type="button" disabled={!v.can_manage || busy === "copy_stop"} onClick={() => act("copy_stop")} className="agent-btn mt-2">{busy === "copy_stop" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}Stop sending copies</button>
+              </>
+            ) : (
+              <>
+                <p className="text-xs text-gray-600 mt-1">Mail to <b>@{d.name}</b> arrives in Bloomgard, and a copy goes to an inbox you already use, like a Gmail on your phone. We email a code there first, to check the address.</p>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  <input type="email" value={copyTo} onChange={(e) => setCopyTo(e.target.value)} placeholder="you@gmail.com" className="ed-input w-64" aria-label="Your other inbox" disabled={!v.can_manage} />
+                  <button type="button" disabled={!v.can_manage || !copyTo || busy === "copy_ask"} onClick={() => act("copy_ask", { to: copyTo })} className="agent-btn">{busy === "copy_ask" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}Send code</button>
+                </div>
+                {v.copy?.waiting_for && (
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
+                    <input value={copyCode} onChange={(e) => setCopyCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" className="ed-input w-36" aria-label="Code" disabled={!v.can_manage} />
+                    <button type="button" disabled={!v.can_manage || copyCode.trim().length !== 6 || busy === "copy_confirm"} onClick={() => act("copy_confirm", { code: copyCode })} className="agent-btn agent-btn--primary">{busy === "copy_confirm" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}Start copies</button>
+                    <span className="text-xs text-gray-500">Sent to {v.copy.waiting_for}. It works for 15 minutes.</span>
+                  </div>
+                )}
+              </>
+            )}
+            <p className="text-xs text-gray-500 mt-2">A reply you write in the other inbox goes straight to the person, from that inbox&apos;s address, and does not show in Bloomgard. Mail to a teammate&apos;s own Bloomgard address is not copied.</p>
+          </div>
+        )}
+        {mode === "both" && !d?.mailbox && (<>
+        <p className="text-xs text-gray-600 mt-3">Keep the inbox you have and forward a copy of its mail here. Everything stays in your inbox and shows in Bloomgard too. {own && !v.current_mx?.length ? <>Your domain has no mailbox yet: turn on <b>Bloomgard only</b> first, then come back here to send copies to another inbox.</> : null}</p>
+        <div className="flex gap-1 mt-2" role="tablist" aria-label="Your mail provider">
           {([["google", "Google Workspace / Gmail"], ["microsoft", "Microsoft 365 / Outlook"], ["other", "Other"]] as const).map(([k, l]) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`ed-tab ${tab === k ? "ed-tab--on" : ""}`}>{l}</button>
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`ed-tab ${tab === k ? "ed-tab--on" : ""}`}>{l}</button>
           ))}
         </div>
         <ol className="ed-steps">
           {tab === "google" && (<>
             <li>In Gmail open <b>Settings → See all settings → Forwarding and POP/IMAP</b> and choose <b>Add a forwarding address</b>.</li>
             <li>Enter <code>{v.routing_address}</code>. Google sends a confirmation email: it appears in your Bloomgard Inbox; open it and click the link.</li>
-            <li>Choose <b>Forward a copy of incoming mail</b>, or better, create a filter (e.g. from your clients' domains) that forwards only sales mail.</li>
+            <li>Choose <b>Forward a copy of incoming mail</b> and <b>keep Gmail&apos;s copy in the Inbox</b>. Or create a filter (e.g. from your clients&apos; domains) that forwards only sales mail.</li>
           </>)}
           {tab === "microsoft" && (<>
             <li>In Outlook on the web open <b>Settings → Mail → Forwarding</b> (or Rules → Add new rule → Forward to).</li>
-            <li>Forward to <code>{v.routing_address}</code> and keep a copy of forwarded messages.</li>
+            <li>Forward to <code>{v.routing_address}</code> and tick <b>Keep a copy of forwarded messages</b>.</li>
             <li>If your admin blocks external forwarding, ask them to allow it for this address in the Microsoft 365 Defender outbound spam policy.</li>
           </>)}
           {tab === "other" && (<>
             <li>Find <b>forwarding</b> or <b>mail rules</b> in your email provider.</li>
-            <li>Forward sales mail to <code>{v.routing_address}</code>. Mail arrives in Bloomgard within seconds.</li>
+            <li>Forward sales mail to <code>{v.routing_address}</code> and keep a copy in your mailbox. Mail arrives in Bloomgard within seconds.</li>
           </>)}
         </ol>
+        </>)}
 
         {d && !d.test && !d.error && (
           <div className="ed-sub">

@@ -4,6 +4,8 @@ import {
   addRecordsAtCloudflare, ensureRoutingId, domainOfEmail, resend, adoptExistingDomain,
 } from '@/lib/emailDomain';
 import { sendEmail } from '@/lib/email';
+import { askForCopies, confirmCopies, copyView, stopCopies } from '@/lib/mail/copies';
+import { audit } from '@/lib/security/audit';
 
 export const maxDuration = 60;
 
@@ -20,6 +22,7 @@ async function view(tenantId: string, check: boolean, askerEmail?: string) {
     domain: state ? await withDnsChecks(state) : null,
     host: state?.name && !state.test ? await dnsHost(state.name) : null,
     // where the domain's mail goes today: Bloomgard as the mailbox is only offered freely when it goes nowhere
+    copy: await copyView(tenantId),
     current_mx: state?.resend_id && !state.test && !state.mailbox ? await mailServersOf(state.name) : null,
   };
 }
@@ -67,7 +70,18 @@ export async function POST(request: Request) {
       }
       case 'enable_replies': await enableBrandedReplies(ctx.tenantId); break;
       case 'enable_mailbox': await enableMailbox(ctx.tenantId, body.replace === true); break;
-      case 'disable_mailbox': await disableMailbox(ctx.tenantId); break;
+      case 'disable_mailbox': await disableMailbox(ctx.tenantId); await stopCopies(ctx.tenantId); break;
+      case 'copy_ask': await askForCopies(ctx.tenantId, String(body.to || '')); break;
+      case 'copy_confirm': {
+        const to = await confirmCopies(ctx.tenantId, String(body.code || ''), ctx.email);
+        await audit({ tenantId: ctx.tenantId, action: 'email.copies_on', outcome: 'success', severity: 'high', request, actor: { id: ctx.userId, email: ctx.email, role: ctx.role }, detail: { to } });
+        break;
+      }
+      case 'copy_stop': {
+        await stopCopies(ctx.tenantId);
+        await audit({ tenantId: ctx.tenantId, action: 'email.copies_off', outcome: 'success', severity: 'medium', request, actor: { id: ctx.userId, email: ctx.email, role: ctx.role } });
+        break;
+      }
       case 'cloudflare': {
         if (!state?.name) return Response.json({ error: 'Set up your company domain first.' }, { status: 400 });
         if (!body.token) return Response.json({ error: 'Paste a Cloudflare API token.' }, { status: 400 });
@@ -88,6 +102,7 @@ export async function POST(request: Request) {
         if (state?.reply?.resend_id) await resend(`/domains/${state.reply.resend_id}`, { method: 'DELETE' }).catch(() => {});
         if (state?.name && String(tenant?.custom_email_sender || '').endsWith(`@${state.name}`)) await db.from('tenants').update({ custom_email_sender: null }).eq('id', ctx.tenantId);
         await saveState(ctx.tenantId, null);
+        await stopCopies(ctx.tenantId);
         break;
       }
       default: return Response.json({ error: 'Unknown action' }, { status: 400 });

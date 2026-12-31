@@ -31,14 +31,23 @@ Open **Settings → Email Settings** to finish:
    main mailbox is not affected.
 
 6. **Use Bloomgard as your inbox (optional).** For a company that has a domain but no mailbox. Under **Receiving**,
-   choose **Use Bloomgard as my inbox** and add the one MX record it shows. Mail to every address on the domain
+   pick **Bloomgard only**, choose **Use Bloomgard as my inbox** and add the one MX record it shows. Mail to every address on the domain
    (`sales@acme.com`, `info@acme.com`) then arrives in the Inbox, unassigned, with no forwarding.
    - If the domain already has a mailbox, the page names it and asks before replacing it: the main MX decides where
      *all* of a domain's mail goes. Keep the mailbox and use forwarding if anyone still reads it. When you do
      replace it, delete the old MX records.
-   - Bank alerts, sign-in codes and spam arrive here too, visible to the whole team, and phone mail apps cannot
-     connect.
+   - Bank alerts, sign-in codes and spam arrive here too, visible to the whole team. Phone mail apps cannot
+     connect; send copies to another inbox (step 7) to read it in one.
    - To move to another provider later, point the MX there first, then choose **Stop using Bloomgard as my inbox**.
+
+7. **Use two inboxes at once (optional).** Under **Receiving**, pick **Both: Bloomgard and another inbox**.
+   - *You already have a mailbox* (Google Workspace, Microsoft 365, …): keep it and forward a copy to your workspace
+     address, with the steps on the page. Mail stays in your mailbox and shows in Bloomgard too.
+   - *Bloomgard is your inbox:* type your other address, such as a Gmail, and the code we email to it. From then on a
+     copy of every shared email goes there, from your company's sender with the writer's name in front.
+   - A reply written in the other inbox goes straight to the person and does not show in Bloomgard. Mail to a
+     teammate's own Bloomgard address is never copied. Program files, and attachments beyond 25 MB, are left out of
+     the copy, which says so.
 
 If your domain was already verified with Bloomgard before this screen existed, it is picked up automatically and
 shown as verified: you are not asked to set it up again.
@@ -73,7 +82,8 @@ person's threads to land on their own plate instead of a shared pile.
    then forward to that address instead. Everything works the same way; the threads are
    assigned to you. **Remove** puts you back on the shared address.
 
-Routing rule when mail arrives (first match wins):
+Bloomgard looks at where the email was really delivered as well as its To, Cc and Bcc, so mail that a rule forwards
+with its original To is still filed. Routing rule when mail arrives (first match wins):
 
 1. a **personal** forwarding address → that user's workspace, assigned to that user;
 2. an address on a workspace's own reply subdomain, or on its domain when Bloomgard is its inbox → that workspace;

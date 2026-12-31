@@ -56,7 +56,9 @@ export async function POST(request: Request) {
     const bare = (a: any) => String(String(a || '').match(/<([^>]+)>/)?.[1] || a || '').toLowerCase().trim();
     const listOf = (v: any) => (Array.isArray(v) ? v : v ? [v] : []).map(bare).filter((a: string) => a.includes('@'));
     const firstTo = listOf(payload.data?.to)[0] || '';
-    const candidates = [...new Set([...listOf(payload.data?.to), ...listOf(payload.data?.cc), ...listOf(payload.data?.bcc)])];
+    // received_for is where it was really delivered. Mail a mailbox forwards here by a rule keeps its own To
+    // (sales@acme.com), so without this our address would be nowhere in it.
+    const candidates = [...new Set([...listOf(payload.data?.received_for), ...listOf(payload.data?.to), ...listOf(payload.data?.cc), ...listOf(payload.data?.bcc)])];
     if (!candidates.length) {
       return NextResponse.json({ error: 'Missing to address' }, { status: 400 });
     }
@@ -155,6 +157,9 @@ export async function POST(request: Request) {
       const k = Object.keys(h).find((x) => x.toLowerCase() === name);
       return k ? String(h[k] || '') : '';
     };
+    // a copy we sent to this workspace's other inbox, forwarded back by it: the original is already here
+    const { COPY_HEADER, copyMark, sendCopy } = await import('@/lib/mail/copies');
+    if (hdr(COPY_HEADER.toLowerCase()) === copyMark(tenant.id)) return NextResponse.json({ success: true, copy: true }, { status: 200 });
     const { threadKeyOf } = await import('@/lib/mail/store');
     const threadId = threadKeyOf({
       references: hdr('references'),
@@ -211,6 +216,12 @@ export async function POST(request: Request) {
     // --- SYNCHRONOUS LOGGING TO QUOTE ---
     // Moved to 'after()' so the webhook instantly returns 200 OK to Resend and avoids timeouts!
     after(async () => {
+      // the company's other inbox, if it has one. Shared mail only: mail on someone's own address is theirs alone
+      if (insertedEmail?.id && !ownerEmail && !sentCopy) {
+        try {
+          await sendCopy(tenant.id, { emailId, from: String(clientEmail), to: firstTo || candidates[0], subject: payload.data?.subject || '', text: bodyText, html: bodyHtml, header: hdr });
+        } catch (err) { console.error('Could not copy to the other inbox:', err); }
+      }
       // files that came with it: copied into storage now, because the provider's links expire
       if (insertedEmail?.id && emailId && (payload.data?.attachments?.length || fullEmailObj?.attachments?.length)) {
         try {
